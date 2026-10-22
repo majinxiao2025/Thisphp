@@ -99,7 +99,9 @@ class clr_merchant extends controller
             $this->db->update('store',['id'=>$id],$data);
         }else{
             $data['status'] = 1; //后台直接添加的门店视为已审核
-            $this->db->insert('store',$data);
+            if($this->db->insert('store',$data)){
+                inClass('setting')->applyStoreDefault($this->db,(int)$this->db->getInsertId);
+            }
         }
         $this->echo_json(['url'=>'/merchant'],'已保存');
     }

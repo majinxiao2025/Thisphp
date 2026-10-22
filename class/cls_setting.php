@@ -1,0 +1,362 @@
+<?php
+/**
+ * 系统设置：字段声明 + 读写 bt_setting + 表单校验 + 批量同步到商户/配送员
+ *
+ * 字段格式：['key','label','type','options'=>[值=>文字],'default','help','unit','min','max','step','max_len','prefix','col']
+ *   type：radio 单选 | checks 多选 | number 数字 | text 文本 | url 图片/链接地址 | lines 每行一个地址
+ *   col ：只用于批量设置，表示直接写商户/配送员表的这一列；没有 col 的写进 settings(jsonb)
+ * 2026-10-22
+ */
+class cls_setting
+{
+    private const YES_NO = ['1'=>'是','0'=>'否'];
+    private const SHOW_HIDE = ['1'=>'显示','0'=>'不显示'];
+    private const ON_OFF = ['1'=>'开启','0'=>'关闭'];
+    private const ALLOW = ['1'=>'允许','0'=>'不允许'];
+
+    public function __construct($params = '')
+    {
+    }
+
+    /**
+     * 普通设置页：页面 key => [标题, 分组 => 字段]
+     * @return array
+     */
+    public function pages(): array
+    {
+        return [
+            'basic'=>['基础设置',[
+                '展示'=>[
+                    ['key'=>'sales_mode','label'=>'月销累加方式','type'=>'radio','options'=>['all'=>'外卖自提都加','takeout'=>'只加外卖'],'default'=>'all'],
+                    ['key'=>'home_sort','label'=>'首页商家排序方式','type'=>'radio','options'=>['sort'=>'按排序大小排序','hot'=>'按热度排序','distance'=>'离我最近','sales'=>'销量最高','score'=>'评分最高','sort_distance'=>'先按排序大小，再按距离排序'],'default'=>'sort'],
+                    ['key'=>'brand_sort','label'=>'品牌商家排序','type'=>'radio','options'=>['random'=>'随机排序','sales'=>'按销量排序'],'default'=>'random'],
+                    ['key'=>'show_out_range','label'=>'超出商家配送范围是否显示','type'=>'radio','options'=>self::SHOW_HIDE,'default'=>'1'],
+                    ['key'=>'ride_distance','label'=>'外卖订单是否计算骑行距离','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'show_route','label'=>'订单详情是否显示路线','type'=>'radio','options'=>self::SHOW_HIDE,'default'=>'1'],
+                ],
+                '分账'=>[
+                    ['key'=>'split_enable','label'=>'是否开启分账','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'helipay_sub_mch','label'=>'合利宝子商户号','type'=>'text','max_len'=>64],
+                    ['key'=>'helipay_market_account','label'=>'合利宝营销账户','type'=>'text','max_len'=>64],
+                    ['key'=>'rebate_pid','label'=>'rebate_pid(返佣PID)','type'=>'text','max_len'=>64],
+                    ['key'=>'school_name','label'=>'学校名称','type'=>'text','max_len'=>100],
+                    ['key'=>'school_id','label'=>'学校ID','type'=>'text','max_len'=>64],
+                    ['key'=>'scene_name','label'=>'场景名称','type'=>'text','max_len'=>100],
+                    ['key'=>'scene_id','label'=>'场景ID','type'=>'text','max_len'=>64],
+                    ['key'=>'subject_name','label'=>'subject名称','type'=>'text','max_len'=>100],
+                    ['key'=>'sxf_split','label'=>'天阙随行付是否开启分账','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'sxf_sub_mch','label'=>'天阙随行付子商户号','type'=>'text','max_len'=>64],
+                ],
+            ]],
+            'order'=>['订单相关设置',[
+                '配送模式'=>[
+                    ['key'=>'show_unpaid','label'=>'未支付的订单是否在待接单列表中显示','type'=>'radio','options'=>['1'=>'显示','0'=>'隐藏'],'default'=>'0','help'=>'仅对微信端以及APP端有效'],
+                    ['key'=>'rider_auto_refresh','label'=>'配送员外卖订单是否开启自动刷新','type'=>'radio','options'=>self::YES_NO,'default'=>'1'],
+                    ['key'=>'preorder_notify','label'=>'预订单是否自动通知配送员','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'notify_store_on_take','label'=>'配送员接单后是否通知商户','type'=>'radio','options'=>['1'=>'通知','0'=>'不通知'],'default'=>'1'],
+                    ['key'=>'dispatch_mode','label'=>'外卖单派单模式','type'=>'radio','options'=>['grab'=>'抢单模式','admin'=>'管理员派单','system'=>'系统分配'],'default'=>'grab','help'=>'仅对平台配送订单有效'],
+                    ['key'=>'dispatch_flow','label'=>'派单流转规则','type'=>'radio','options'=>self::ON_OFF,'default'=>'0'],
+                    ['key'=>'allow_grab_when_assign','label'=>'管理员派单/系统分配是否允许配送员抢单','type'=>'radio','options'=>self::YES_NO,'default'=>'1'],
+                ],
+                '自动完成(分钟，0为不自动完成)'=>[
+                    ['key'=>'auto_finish_unmade','label'=>'未出餐是否自动完成','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'takeout_auto_finish','label'=>'外卖订单自动完成','type'=>'number','min'=>0,'max'=>100000,'unit'=>'分钟','default'=>'0','help'=>'仅限商家已接单的订单'],
+                    ['key'=>'dinein_auto_finish','label'=>'店内订单自动完成','type'=>'number','min'=>0,'max'=>100000,'unit'=>'分钟','default'=>'0','help'=>'仅限商家已接单的订单'],
+                ],
+                '退款与打印'=>[
+                    ['key'=>'allow_refund','label'=>'是否允许消费者申请退款','type'=>'radio','options'=>self::YES_NO,'default'=>'1'],
+                    ['key'=>'print_on_cancel','label'=>'商家/系统/顾客取消订单是否打印订单','type'=>'radio','options'=>self::YES_NO,'default'=>'0','help'=>'需要门店配置了打印机'],
+                    ['key'=>'print_on_user_cancel','label'=>'顾客申请取消订单是否打印订单','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'store_can_finish','label'=>'平台配送是否允许商户完成订单','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                ],
+                '高级设置'=>[
+                    ['key'=>'dispatch_sort','label'=>'订单调度页配送员排序','type'=>'radio','options'=>['id'=>'配送员编号倒序','distance'=>'配送员距离门店的距离排序'],'default'=>'id'],
+                    ['key'=>'grab_show_address','label'=>'待抢订单列表是否显示收货地址','type'=>'radio','options'=>self::YES_NO,'default'=>'1','help'=>'只针对配送员手中没有订单、接新的一单时生效，防止挑单'],
+                    ['key'=>'grab_list_limit','label'=>'待抢订单最多显示','type'=>'number','min'=>0,'max'=>1000,'unit'=>'单','default'=>'0','help'=>'0为不限制'],
+                ],
+            ]],
+            'store_app'=>['商户APP设置',[
+                '联系方式'=>[
+                    ['key'=>'service_phone','label'=>'客服电话号码','type'=>'text','max_len'=>20],
+                    ['key'=>'wecom_qrcode','label'=>'企业微信二维码','type'=>'url'],
+                    ['key'=>'mp_qrcode','label'=>'公众号二维码','type'=>'url'],
+                ],
+            ]],
+            'webhook'=>['消息推送',[
+                '企业微信群机器人 Webhook'=>[
+                    ['key'=>'join_webhook','label'=>'入驻申请通知 Webhook 地址','type'=>'url','prefix'=>'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=',
+                        'help'=>'商户、骑手提交入驻/注册申请时发送通知。获取方式：企业微信群聊右上角"..." → 添加群机器人 → 复制 Webhook 地址'],
+                ],
+            ]],
+            'start1'=>['启动页1',$this->startPage()],
+            'start2'=>['启动页2',$this->startPage()],
+            'service'=>['客服设置',[
+                '客服'=>[
+                    ['key'=>'channels','label'=>'开启客服','type'=>'checks','options'=>['wxapp'=>'小程序客服','wecom'=>'企业微信客服','phone'=>'电话客服','wechat'=>'微信客服'],'default'=>[]],
+                    ['key'=>'float_button','label'=>'首页悬浮按钮是否显示','type'=>'radio','options'=>self::SHOW_HIDE,'default'=>'0'],
+                    ['key'=>'icon','label'=>'客服按钮图标','type'=>'url'],
+                    ['key'=>'contact','label'=>'联系方式','type'=>'text','max_len'=>100],
+                    ['key'=>'alipay_scene','label'=>'支付宝客服scene','type'=>'text','max_len'=>100],
+                    ['key'=>'alipay_tnt_inst_id','label'=>'支付宝客服tnt-inst-id','type'=>'text','max_len'=>100],
+                ],
+            ]],
+        ];
+    }
+
+    /**
+     * 批量设置的分组：target => 分组 key => [标题, 字段]
+     * @return array
+     */
+    public function batch(): array
+    {
+        return [
+            'store'=>[
+                'delivery_way'=>['配送方式设置',[
+                    ['key'=>'delivery_way','label'=>'配送方式','type'=>'radio','options'=>['rider'=>'仅支持骑手配送','pickup'=>'仅支持到店自提','both'=>'骑手配送、到店自提都支持'],'default'=>'rider','help'=>'商家自提地址为门店信息里的地址'],
+                    ['key'=>'pay_methods','label'=>'支付方式','type'=>'checks','options'=>['wechat'=>'微信','alipay'=>'支付宝','balance'=>'余额支付','brand_balance'=>'品牌余额'],'default'=>['wechat','alipay']],
+                    ['key'=>'store_set_sales','label'=>'是否允许商家自己设置商品已售份数','type'=>'radio','options'=>self::ALLOW,'default'=>'0'],
+                    ['key'=>'store_audit_comment','label'=>'是否允许商家审核顾客评价','type'=>'radio','options'=>self::ALLOW,'default'=>'0','help'=>'设置为不允许后，顾客评价直接审核通过'],
+                ]],
+                'accept'=>['商户接单设置',[
+                    ['key'=>'auto_accept','label'=>'支付后自动接单','type'=>'radio','options'=>self::ON_OFF,'default'=>'0'],
+                    ['key'=>'auto_notify','label'=>'接单后自动通知配送员配送','type'=>'radio','options'=>self::ON_OFF,'default'=>'0','help'=>'仅对外卖订单有效'],
+                    ['key'=>'notify_after','label'=>'接单后多少分钟通知骑手','type'=>'number','min'=>0,'max'=>600,'unit'=>'分钟','default'=>'0'],
+                ]],
+                'delivery_fee'=>['配送模式设置',[
+                    ['key'=>'delivery_mode','label'=>'配送模式','type'=>'radio','options'=>['1'=>'平台配送员','2'=>'店内配送员'],'default'=>'1','col'=>'delivery_mode'],
+                    ['key'=>'delivery_fee','label'=>'每单配送费(固定金额)','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0','col'=>'delivery_fee'],
+                    ['key'=>'min_price','label'=>'起送价','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0'],
+                    ['key'=>'free_over','label'=>'满多少免配送费','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0','help'=>'0为不免'],
+                    ['key'=>'free_bearer','label'=>'满金额免配送费由谁承担','type'=>'radio','options'=>['platform'=>'平台','store'=>'商家'],'default'=>'platform'],
+                    ['key'=>'store_extra_fee','label'=>'商家额外承担配送费(每单)','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0','help'=>'从商家利润中扣除，进入平台收益'],
+                    ['key'=>'rider_subsidy','label'=>'平台额外补贴配送员(每单)','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0'],
+                ]],
+                'commission'=>['商户佣金计算方式(外卖单)',[
+                    ['key'=>'commission_type','label'=>'佣金计算方式','type'=>'radio','options'=>['percent'=>'订单百分比抽成','fixed'=>'固定抽成'],'default'=>'percent'],
+                    ['key'=>'commission_items','label'=>'抽成项目','type'=>'checks','options'=>['goods'=>'商品费用','box'=>'餐盒费','pack'=>'包装费','delivery'=>'配送费(仅限店内配送模式)'],'default'=>['goods']],
+                    ['key'=>'commission_rate','label'=>'抽成比例 / 固定金额','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','default'=>'0','help'=>'百分比抽成填 %，固定抽成填每单金额(元)'],
+                    ['key'=>'commission_min','label'=>'最低抽成金额','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0'],
+                ]],
+                'cash'=>['商户账户提现设置',[
+                    ['key'=>'cash_min','label'=>'最低提现金额','type'=>'number','min'=>0,'max'=>100000,'unit'=>'元','default'=>'1','col'=>'cash_min'],
+                    ['key'=>'cash_fee_rate','label'=>'提现费率','type'=>'number','min'=>0,'max'=>100,'step'=>'0.01','unit'=>'%','default'=>'0','col'=>'cash_fee_rate'],
+                    ['key'=>'cash_fee_min','label'=>'提现费用最低','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0'],
+                    ['key'=>'cash_fee_max','label'=>'提现费用最高','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0','help'=>'0 表示不限制'],
+                    ['key'=>'cash_cycle_days','label'=>'提现周期','type'=>'number','min'=>0,'max'=>365,'unit'=>'天','default'=>'0','col'=>'cash_cycle_days','help'=>'0 表示不限制'],
+                ]],
+                'permission'=>['商户权限设置',[
+                    ['key'=>'can_edit_name','label'=>'商家是否能修改门店名称','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'can_edit_hours','label'=>'商家是否能修改营业时间','type'=>'radio','options'=>self::YES_NO,'default'=>'1'],
+                    ['key'=>'can_edit_delivery','label'=>'商家是否能修改配送方式','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                ]],
+                'paybill'=>['买单设置',[
+                    ['key'=>'paybill_enable','label'=>'是否开启买单','type'=>'radio','options'=>self::ON_OFF,'default'=>'0'],
+                    ['key'=>'paybill_cross_day_refund','label'=>'买单订单是否支持跨天退款','type'=>'radio','options'=>['1'=>'支持','0'=>'不支持'],'default'=>'0'],
+                ]],
+            ],
+            'deliveryer'=>[
+                'delivery'=>['骑手配送设置',[
+                    ['key'=>'allow_cancel','label'=>'是否允许配送员取消订单(外卖单)','type'=>'radio','options'=>['1'=>'允许','0'=>'禁止'],'default'=>'0'],
+                    ['key'=>'allow_transfer','label'=>'是否允许配送员转单(外卖单)','type'=>'radio','options'=>['1'=>'允许','0'=>'禁止'],'default'=>'0'],
+                    ['key'=>'grab_interval','label'=>'抢单时间间隔','type'=>'number','min'=>0,'max'=>3600,'unit'=>'秒','default'=>'0'],
+                    ['key'=>'transfer_limit','label'=>'每天最多可转(外卖单)','type'=>'number','min'=>0,'max'=>1000,'unit'=>'单','default'=>'0','help'=>'0为不限制'],
+                    ['key'=>'takeout_limit','label'=>'最多可抢(外卖单)','type'=>'number','min'=>0,'max'=>1000,'unit'=>'单','default'=>'0','col'=>'takeout_limit','help'=>'0为不限制；平台调度分配不受限制'],
+                    ['key'=>'errand_limit','label'=>'最多可抢(跑腿单)','type'=>'number','min'=>0,'max'=>1000,'unit'=>'单','default'=>'0','col'=>'errand_limit'],
+                ]],
+                'fee'=>['平台给配送员每单支付金额(外卖单)',[
+                    ['key'=>'fee_mode','label'=>'计算方式','type'=>'radio','options'=>['fixed'=>'每单固定','delivery_percent'=>'按订单配送费提成','order_percent'=>'按订单金额提成'],'default'=>'fixed'],
+                    ['key'=>'fee_value','label'=>'金额 / 比例','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','default'=>'0','help'=>'每单固定填元，提成填 %'],
+                ]],
+                'cash'=>['配送员提现设置',[
+                    ['key'=>'cash_audit','label'=>'提现到账周期','type'=>'radio','options'=>['audit'=>'管理员审核','instant'=>'极速到账'],'default'=>'audit'],
+                    ['key'=>'cash_min','label'=>'最低提现金额','type'=>'number','min'=>0,'max'=>100000,'unit'=>'元','default'=>'0'],
+                    ['key'=>'cash_fee_rate','label'=>'提现费率','type'=>'number','min'=>0,'max'=>100,'step'=>'0.01','unit'=>'%','default'=>'0'],
+                    ['key'=>'cash_fee_min','label'=>'提现费用最低','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0'],
+                    ['key'=>'cash_fee_max','label'=>'提现费用最高','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0','help'=>'0 表示不限制'],
+                ]],
+            ],
+        ];
+    }
+
+    private function startPage(): array
+    {
+        return ['启动图'=>[
+            ['key'=>'name','label'=>'启动图名称','type'=>'text','max_len'=>50],
+            ['key'=>'enabled','label'=>'启用启动图','type'=>'radio','options'=>['1'=>'启用','0'=>'不启用'],'default'=>'0'],
+            ['key'=>'fullscreen','label'=>'全屏启动图','type'=>'radio','options'=>['1'=>'启用','0'=>'不启用'],'default'=>'0'],
+            ['key'=>'show_mode','label'=>'启动图显示时机','type'=>'radio','options'=>['every'=>'每次显示','interval'=>'间隔时间显示'],'default'=>'every'],
+            ['key'=>'interval_hours','label'=>'间隔时间','type'=>'number','min'=>0,'max'=>720,'unit'=>'小时','default'=>'24','help'=>'选择"间隔时间显示"时生效'],
+            ['key'=>'images','label'=>'轮播图地址','type'=>'lines','default'=>[],'help'=>'每行一个图片地址，多个将以轮播图形式展现；建议尺寸 500×700'],
+        ]];
+    }
+
+    /**
+     * 读取一个设置页的值(缺的字段用默认值补上)
+     * @param cls_postgresql $db
+     * @param string $page
+     * @return array
+     */
+    public function get(cls_postgresql $db, string $page): array
+    {
+        $q = $db->query('select value from bt_setting where key='.$db->quote($page));
+        $raw = $q ? pg_fetch_result($q,0,0) : false;
+        $saved = is_string($raw) ? json_decode($raw,true) : null;
+        $values = [];
+        foreach ($this->fields($page) as $f){
+            $values[$f['key']] = is_array($saved) && array_key_exists($f['key'],$saved) ? $saved[$f['key']] : ($f['default'] ?? '');
+        }
+        return $values;
+    }
+
+    /**
+     * 商户默认配置的当前值(字段同商户批量设置，没保存过的用字段默认值)
+     * @param cls_postgresql $db
+     * @return array
+     */
+    public function storeDefault(cls_postgresql $db): array
+    {
+        $q = $db->query("select value from bt_setting where key='store_default'");
+        $raw = $q ? pg_fetch_result($q,0,0) : false;
+        $saved = is_string($raw) ? (json_decode($raw,true) ?: []) : [];
+        $values = [];
+        foreach ($this->batch()['store'] as [$title,$fields]){
+            foreach ($fields as $f){
+                $values[$f['key']] = $saved[$f['key']] ?? ($f['default'] ?? '');
+            }
+        }
+        return $values;
+    }
+
+    /**
+     * 新门店套用商户默认配置(所有分组)
+     * @param cls_postgresql $db
+     * @param int $storeId
+     */
+    public function applyStoreDefault(cls_postgresql $db, int $storeId): void
+    {
+        $values = $this->storeDefault($db);
+        foreach ($this->batch()['store'] as [$title,$fields]){
+            $this->apply($db,'store',$fields,$values,"where id=$storeId");
+        }
+    }
+
+    /**
+     * 保存一个设置页(整页覆盖)
+     */
+    public function save(cls_postgresql $db, string $page, array $values): bool
+    {
+        $json = $db->quote(json_encode($values,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
+        return (bool)$db->query('insert into bt_setting (key,value,updated_at) values ('.$db->quote($page).",$json,now())
+            on conflict (key) do update set value=excluded.value,updated_at=now()");
+    }
+
+    /**
+     * 某页(或批量分组)的全部字段
+     */
+    public function fields(string $page): array
+    {
+        $all = [];
+        foreach ($this->pages()[$page][1] ?? [] as $fields){
+            array_push($all,...$fields);
+        }
+        return $all;
+    }
+
+    /**
+     * 按字段声明校验并整理提交的数据
+     * @param array $fields
+     * @param array $post
+     * @return array [整理后的值, 错误信息(空串表示通过)]
+     */
+    public function clean(array $fields, array $post): array
+    {
+        $out = [];
+        foreach ($fields as $f){
+            $label = $f['label'];
+            $v = $post[$f['key']] ?? null;
+            switch ($f['type']){
+                case 'radio':
+                    $v = is_string($v) ? $v : (string)($f['default'] ?? '');
+                    if(!array_key_exists($v,$f['options'])){
+                        return [[],"「{$label}」的值不正确"];
+                    }
+                    break;
+                case 'checks':
+                    $v = is_array($v) ? array_values(array_intersect(array_map('strval',array_keys($f['options'])),array_filter($v,'is_string'))) : [];
+                    break;
+                case 'number':
+                    $v = is_string($v) && trim($v) !== '' ? trim($v) : (string)($f['default'] ?? '0');
+                    $decimal = ($f['step'] ?? '1') !== '1';
+                    if(!preg_match($decimal ? '/^\d{1,9}(\.\d{1,2})?$/' : '/^\d{1,9}$/',$v)){
+                        return [[],"「{$label}」应为".($decimal ? '最多两位小数的数字' : '整数')];
+                    }
+                    if((float)$v < ($f['min'] ?? 0) || (isset($f['max']) && (float)$v > $f['max'])){
+                        return [[],"「{$label}」应在 ".($f['min'] ?? 0).' 到 '.($f['max'] ?? '').' 之间'];
+                    }
+                    break;
+                case 'text':
+                    $v = is_string($v) ? mb_substr(trim($v),0,$f['max_len'] ?? 255) : '';
+                    break;
+                case 'url':
+                    $v = is_string($v) ? trim($v) : '';
+                    if($v !== '' && (mb_strlen($v) > 500 || !preg_match('#^(https?://|/)[^\s"<>]*$#',$v))){
+                        return [[],"「{$label}」需以 http(s):// 或 / 开头"];
+                    }
+                    if($v !== '' && isset($f['prefix']) && !str_starts_with($v,$f['prefix'])){
+                        return [[],"「{$label}」必须以 {$f['prefix']} 开头"];
+                    }
+                    break;
+                case 'lines':
+                    $lines = is_string($v) ? array_values(array_filter(array_map('trim',explode("\n",$v)),fn($l)=>$l!=='')) : [];
+                    foreach ($lines as $l){
+                        if(mb_strlen($l) > 500 || !preg_match('#^(https?://|/)[^\s"<>]*$#',$l)){
+                            return [[],"「{$label}」每行需以 http(s):// 或 / 开头"];
+                        }
+                    }
+                    if(count($lines) > 20){
+                        return [[],"「{$label}」最多 20 个"];
+                    }
+                    $v = $lines;
+                    break;
+            }
+            $out[$f['key']] = $v;
+        }
+        return [$out,''];
+    }
+
+    /**
+     * 批量同步：有 col 的字段写列，其余合并进 settings(jsonb)
+     * @param cls_postgresql $db
+     * @param string $target store|deliveryer
+     * @param array $fields 该分组的字段声明
+     * @param array $values clean() 后的值
+     * @param string $where 已拼好的 where 子句(调用方保证安全)
+     * @return int 受影响的行数
+     */
+    public function apply(cls_postgresql $db, string $target, array $fields, array $values, string $where): int
+    {
+        $table = ['store'=>'bt_store','deliveryer'=>'bt_deliveryer'][$target] ?? null;
+        if(!$table){
+            return 0;
+        }
+        $set = [];
+        $json = [];
+        foreach ($fields as $f){
+            $v = $values[$f['key']];
+            if(isset($f['col'])){
+                //col 是代码里声明的列名，值都已经过 clean() 校验
+                $set[] = $f['col'].'='.$db->quote((string)$v);
+            }else{
+                $json[$f['key']] = $v;
+            }
+        }
+        if($json){
+            $set[] = 'settings=settings || '.$db->quote(json_encode($json,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)).'::jsonb';
+        }
+        if(!$set){
+            return 0;
+        }
+        $q = $db->query("update $table set ".implode(',',$set)." $where");
+        return $q ? pg_affected_rows($q) : 0;
+    }
+}

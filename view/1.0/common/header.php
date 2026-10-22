@@ -7,7 +7,7 @@
 $active = $this->data->active ?? '';
 $navs = [];
 foreach ($this->data->menu as $nav){
-    $items = array_values(array_filter($nav['items'],fn($i)=>$this->can($i['key'])));
+    $items = array_values(array_filter($nav['items'],fn($i)=>!empty($i['public']) || $this->can($i['key'])));
     if(!$items)continue;
     $nav['items'] = $items;
     $nav['on'] = in_array($active,array_column($items,'key'),true);

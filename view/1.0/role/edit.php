@@ -13,7 +13,7 @@
         <?php foreach ($this->data->tree as $nav): ?>
             <div class="row"><span><?=h($nav['title'])?></span>
                 <div class="checks">
-                    <?php foreach ($nav['items'] as $item): ?>
+                    <?php foreach ($nav['items'] as $item): if(!empty($item['public']))continue; ?>
                         <label><input type="checkbox" name="perms[]" value="<?=h($item['key'])?>" <?=in_array($item['key'],$this->data->perms,true)?'checked':''?>> <?=h($item['title'])?></label>
                     <?php endforeach; ?>
                 </div>

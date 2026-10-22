@@ -1,6 +1,6 @@
 /**
  * 后台通用交互 2026-10-22
- * <form data-ajax>                     表单 AJAX 提交，成功后跳 data.url 或刷新
+ * <form data-ajax [data-confirm="确定？"]>   表单 AJAX 提交，成功后跳 data.url 或刷新
  * <button data-post="/x/y" data-id="1" data-confirm="确定？">   POST 一个动作，附带 data-* 参数
  * <input type="checkbox" data-toggle="/x/toggle" data-id="1" data-field="is_show">   开关即时保存
  */
@@ -47,6 +47,7 @@
         var form = e.target;
         if (!form.hasAttribute('data-ajax')) return;
         e.preventDefault();
+        if (form.dataset.confirm && !confirm(form.dataset.confirm)) return;
         var btn = form.querySelector('[type=submit]');
         if (btn) btn.disabled = true;
         post(form.action, new FormData(form)).then(done).catch(function () {

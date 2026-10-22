@@ -73,7 +73,7 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 
 ## 代理后台约定（2026-10-22 起）
 
-本项目是按功能重写的外卖/配送代理后台，对照的原系统功能清单分批实现（第一批：登录与权限、商户、配送员；第二批：订单、售后评价、代理财务、数据统计，建表见 `sql/batch2.sql`）。
+本项目是按功能重写的外卖/配送代理后台，对照的原系统功能清单分批实现（第一批：登录与权限、商户、配送员；第二批：订单、售后评价、代理财务、数据统计，建表见 `sql/batch2.sql`；第三批：设置、小程序管理，建表见 `sql/batch3.sql`）。
 
 - 建表 SQL 在 `sql/`（`psql -h localhost -U daemon -d btba -f sql/batch1.sql`），超级管理员用 `php tools/create_admin.php <账号>` 创建；`.htaccess` 禁止外网访问 `sql/`、`tools/`。
 - 登录态用 PHP session（cookie 名 `GADMIN`），不用 `signUid()`。后台控制器在每个方法开头调 `$this->need('<权限key>')`，权限 key 和菜单都定义在 `class/cls_menu.php`；角色的 `perms`（text[]）存这些 key，`is_super=1` 不受限。
@@ -85,3 +85,7 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 订单状态：1待接单 2已确认 3待配送(已指派即待取货) 4配送中 5已完成 6已取消；状态变更一律用带当前状态条件的 update（见 `clr_order::changeStatus()`），字典在 `class/cls_order.php`。
 - 订单完成时由 `cls_account::settleOrder()` 在一个事务里给商户、代理(`bt_agent` id=1)、配送员入账，`is_settled` 防重复；代理到账 = `agent_fee + agent_delivery_income - agent_subsidy - platform_fee - deliveryer_fee`。已分账订单的退款还未实现（会提示线下处理），取消/退款只改订单状态，尚未对接支付渠道的原路退款。
 - 完整 SQL 用 `$this->db->rows($sql)`（失败返回 `[]`），不要直接把 `query()` 的结果传给 `fetch_object()`。
+- 设置类页面全部由 `class/cls_setting.php` 声明字段（`pages()` 普通设置页，`batch()` 商户/配送员批量设置分组），控制器用 `renderSetting()`/`saveSetting()`，视图用 `$this->field()` 渲染；新增设置项只改 `cls_setting`。设置值存 `bt_setting`（每页一行 JSON），读取必须用 `cls_setting::get()`。
+- 批量设置里带 `col` 的字段写商户/配送员表的列，其余合并进 `settings`（jsonb）。新增门店会套用"商户默认配置"（`cls_setting::applyStoreDefault()`）。
+- 控制器私有方法不要和 `core`/`controller` 里的公开方法同名（如 `page()`、`view()`），PHP 会因访问级别冲突直接 Fatal，`php -l` 查不出来。
+

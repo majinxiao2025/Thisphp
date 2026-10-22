@@ -57,6 +57,22 @@ class cls_menu
                 ['key'=>'deliveryer/storage','title'=>'配送员回收站','url'=>'/deliveryer/storage'],
                 ['key'=>'deliveryer/group','title'=>'配送组','url'=>'/deliveryer/group'],
             ]],
+            ['title'=>'小程序管理','items'=>[
+                ['key'=>'wxapp/start1','title'=>'启动页1','url'=>'/wxapp'],
+                ['key'=>'wxapp/start2','title'=>'启动页2','url'=>'/wxapp/start2'],
+                ['key'=>'wxapp/service','title'=>'客服设置','url'=>'/wxapp/service'],
+            ]],
+            ['title'=>'设置','items'=>[
+                //public：登录即可访问，不参与角色授权
+                ['key'=>'setting/account','title'=>'账号设置','url'=>'/setting','public'=>true],
+                ['key'=>'setting/store_batch','title'=>'商户批量设置','url'=>'/setting/store_batch'],
+                ['key'=>'setting/deliveryer_batch','title'=>'配送员批量设置','url'=>'/setting/deliveryer_batch'],
+                ['key'=>'setting/basic','title'=>'基础设置','url'=>'/setting/basic'],
+                ['key'=>'setting/order','title'=>'订单相关设置','url'=>'/setting/order'],
+                ['key'=>'setting/store_default','title'=>'商户默认配置','url'=>'/setting/store_default'],
+                ['key'=>'setting/store_app','title'=>'商户APP设置','url'=>'/setting/store_app'],
+                ['key'=>'setting/webhook','title'=>'消息推送','url'=>'/setting/webhook'],
+            ]],
             ['title'=>'权限管理','items'=>[
                 ['key'=>'auth/operator','title'=>'操作员列表','url'=>'/operator'],
                 ['key'=>'auth/role','title'=>'角色列表','url'=>'/role'],
@@ -65,7 +81,7 @@ class cls_menu
     }
 
     /**
-     * 所有合法的权限 key，保存角色时用来过滤提交的值
+     * 所有需要授权的权限 key(不含 public 项)，保存角色时用来过滤提交的值
      * @return array
      */
     public function keys(): array
@@ -73,6 +89,7 @@ class cls_menu
         $keys = [];
         foreach ($this->tree() as $nav){
             foreach ($nav['items'] as $item){
+                if(!empty($item['public']))continue;
                 $keys[] = $item['key'];
             }
         }

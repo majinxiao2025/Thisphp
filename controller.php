@@ -630,4 +630,59 @@ class controller extends core
         $t = DateTime::createFromFormat('!Y-m-d',$d);
         return $t && $t->format('Y-m-d') === $d;
     }
+
+    /**
+     * 渲染一个通用设置页(字段见 cls_setting::pages())，共用视图 common/setting
+     * @param string $page
+     * @param string $action 表单提交地址
+     * 2026-10-22
+     */
+    protected function renderSetting(string $page, string $action): void
+    {
+        $setting = inClass('setting');
+        $def = $setting->pages()[$page];
+        $this->data->page = $page;
+        $this->data->groups = $def[1];
+        $this->data->values = $setting->get($this->db,$page);
+        $this->data->action = $action;
+        $this->page_view($def[0],'common/setting');
+    }
+
+    /**
+     * 保存一个通用设置页：按字段声明校验后整页覆盖
+     * @param string $page
+     * 2026-10-22
+     */
+    protected function saveSetting(string $page): void
+    {
+        $setting = inClass('setting');
+        [$values,$err] = $setting->clean($setting->fields($page),$_POST);
+        if($err !== ''){
+            $this->fail($err);
+        }
+        $setting->save($this->db,$page,$values) ? $this->echo_json([],'已保存') : $this->fail('保存失败');
+    }
+
+    /**
+     * 按 cls_setting 的字段声明输出一行表单(.form .row)，值都经过 h() 转义
+     * @param array $f 字段声明
+     * @param mixed $val 当前值
+     * @return string
+     * 2026-10-22
+     */
+    protected function field(array $f, mixed $val): string
+    {
+        $name = h($f['key']);
+        $input = match($f['type']){
+            'radio'=>implode('',array_map(fn($k,$v)=>'<label><input type="radio" name="'.$name.'" value="'.h($k).'" '.((string)$val===(string)$k?'checked':'').'> '.h($v).'</label>',array_keys($f['options']),$f['options'])),
+            'checks'=>implode('',array_map(fn($k,$v)=>'<label><input type="checkbox" name="'.$name.'[]" value="'.h($k).'" '.(in_array((string)$k,array_map('strval',(array)$val),true)?'checked':'').'> '.h($v).'</label>',array_keys($f['options']),$f['options'])),
+            'number'=>'<input type="number" name="'.$name.'" value="'.h($val).'" min="'.h($f['min'] ?? 0).'"'.(isset($f['max'])?' max="'.h($f['max']).'"':'').' step="'.h($f['step'] ?? '1').'" style="max-width:180px">'.(isset($f['unit'])?' '.h($f['unit']):''),
+            'lines'=>'<textarea name="'.$name.'" rows="4" style="width:100%">'.h(implode("\n",(array)$val)).'</textarea>',
+            'url'=>'<input name="'.$name.'" value="'.h($val).'" placeholder="'.h($f['prefix'] ?? 'https://...').'" style="width:100%">',
+            default=>'<input name="'.$name.'" value="'.h($val).'" maxlength="'.h($f['max_len'] ?? 255).'" style="width:100%">',
+        };
+        $help = isset($f['help']) ? '<div class="muted" style="font-size:12px;margin-top:4px">'.h($f['help']).'</div>' : '';
+        $input = in_array($f['type'],['radio','checks'],true) ? '<div class="checks">'.$input.'</div>' : $input;
+        return '<div class="row"><span>'.h($f['label']).'</span><div>'.$input.$help.'</div></div>';
+    }
 }
