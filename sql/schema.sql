@@ -1,0 +1,130 @@
+-- 亲点外卖数据库结构（PostgreSQL）
+-- 表名前缀 qd_ 对应 config.php 中的 db->prefix
+-- 金额字段单位均为分
+-- 导入：psql -d qindian -f sql/schema.sql
+
+-- 学校
+create table qd_school (
+    id               serial primary key,
+    name             varchar(50) not null,
+    delivery_minutes smallint    not null default 30 check (delivery_minutes > 0), -- 立即送出的预计送达时长（分钟）
+    slot_minutes     smallint    not null default 30 check (slot_minutes > 0), -- 预约送达的时间间隔（分钟）
+    sort             int         not null default 0,
+    status           smallint    not null default 1, -- 1 启用 0 停用
+    created_at       timestamptz not null default now()
+);
+
+-- 送餐宿舍楼
+create table qd_building (
+    id        serial primary key,
+    school_id int         not null references qd_school (id),
+    name      varchar(50) not null,
+    floors    smallint    not null check (floors > 0),
+    sort      int         not null default 0,
+    status    smallint    not null default 1 -- 1 启用 0 停用
+);
+create index on qd_building (school_id);
+
+-- 商家
+create table qd_shop (
+    id            serial primary key,
+    school_id     int          not null references qd_school (id),
+    name          varchar(50)  not null,
+    logo          varchar(255) not null default '',
+    rating        numeric(2, 1) not null default 5.0,
+    monthly_sales int          not null default 0,
+    avg_price     int          not null default 0, -- 人均价，单位分
+    canteen       varchar(50)  not null default '', -- 所在食堂
+    floor         varchar(20)  not null default '', -- 所在楼层，如「一楼」
+    tags          text[]       not null default '{}',
+    open_time     time         not null default '10:00',
+    close_time    time         not null default '22:00', -- 小于 open_time 表示营业到次日
+    delivery_fee  int          not null default 0 check (delivery_fee >= 0),
+    min_order     int          not null default 0 check (min_order >= 0),
+    is_open       boolean      not null default true, -- 商户后台的营业开关
+    sort          int          not null default 0,
+    status        smallint     not null default 1, -- 平台状态：1 正常 0 下架
+    created_at    timestamptz  not null default now()
+);
+create index on qd_shop (school_id);
+
+-- 首页推荐商家
+create table qd_recommend (
+    id        serial primary key,
+    school_id int          not null references qd_school (id),
+    shop_id   int          not null references qd_shop (id),
+    title     varchar(20)  not null,
+    image     varchar(255) not null default '',
+    sort      int          not null default 0
+);
+create index on qd_recommend (school_id);
+
+-- 菜品分类
+create table qd_category (
+    id      serial primary key,
+    shop_id int         not null references qd_shop (id),
+    name    varchar(20) not null,
+    sort    int         not null default 0,
+    status  smallint    not null default 1 -- 1 显示 0 隐藏
+);
+create index on qd_category (shop_id);
+
+-- 菜品
+create table qd_dish (
+    id            serial primary key,
+    shop_id       int          not null references qd_shop (id),
+    category_id   int          not null references qd_category (id),
+    name          varchar(50)  not null,
+    description   varchar(100) not null default '',
+    image         varchar(255) not null default '',
+    price         int          not null check (price >= 0),
+    monthly_sales int          not null default 0,
+    sort          int          not null default 0,
+    status        smallint     not null default 1 -- 1 上架 0 下架
+);
+create index on qd_dish (shop_id);
+
+-- 小程序用户
+create table qd_user (
+    id            serial primary key,
+    openid        varchar(64) not null unique,
+    created_at    timestamptz not null default now(),
+    last_login_at timestamptz not null default now()
+);
+
+-- 订单
+create table qd_order (
+    id            bigserial primary key,
+    order_no      varchar(32)  not null unique,
+    user_id       int          not null references qd_user (id),
+    school_id     int          not null references qd_school (id),
+    shop_id       int          not null references qd_shop (id),
+    items_total   int          not null,
+    delivery_fee  int          not null,
+    pay_total     int          not null,
+    -- 收货信息快照，宿舍楼改名或删除不影响历史订单
+    building_id   int          not null,
+    building_name varchar(50)  not null,
+    floor         smallint     not null,
+    room          varchar(10)  not null,
+    contact_name  varchar(20)  not null,
+    contact_phone varchar(11)  not null,
+    delivery_time varchar(5)   not null, -- now 立即送出，或 HH:MM 预约送达
+    remark        varchar(50)  not null default '',
+    status        smallint     not null default 0, -- 0 待支付 1 待接单 2 已接单 3 配送中 4 已完成 9 已取消
+    created_at    timestamptz  not null default now(),
+    paid_at       timestamptz
+);
+create index on qd_order (user_id, created_at desc);
+create index on qd_order (shop_id, created_at desc);
+
+-- 订单明细，菜名和单价为下单时的快照
+create table qd_order_item (
+    id       bigserial primary key,
+    order_id bigint      not null references qd_order (id),
+    dish_id  int         not null,
+    name     varchar(50) not null,
+    price    int         not null,
+    count    int         not null check (count > 0)
+);
+create index on qd_order_item (order_id);

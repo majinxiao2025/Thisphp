@@ -1,0 +1,2 @@
+# 服务器专用配置（密钥），不进 git
+/config.local.php

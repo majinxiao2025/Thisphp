@@ -2,6 +2,18 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## 项目
+
+这是亲点校园外卖微信小程序（`~/WeChatProjects/qindian`）的后端接口，基于下面介绍的 Thisphp 框架。
+
+- 接口：`clr_school`（学校列表/详情，含推荐商家、宿舍楼、送达时间设置）、`clr_shop`（商家列表/详情/菜单）、`clr_user`（`wx.login` 的 code 换 token）、`clr_order`（下单，金额按数据库价格重新计算）。公用的参数校验和商家格式化在 `class/cls_qindian.php`。
+- 输出字段用驼峰命名，金额单位为分，格式和小程序 `services/api.js` 约定一致。成功用 `echo_json()`，失败用 `echo_error($msg,$status)`（`{"result":"error",...}` + HTTP 状态码）。
+- 登录态：小程序把 token 放在请求头 `X-Token` 中，控制器用 `tokenUid()` 取用户 id。
+- 数据库结构和初始数据在 `sql/schema.sql`、`sql/seed.sql`，表名前缀为 `qd_`。改表结构时要同时更新 `schema.sql`，并在服务器上执行对应的 `alter`。
+- 部署：线上地址 https://api.qindian.link（nginx → Apache :9100 → php8.5-fpm，fpm 以 `daemon` 用户运行），代码目录为服务器上的 `/www/qindian/api`，PhpStorm 中 Deployment 的「亲点 › api」开了自动上传。数据库是服务器本机的 PostgreSQL，库名 `qindian`，属主为 `daemon`，通过 unix socket 的 peer 认证连接，不需要密码。
+- 密钥（`authSecret`、微信 `secret`）放在 `config.local.php`，由 `config.php` 末尾加载，已加入 `.gitignore`。服务器上这个文件必须是 `root:daemon 640`，否则 fpm 读不到，所有接口都会报错。
+- `.user.ini` 关闭了线上的 `display_errors`，错误只写日志（Apache 的 `error_log`）。
+
 ## 概述
 
 Thisphp 是一个极简、无第三方依赖的 PHP MVC/API 框架（面向 PHP 8.5 和 Apache httpd；不再支持 PHP 5.6）。项目没有 Composer、构建步骤、lint 配置或测试套件。README 和代码注释均为中文。
@@ -52,7 +64,7 @@ php -l path/to/file.php
 
 ## 数据库层（`class/cls_postgresql.php`）
 
-主要的数据库封装类。连接参数硬编码在类中（`localhost:5432`，数据库 `btba`），使用 `pg_pconnect` 复用连接，每次连接后执行一次 `ROLLBACK` 清理残留事务。`user()` 切到 `btba_user`，`master()` 切回主库，`switchDb($db)` 是统一入口（已在目标库则不切），`$currentDb` 记录当前库。所有表名会自动加上 `$tablePre = 'bt_'` 前缀——传入时不要带前缀。
+主要的数据库封装类。连接参数读取 `config.php` 中的 `db`（host、port、name、user、password、prefix），没有配置时用类中的默认值（`localhost:5432`，数据库 `btba`）。使用 `pg_pconnect` 复用连接，每次连接后执行一次 `ROLLBACK` 清理残留事务。`user()` 切到 `btba_user`，`master()` 切回主库，`switchDb($db)` 是统一入口（已在目标库则不切），`$currentDb` 记录当前库。所有表名会自动加上 `$tablePre` 前缀（本项目为 `qd_`，默认值为 `bt_`），传入时不要带前缀。
 
 - `select($table, $where, $field)`（结果经 `fetch_object()`）、`select_one(...)`（当 `$field` 为单个字段时直接返回该值，查不到返回 null）、`insert`（通过 `RETURNING id` 设置 `$getInsertId`）、`update`、`delete`、`select_join`（结果经 `fetch_row()`）、`select_count`（别名 `selectCount`）。
 - `$where` / insert / update 的**数组或对象形式**是安全的：字段名必须匹配 `^[a-zA-Z_][a-zA-Z0-9_]*$`（否则退出），值经 `pg_escape_literal` 转义（int 原样输出）。**字符串形式**的 `$where` 原样拼接，绝不能拼入用户输入。`$table`/`$field` 参数也是原样拼接。

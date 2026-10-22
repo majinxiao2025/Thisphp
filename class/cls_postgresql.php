@@ -23,11 +23,24 @@ class cls_postgresql
     public string $currentDb = 'btba';
     //创建它的 controller 实例(controller::__construct() 回填)，翻页超出范围时借它调 not404()
     public mixed $owner = null;
+    private string $host = 'localhost';
+    private int $port = 5432;
+    private string $masterDb = 'btba';
     private string $user = 'daemon';
     private string $password = '';
     public function __construct()
     {
-        $this->connect('btba');
+        //优先使用 config.php 中的 db 配置，没有配置时沿用上面的默认值
+        $db = $GLOBALS['config']->db ?? null;
+        if($db){
+            $this->host = $db->host ?? $this->host;
+            $this->port = (int)($db->port ?? $this->port);
+            $this->masterDb = $db->name ?? $this->masterDb;
+            $this->user = $db->user ?? $this->user;
+            $this->password = $db->password ?? $this->password;
+            $this->tablePre = $db->prefix ?? $this->tablePre;
+        }
+        $this->connect($this->masterDb);
     }
 
     /**
@@ -40,7 +53,7 @@ class cls_postgresql
      */
     private function connect(string $db): bool
     {
-        $this->conn = pg_pconnect("host=localhost port=5432 dbname=$db user=$this->user password=$this->password");
+        $this->conn = pg_pconnect("host=$this->host port=$this->port dbname=$db user=$this->user password=$this->password");
         if($this->conn){
             pg_query($this->conn,"ROLLBACK");
         }
@@ -129,18 +142,25 @@ class cls_postgresql
         while ($row = pg_fetch_object($query)) {
             $arr = [];
             foreach ($row as $field => $val) {
-                #如果遇到输出{}开头和结尾的数据强制解析成数组
-                if ($val[0] == '{' && $val[-1] == '}') {
-                    $val = trim($val, '{}');
-                    $val = explode(',', $val);
-                } else if ($val[0] == '[' && $val[-1] == ']') {
-                    $val = json_decode($val);
+                //NULL 和空字符串原样保留，不能取 $val[0] 2026-10-22
+                if (is_string($val) && strlen($val) >= 2) {
+                    #如果遇到输出{}开头和结尾的数据强制解析成数组
+                    if ($val[0] == '{' && $val[-1] == '}') {
+                        $val = trim($val, '{}');
+                        $val = explode(',', $val);
+                    } else if ($val[0] == '[' && $val[-1] == ']') {
+                        //只有真正的 JSON 才转换，像「[急]」这样的普通文本保持原值 2026-10-22
+                        $decoded = json_decode($val);
+                        if (json_last_error() === JSON_ERROR_NONE) {
+                            $val = $decoded;
+                        }
+                    }
                 }
                 $arr[$field] = $val;
             }
             $ary[] = (object)$arr;
             $ninField = $this->nin_field;
-            if($ninField&&$arr[$ninField]){
+            if($ninField&&!empty($arr[$ninField])){
                 $not[] = $arr[$ninField];
             }
         }
@@ -435,7 +455,7 @@ class cls_postgresql
      */
     public function master(): bool
     {
-        return $this->connect('btba');
+        return $this->connect($this->masterDb);
     }
     /**
      * @return bool

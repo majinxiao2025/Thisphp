@@ -313,6 +313,38 @@ class controller extends core
         echo $this->json($data,$msg);
     }
     /**
+     * 输出错误 JSON：{"result":"error","msg":...,"data":null}，并设置 HTTP 状态码
+     * @param string $msg 给前端展示的错误信息
+     * @param int $status HTTP 状态码
+     * 2026-10-22
+     */
+    #[NoReturn]
+    protected function echo_error(string $msg, int $status = 400): void
+    {
+        if(!headers_sent()){
+            http_response_code($status);
+            header('Content-Type: application/json; charset=UTF-8');
+        }
+        echo json_encode([
+            'result'=>'error',
+            'msg'=>$msg,
+            'data'=>null
+        ],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * 小程序登录态：从请求头 X-Token 读取 signUid() 签发的 token，校验通过返回用户 id
+     * 不用 Authorization 头：Apache + PHP-FPM 默认不会把它传给 PHP
+     * @return int|null
+     * 2026-10-22
+     */
+    protected function tokenUid(): ?int
+    {
+        return $this->verifyUid($_SERVER['HTTP_X_TOKEN'] ?? null);
+    }
+
+    /**
      * 静态资源地址统一出口：CDN 地址 + ?v=本地同名文件的修改时间
      * 改完 css/js 后 URL 自动带上新版本号，CDN 按 URL 缓存会自动回源，不用手动刷新缓存
      * 本地没有对应文件时退化为不带版本号

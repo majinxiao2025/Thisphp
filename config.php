@@ -16,8 +16,10 @@ foreach ($siteRoots as $r) {
     if ($siteHost === $r || str_ends_with($siteHost,'.'.$r)) { $siteRoot = $r; break; }
 }
 $siteWww = 'https://www.'.$siteRoot.'/';
+//营业时间判断、订单号等都按北京时间
+date_default_timezone_set('Asia/Shanghai');
 
-return (object)[
+$config = (object)[
     'version'=>'1.0',
     //视图文件扩展名
     'view_ext'=>'',//.min.php
@@ -25,11 +27,26 @@ return (object)[
     //域名白名单和本次命中的根域，controller::siteLink() 等处共用同一份
     'siteRoots'=>$siteRoots,
     'siteRoot'=>$siteRoot,
-    //登录态签名密钥，controller::signUid()/verifyUid() 使用；只在服务器端使用，部署时务必改成随机长字符串
+    //登录态签名密钥，controller::signUid()/verifyUid() 使用；只在服务器端使用，在 config.local.php 中设置为随机长字符串
     //生成方式：php -r 'echo bin2hex(random_bytes(32));'
     'authSecret'=>'',
     //信任的反向代理IP，只有来自这些IP的请求才读取 X-Forwarded-For
     'trusted_proxies'=>['127.0.0.1','::1'],
+    //PostgreSQL 连接，cls_postgresql 使用；prefix 为表名前缀，代码里传表名时不带前缀
+    //host 为 socket 目录时走本机 peer 认证：php-fpm 以 daemon 运行，对应数据库角色 daemon，不需要密码
+    'db'=>(object)[
+        'host'=>'/var/run/postgresql',
+        'port'=>5432,
+        'name'=>'qindian',
+        'user'=>'daemon',
+        'password'=>'',
+        'prefix'=>'qd_',
+    ],
+    //微信小程序，user/login 用 wx.login 的 code 换 openid；secret 只能放在服务器端，在 config.local.php 中设置
+    'wechat'=>(object)[
+        'appid'=>'wxce0b2ea36a6e6efd',
+        'secret'=>'',
+    ],
     //Meilisearch 前台检索：key 请使用只有 search 权限的 key，不要用 master key
     'meilisearch'=>(object)[
         'url'=>'http://127.0.0.1:7700',
@@ -68,3 +85,13 @@ return (object)[
         'sitename'=>'站点名称'
     )
 ];
+
+/* 密钥等不能进 git 的配置放在 config.local.php(只存在于服务器上，已加入 .gitignore)，在这里覆盖上面的值，例如：
+   <?php
+   $config->authSecret = '...';
+   $config->wechat->secret = '...';
+   本地没有这个文件，PhpStorm 自动上传不会覆盖服务器上的版本；.htaccess 禁止直接访问 index.php 以外的 .php */
+if (is_file(__DIR__.'/config.local.php')) {
+    require __DIR__.'/config.local.php';
+}
+return $config;
