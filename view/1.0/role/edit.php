@@ -1,0 +1,24 @@
+<?php $r = $this->data->row; ?>
+<div class="card">
+    <h2><?=h($this->data->title)?></h2>
+    <form class="form" method="post" action="/role/save" data-ajax>
+        <input type="hidden" name="id" value="<?=h($r->id ?? 0)?>">
+        <label class="row"><span>角色名称</span><input name="name" value="<?=h($r->name ?? '')?>" required maxlength="50"></label>
+        <div class="row"><span>状态</span>
+            <div class="checks">
+                <label><input type="radio" name="status" value="1" <?=($r->status ?? 1)==1?'checked':''?>> 启用</label>
+                <label><input type="radio" name="status" value="0" <?=($r->status ?? 1)==0?'checked':''?>> 禁用</label>
+            </div>
+        </div>
+        <?php foreach ($this->data->tree as $nav): ?>
+            <div class="row"><span><?=h($nav['title'])?></span>
+                <div class="checks">
+                    <?php foreach ($nav['items'] as $item): ?>
+                        <label><input type="checkbox" name="perms[]" value="<?=h($item['key'])?>" <?=in_array($item['key'],$this->data->perms,true)?'checked':''?>> <?=h($item['title'])?></label>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        <?php endforeach; ?>
+        <div class="actions"><button class="btn primary" type="submit">保存</button> <a class="btn" href="/role">返回</a></div>
+    </form>
+</div>

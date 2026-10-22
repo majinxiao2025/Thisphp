@@ -113,3 +113,14 @@ function json(): mixed
 {
     return json_decode(file_get_contents('php://input'));
 }
+
+/**
+ * 视图里输出变量统一用它转义，防 XSS
+ * @param mixed $val
+ * @return string
+ * 2026-10-22
+ */
+function h(mixed $val): string
+{
+    return htmlspecialchars((string)$val,ENT_QUOTES,'UTF-8');
+}

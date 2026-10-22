@@ -1,0 +1,46 @@
+<?php
+/**
+ * 后台公共头：顶部导航 + 侧栏(只显示有权限的页面)
+ * 控制器设置 $this->data->active = 当前页面的权限 key，用来高亮
+ * 2026-10-22
+ */
+$active = $this->data->active ?? '';
+$navs = [];
+foreach ($this->data->menu as $nav){
+    $items = array_values(array_filter($nav['items'],fn($i)=>$this->can($i['key'])));
+    if(!$items)continue;
+    $nav['items'] = $items;
+    $nav['on'] = in_array($active,array_column($items,'key'),true);
+    $navs[] = $nav;
+}
+$current = array_values(array_filter($navs,fn($n)=>$n['on']))[0] ?? ($navs[0] ?? ['items'=>[]]);
+?>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf" content="<?=h($this->data->csrf)?>">
+    <title><?=h($this->data->title)?> - <?=h($this->config->info->sitename)?></title>
+    <link rel="stylesheet" href="<?=h($this->asset('css/admin.css'))?>">
+</head>
+<body>
+<header class="topbar">
+    <a class="brand" href="/"><?=h($this->config->info->sitename)?></a>
+    <nav class="topnav">
+        <?php foreach ($navs as $nav): ?>
+            <a class="<?=$nav['on']?'on':''?>" href="<?=h($nav['items'][0]['url'])?>"><?=h($nav['title'])?></a>
+        <?php endforeach; ?>
+    </nav>
+    <div class="user">
+        <span><?=h($this->data->admin->realname ?: $this->data->admin->username)?></span>
+        <button type="button" class="link" data-post="/login/logout">退出</button>
+    </div>
+</header>
+<div class="layout">
+    <aside class="sidebar">
+        <?php foreach ($current['items'] as $item): ?>
+            <a class="<?=$item['key']===$active?'on':''?>" href="<?=h($item['url'])?>"><?=h($item['title'])?></a>
+        <?php endforeach; ?>
+    </aside>
+    <main class="main">

@@ -70,3 +70,18 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 ## 部署注意
 
 `.htaccess` 会拒绝访问隐藏文件（`.git`、`.idea` 等，`.well-known` 除外）和除 `index.php` 以外的所有 `.php` 文件。使用 nginx 时需要配置等效规则。
+
+## 代理后台约定（2026-10-22 起）
+
+本项目是按功能重写的外卖/配送代理后台，对照的原系统功能清单分批实现（第一批：登录与权限、商户、配送员；第二批：订单、售后评价、代理财务、数据统计，建表见 `sql/batch2.sql`）。
+
+- 建表 SQL 在 `sql/`（`psql -h localhost -U daemon -d btba -f sql/batch1.sql`），超级管理员用 `php tools/create_admin.php <账号>` 创建；`.htaccess` 禁止外网访问 `sql/`、`tools/`。
+- 登录态用 PHP session（cookie 名 `GADMIN`），不用 `signUid()`。后台控制器在每个方法开头调 `$this->need('<权限key>')`，权限 key 和菜单都定义在 `class/cls_menu.php`；角色的 `perms`（text[]）存这些 key，`is_super=1` 不受限。
+- 页面用 `$this->page_view('标题'[, '视图路径'])` 渲染（自动套 `common/header`、`common/footer`），并设置 `$this->data->active` 高亮菜单。视图里输出变量一律用 `h()` 转义。
+- 改数据的方法开头调 `$this->mustPost()`（校验 POST + CSRF），取参数用 `$this->str()`/`int()`/`money()`，出错用 `$this->fail()`（返回 `result:fail`），成功用 `echo_json()`。前端 `external/static/js/admin.js` 约定：`<form data-ajax>`、`data-post`、`data-toggle`。
+- 列表用 `$this->db->select_page($from,$where,$field,$order)`；拼 `$where` 时用户输入必须经过 `$this->db->quote()`/`like()`；GET 筛选参数用 `$this->filters([...])` 取。
+- 余额只能通过 `cls_account`（事务 + 行锁，同时写 `bt_account_log`）修改；提现申请在申请时已扣余额，驳回时退回。
+- 删除商户/配送员是软删除（`deleted_at`），回收站里有余额或账户记录的不能彻底删除。
+- 订单状态：1待接单 2已确认 3待配送(已指派即待取货) 4配送中 5已完成 6已取消；状态变更一律用带当前状态条件的 update（见 `clr_order::changeStatus()`），字典在 `class/cls_order.php`。
+- 订单完成时由 `cls_account::settleOrder()` 在一个事务里给商户、代理(`bt_agent` id=1)、配送员入账，`is_settled` 防重复；代理到账 = `agent_fee + agent_delivery_income - agent_subsidy - platform_fee - deliveryer_fee`。已分账订单的退款还未实现（会提示线下处理），取消/退款只改订单状态，尚未对接支付渠道的原路退款。
+- 完整 SQL 用 `$this->db->rows($sql)`（失败返回 `[]`），不要直接把 `query()` 的结果传给 `fetch_object()`。

@@ -1,0 +1,317 @@
+<?php
+/**
+ * 订单：外卖(所有/催单/退款单/未完成/调度中心)、店内
+ * 状态变更一律用"带当前状态条件的 update"，并发重复点击只会成功一次
+ * 2026-10-22
+ */
+class clr_order extends controller
+{
+    private cls_order $dict;
+
+    public function __construct()
+    {
+        parent::__construct();
+        $this->dict = inClass('order');
+        $this->data->dict = $this->dict;
+    }
+
+    public function index()
+    {
+        $this->need('order/takeout');
+        $this->orderList('takeout','','order/takeout','外卖 - 所有订单');
+    }
+
+    public function remind()
+    {
+        $this->need('order/remind');
+        $this->orderList('takeout',' and o.is_remind=1','order/remind','外卖 - 催单',30);
+    }
+
+    public function refund()
+    {
+        $this->need('order/refund');
+        $this->orderList('takeout',' and o.refund_status>0','order/refund','外卖 - 退款单',30);
+    }
+
+    public function process()
+    {
+        $this->need('order/process');
+        $this->orderList('takeout',' and o.status in (1,2,3,4)','order/process','外卖 - 未完成',30);
+    }
+
+    public function dinein()
+    {
+        $this->need('order/dinein');
+        $this->orderList('dinein','','order/dinein','店内 - 所有订单');
+    }
+
+    public function detail()
+    {
+        $id = (int)get('id');
+        $o = $this->db->select_one('order',['id'=>$id]);
+        if(!$o){
+            $this->not404();
+        }
+        $this->need($o->type === 'dinein' ? 'order/dinein' : 'order/takeout');
+        $this->data->active = $o->type === 'dinein' ? 'order/dinein' : 'order/takeout';
+        $this->data->o = $o;
+        $this->data->store = $this->db->select_one('store',['id'=>(int)$o->store_id],'id,name,phone,address');
+        $this->data->deliveryer = $o->deliveryer_id ? $this->db->select_one('deliveryer',['id'=>(int)$o->deliveryer_id],'id,realname,mobile') : null;
+        $this->data->goods = $this->db->select('order_goods',"where order_id=$id order by id",'title,price,num');
+        $this->data->logs = $this->db->select('order_log',"where order_id=$id order by id desc",'content,operator,created_at');
+        $this->data->deliveryers = $this->db->select('deliveryer','where deleted_at is null and is_audit=1 order by work_status desc,sort desc,id','id,realname,work_status');
+        $this->page_view('订单详情');
+    }
+
+    /**
+     * 调度中心：未指派的订单 + 配送员当前负载
+     */
+    public function dispatch()
+    {
+        $this->need('order/dispatch');
+        $this->data->active = 'order/dispatch';
+        $this->data->orders = $this->db->rows(
+            "select o.id,o.order_sn,o.serial_no,o.status,o.address,o.expect_time,o.created_at,s.name as store_name
+             from bt_order o left join bt_store s on s.id=o.store_id
+             where o.type='takeout' and o.delivery_type=1 and o.take_type=1 and o.status in (2,3) and o.deliveryer_id=0
+             order by o.id limit 100"
+        );
+        $this->data->deliveryers = $this->db->rows(
+            "select d.id,d.realname,d.mobile,d.work_status,d.takeout_limit,
+                (select count(*) from bt_order o where o.deliveryer_id=d.id and o.status=3) as wait_pick,
+                (select count(*) from bt_order o where o.deliveryer_id=d.id and o.status=4) as delivering,
+                (select count(*) from bt_order o where o.deliveryer_id=d.id and o.status=5 and o.finished_at>=current_date) as today_done
+             from bt_deliveryer d where d.deleted_at is null and d.is_audit=1 and d.perm_takeout=1
+             order by d.work_status desc,d.sort desc,d.id"
+        );
+        $this->page_view('调度中心');
+    }
+
+    /**
+     * 商家接单：待接单 → 已确认
+     */
+    public function accept()
+    {
+        $this->changeStatus('status=1','status=2,accepted_at=now()','已接单');
+    }
+
+    /**
+     * 通知配送：已确认 → 待配送
+     */
+    public function notify()
+    {
+        $this->changeStatus("status=2 and type='takeout'",'status=3','已通知配送');
+    }
+
+    /**
+     * 指派/改派配送员(待配送或已确认的外卖单)，状态置为待配送(待取货)
+     */
+    public function assign()
+    {
+        $this->need('order/dispatch');
+        $this->mustPost();
+        $id = $this->int('id');
+        $did = $this->int('deliveryer_id');
+        $d = $this->db->select_one('deliveryer',"where id=$did and deleted_at is null and is_audit=1",'id,realname,takeout_limit');
+        if(!$d){
+            $this->fail('配送员不存在或未审核');
+        }
+        if((int)$d->takeout_limit > 0 && $this->db->select_count('order',"where deliveryer_id=$did and status in (3,4)") >= (int)$d->takeout_limit){
+            $this->fail('该配送员已达同时配送上限');
+        }
+        $n = $this->db->update('order',"where id=$id and type='takeout' and status in (2,3)",['deliveryer_id'=>$did,'status'=>3,'dispatched_at'=>date('c')]);
+        if(!$n){
+            $this->fail('订单状态已变化，请刷新');
+        }
+        $this->log($id,'指派配送员：'.$d->realname);
+        $this->echo_json([],'已指派');
+    }
+
+    /**
+     * 配送员已取货：待配送 → 配送中(需已指派)
+     */
+    public function pickup()
+    {
+        $this->changeStatus("status=3 and deliveryer_id>0",'status=4,picked_at=now()','配送员已取货，配送中');
+    }
+
+    /**
+     * 完成订单并分账
+     */
+    public function complete()
+    {
+        $this->mustPost();
+        $this->orderPerm($this->int('id'));
+        $err = inClass('account')->settleOrder($this->db,$this->int('id'),$this->admin()->username);
+        $err === '' ? $this->echo_json([],'订单已完成') : $this->fail($err);
+    }
+
+    /**
+     * 取消订单：未完成的才能取消；已支付的记为全额退款
+     * 注意：这里只改订单状态，原路退款需要对接支付渠道的退款接口(尚未接入)
+     */
+    public function cancel()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        $this->orderPerm($id);
+        $reason = $this->str('remark');
+        if($reason === ''){
+            $this->fail('请填写取消原因');
+        }
+        $n = $this->db->update('order',"where id=$id and status in (1,2,3,4) and is_settled=0",
+            "status=6,is_remind=0,canceled_at=now(),refund_status=case when pay_status=1 then 2 else refund_status end,refund_amount=case when pay_status=1 then pay_amount else refund_amount end,refund_reason=".$this->db->quote($reason));
+        if(!$n){
+            $this->fail('订单状态已变化，请刷新');
+        }
+        $this->log($id,'取消订单：'.$reason);
+        $this->echo_json([],'订单已取消');
+    }
+
+    /**
+     * 处理催单(标记已回复)
+     */
+    public function remind_reply()
+    {
+        $this->need('order/remind');
+        $this->mustPost();
+        $id = $this->int('id');
+        $reply = $this->str('remark');
+        $n = $this->db->update('order',"where id=$id and is_remind=1",['is_remind'=>0]);
+        if(!$n){
+            $this->fail('催单已处理');
+        }
+        $this->log($id,'回复催单'.($reply!==''?'：'.$reply:''));
+        $this->echo_json([],'已处理');
+    }
+
+    /**
+     * 同意退款：只处理未分账的订单；全额退款同时取消订单
+     * 已完成(已分账)的订单退款要从三方余额扣回，尚未实现，先拒绝
+     */
+    public function refund_agree()
+    {
+        $this->need('order/refund');
+        $this->mustPost();
+        $id = $this->int('id');
+        $o = $this->db->select_one('order',['id'=>$id],'id,refund_status,is_settled');
+        if(!$o || (int)$o->refund_status !== 1){
+            $this->fail('退款申请不存在或已处理');
+        }
+        if((int)$o->is_settled === 1){
+            $this->fail('订单已完成分账，暂不支持在线退款，请线下处理');
+        }
+        $n = $this->db->update('order',"where id=$id and refund_status=1 and is_settled=0",
+            'refund_status=2,status=case when refund_amount>=pay_amount then 6 else status end,canceled_at=case when refund_amount>=pay_amount then now() else canceled_at end');
+        if(!$n){
+            $this->fail('订单状态已变化，请刷新');
+        }
+        $this->log($id,'同意退款');
+        $this->echo_json([],'已同意退款');
+    }
+
+    public function refund_reject()
+    {
+        $this->need('order/refund');
+        $this->mustPost();
+        $id = $this->int('id');
+        $reason = $this->str('remark');
+        if($reason === ''){
+            $this->fail('请填写拒绝原因');
+        }
+        $n = $this->db->update('order',"where id=$id and refund_status=1",['refund_status'=>3]);
+        if(!$n){
+            $this->fail('退款申请不存在或已处理');
+        }
+        $this->log($id,'拒绝退款：'.$reason);
+        $this->echo_json([],'已拒绝退款');
+    }
+
+    /**
+     * 订单列表(外卖/店内共用视图 order/list)
+     * 没传时间时默认近 $days 天，避免一次扫全表
+     */
+    private function orderList(string $type, string $preset, string $active, string $title, int $days = 7): void
+    {
+        $this->data->active = $active;
+        $f = $this->filters(['status','order_kind','take_type','delivery_type','pay_status','pay_type','channel','time_by','start','end','store_id','deliveryer_id','kw']);
+        $f['start'] = isset($f['start']) && $this->isDate($f['start']) ? $f['start'] : date('Y-m-d',strtotime('-'.$days.' days'));
+        $f['end'] = isset($f['end']) && $this->isDate($f['end']) ? $f['end'] : date('Y-m-d');
+        $timeCol = ($f['time_by'] ?? '') === 'finished' ? 'o.finished_at' : 'o.created_at';
+        $where = 'where o.type='.$this->db->quote($type).$preset
+            ." and $timeCol >= ".$this->db->quote($f['start'])." and $timeCol < ".$this->db->quote($f['end']).'::date + 1';
+        foreach (['status'=>$this->dict->status,'order_kind'=>$this->dict->kind,'take_type'=>$this->dict->takeType,'delivery_type'=>$this->dict->deliveryType,'pay_status'=>[0=>'',1=>'']] as $k=>$allowed){
+            if(isset($f[$k]) && ctype_digit($f[$k]) && isset($allowed[(int)$f[$k]])){
+                $where .= " and o.$k=".(int)$f[$k];
+            }
+        }
+        foreach (['pay_type'=>$this->dict->payType,'channel'=>$this->dict->channel] as $k=>$allowed){
+            if(isset($f[$k]) && isset($allowed[$f[$k]])){
+                $where .= " and o.$k=".$this->db->quote($f[$k]);
+            }
+        }
+        foreach (['store_id','deliveryer_id'] as $k){
+            if(!empty($f[$k]) && ctype_digit($f[$k])){
+                $where .= " and o.$k=".(int)$f[$k];
+            }
+        }
+        if(isset($f['kw'])){
+            $like = $this->db->like($f['kw']);
+            $where .= " and (o.order_sn ilike $like or o.contact_mobile ilike $like or o.contact_name ilike $like)";
+        }
+        $list = $this->db->select_page('bt_order o left join bt_store s on s.id=o.store_id left join bt_deliveryer d on d.id=o.deliveryer_id',$where,
+            'o.*,s.name as store_name,d.realname as deliveryer_name','order by o.id desc',15);
+        //一次查出本页订单的商品
+        $goods = [];
+        if($list){
+            $ids = implode(',',array_map(fn($o)=>(int)$o->id,$list));
+            foreach ($this->db->select('order_goods',"where order_id in ($ids) order by id",'order_id,title,price,num') as $g){
+                $goods[$g->order_id][] = $g;
+            }
+        }
+        $this->data->list = $list;
+        $this->data->goods = $goods;
+        $this->data->type = $type;
+        $this->data->f = $f;
+        $this->data->query = http_build_query($f);
+        $this->data->formAction = '/'.$GLOBALS['route']->class.'/'.$GLOBALS['route']->method;
+        $this->data->today = $this->db->rows(
+            'select count(*) filter (where status=5) as done, coalesce(sum(store_income) filter (where status=5),0) as income
+             from bt_order where type='.$this->db->quote($type).' and created_at >= current_date'
+        )[0] ?? null;
+        $this->page_view($title,'order/list');
+    }
+
+    /**
+     * 按订单类型校验权限(外卖/店内)，订单不存在直接 fail
+     */
+    private function orderPerm(int $id): void
+    {
+        $type = $this->db->select_one('order',['id'=>$id],'type');
+        if(!$type){
+            $this->fail('订单不存在');
+        }
+        $this->need($type === 'dinein' ? 'order/dinein' : 'order/takeout');
+    }
+
+    /**
+     * 通用状态流转：$from 是当前状态条件，$to 是 set 子句(都是代码里的常量)
+     */
+    private function changeStatus(string $from, string $to, string $logText): void
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        $this->orderPerm($id);
+        $n = $this->db->update('order',"where id=$id and $from",$to);
+        if(!$n){
+            $this->fail('订单状态已变化，请刷新');
+        }
+        $this->log($id,$logText);
+        $this->echo_json([],$logText);
+    }
+
+    private function log(int $orderId, string $content): void
+    {
+        $this->db->insert('order_log',['order_id'=>$orderId,'content'=>mb_substr($content,0,255),'operator'=>$this->admin()->username]);
+    }
+}

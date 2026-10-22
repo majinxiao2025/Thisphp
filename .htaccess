@@ -3,6 +3,8 @@ RewriteEngine On
 #安全规则：禁止访问 .git .idea .DS_Store 等隐藏文件，以及除 index.php 外的 php 文件
 RewriteRule (^|/)\.(?!well-known/) - [F,L]
 RewriteRule ^(?!index\.php$).+\.php$ - [F,L]
+#建表 SQL、命令行工具不对外
+RewriteRule ^(sql|tools)(/|$) - [F,L]
 
 #自定义伪静态
 RewriteRule ^$ index.php?class=index&method=index [QSA,L]

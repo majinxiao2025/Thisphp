@@ -1,23 +1,11 @@
-<?php
-/**
- * Copyright © 2017-2025 Braveten Technology Co., Ltd.
- * Engineer: Makin
- * Date: 2025/10/9
- * Time: 11:55
- */ ?>
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="renderer" content="webkit"/>
-    <meta http-equiv="X-UA-Compatible" content="IE=Edge,chrome=1"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <title></title>
-</head>
-<body>
-hello world!
-<?php
-    print_r($this->data)
-?>
-</body>
-</html>
+<div class="stats">
+    <?php foreach ($this->data->stats as $label => $num): ?>
+        <div class="stat"><span class="muted"><?=h($label)?></span><b><?=h($num)?></b></div>
+    <?php endforeach; ?>
+</div>
+<div class="card" style="margin-top:16px">
+    <h2>待办事项</h2>
+    <?php foreach ($this->data->todo as [$label,$perm,$url,$num]): if(!$this->can($perm))continue; ?>
+        <p><?=h($label)?>：<?php if($num>0): ?><a href="<?=h($url)?>">有 <?=h($num)?> 条待处理</a><?php else: ?><span class="muted">暂无</span><?php endif; ?></p>
+    <?php endforeach; ?>
+</div>

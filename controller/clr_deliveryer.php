@@ -1,0 +1,257 @@
+<?php
+/**
+ * 配送员：列表 / 编辑 / 回收站 / 配送组 / 提现 / 账户明细
+ * 2026-10-22
+ */
+class clr_deliveryer extends controller
+{
+    //列表上可以直接开关的权限字段
+    private array $switches = ['perm_takeout'=>'外卖单','perm_errand'=>'跑腿单','perm_central'=>'集中配送','perm_scan_grab'=>'扫码抢他人单','perm_grab'=>'抢单','perm_scan_meal'=>'扫码出餐'];
+
+    public function __construct()
+    {
+        parent::__construct();
+        $this->data->switches = $this->switches;
+    }
+
+    public function index()
+    {
+        $this->need('deliveryer/list');
+        $this->data->active = 'deliveryer/list';
+        $f = $this->filters(['work_status','is_audit','group_id','perm_takeout','perm_errand','perm_central','kw']);
+        $this->data->list = $this->db->select_page('bt_deliveryer d left join bt_deliveryer_group g on g.id=d.group_id',
+            'where d.deleted_at is null'.$this->where($f),'d.*,g.name as group_name','order by d.sort desc,d.id desc');
+        $this->data->f = $f;
+        $this->data->query = http_build_query($f);
+        $this->data->groups = $this->groups();
+        $this->page_view('配送员列表');
+    }
+
+    public function edit()
+    {
+        $this->need('deliveryer/list');
+        $this->data->active = 'deliveryer/list';
+        $id = (int)get('id');
+        $row = $id ? $this->db->select_one('deliveryer',"where id=$id and deleted_at is null") : null;
+        if($id && !$row){
+            $this->not404();
+        }
+        $this->data->row = $row;
+        $this->data->groups = $this->groups();
+        $this->page_view($row ? '编辑配送员' : '添加配送员');
+    }
+
+    public function save()
+    {
+        $this->need('deliveryer/list');
+        $this->mustPost();
+        $id = $this->int('id');
+        if($id && !$this->db->select_one('deliveryer',"where id=$id and deleted_at is null",'id')){
+            $this->fail('配送员不存在');
+        }
+        $data = [
+            'realname'=>$this->str('realname',50),
+            'mobile'=>$this->str('mobile',20),
+            'sex'=>in_array($this->int('sex'),[1,2],true) ? $this->int('sex') : 0,
+            'age'=>min(100,max(0,$this->int('age'))),
+            'group_id'=>$this->int('group_id'),
+            'is_audit'=>$this->int('is_audit') ? 1 : 0,
+            'work_status'=>$this->int('work_status') ? 1 : 0,
+            'takeout_limit'=>max(0,$this->int('takeout_limit')),
+            'errand_limit'=>max(0,$this->int('errand_limit')),
+            'id_card_img'=>$this->str('id_card_img'),
+            'sort'=>$this->int('sort'),
+        ];
+        foreach ($this->switches as $k=>$v){
+            $data[$k] = $this->int($k) ? 1 : 0;
+        }
+        if($data['realname'] === ''){
+            $this->fail('请填写配送员名称');
+        }
+        if(!preg_match('/^1\d{10}$/',$data['mobile'])){
+            $this->fail('手机号格式不正确');
+        }
+        if($data['id_card_img'] !== '' && !preg_match('#^(https?://|/)#',$data['id_card_img'])){
+            $this->fail('图片地址需以 http(s):// 或 / 开头');
+        }
+        $dup = $this->db->select_one('deliveryer','where mobile='.$this->db->quote($data['mobile']).' and deleted_at is null','id');
+        if($dup && (int)$dup !== $id){
+            $this->fail('该手机号已是配送员');
+        }
+        $id ? $this->db->update('deliveryer',['id'=>$id],$data) : $this->db->insert('deliveryer',$data);
+        $this->echo_json(['url'=>'/deliveryer'],'已保存');
+    }
+
+    /**
+     * 列表上的开关：工作状态、审核、各项权限
+     */
+    public function toggle()
+    {
+        $this->need('deliveryer/list');
+        $this->mustPost();
+        $field = $this->str('field');
+        if(!isset($this->switches[$field]) && !in_array($field,['work_status','is_audit'],true)){
+            $this->fail('字段错误');
+        }
+        $n = $this->db->update('deliveryer',"where id={$this->int('id')} and deleted_at is null",[$field=>$this->int('value') ? 1 : 0]);
+        $n ? $this->echo_json([],'已保存') : $this->fail('配送员不存在');
+    }
+
+    public function del()
+    {
+        $this->need('deliveryer/list');
+        $this->mustPost();
+        $n = $this->db->update('deliveryer',"where id={$this->int('id')} and deleted_at is null",['deleted_at'=>date('c'),'work_status'=>0]);
+        $n ? $this->echo_json([],'已移入回收站') : $this->fail('配送员不存在');
+    }
+
+    public function storage()
+    {
+        $this->need('deliveryer/storage');
+        $this->data->active = 'deliveryer/storage';
+        $f = $this->filters(['kw']);
+        $this->data->list = $this->db->select_page('bt_deliveryer d','where d.deleted_at is not null'.$this->where($f),
+            'd.id,d.realname,d.mobile,d.balance,d.deleted_at','order by d.deleted_at desc');
+        $this->data->f = $f;
+        $this->data->query = http_build_query($f);
+        $this->page_view('配送员回收站');
+    }
+
+    public function restore()
+    {
+        $this->need('deliveryer/storage');
+        $this->mustPost();
+        $id = $this->int('id');
+        $row = $this->db->select_one('deliveryer',"where id=$id and deleted_at is not null",'id,mobile');
+        if(!$row){
+            $this->fail('配送员不在回收站');
+        }
+        if($this->db->select_one('deliveryer','where mobile='.$this->db->quote($row->mobile).' and deleted_at is null','id')){
+            $this->fail('已有同手机号的配送员，不能恢复');
+        }
+        $this->db->update('deliveryer',['id'=>$id],['deleted_at'=>null]);
+        $this->echo_json([],'已恢复');
+    }
+
+    public function destroy()
+    {
+        $this->need('deliveryer/storage');
+        $this->mustPost();
+        $id = $this->int('id');
+        $row = $this->db->select_one('deliveryer',"where id=$id and deleted_at is not null",'id,balance');
+        if(!$row){
+            $this->fail('配送员不在回收站');
+        }
+        if((float)$row->balance != 0 || $this->db->select_one('cash',"where owner_type='deliveryer' and owner_id=$id",'id')
+            || $this->db->select_one('account_log',"where owner_type='deliveryer' and owner_id=$id",'id')){
+            $this->fail('该配送员有余额或账户记录，不能彻底删除');
+        }
+        $this->db->delete('deliveryer',['id'=>$id]);
+        $this->echo_json([],'已彻底删除');
+    }
+
+    /**
+     * 后台手动加减余额
+     */
+    public function balance()
+    {
+        $this->need('deliveryer/list');
+        $this->mustPost();
+        $amount = $_POST['amount'] ?? '';
+        if(!is_string($amount) || !preg_match('/^-?\d{1,9}(\.\d{1,2})?$/',$amount)){
+            $this->fail('金额格式不正确');
+        }
+        $remark = $this->str('remark');
+        $err = inClass('account')->adjust($this->db,'deliveryer',$this->int('id'),$amount,'后台调整'.($remark!==''?'：'.$remark:'').'（操作员 '.$this->admin()->username.'）');
+        $err === '' ? $this->echo_json([],'已调整') : $this->fail($err);
+    }
+
+    public function group()
+    {
+        $this->need('deliveryer/group');
+        $this->data->active = 'deliveryer/group';
+        $f = $this->filters(['kw']);
+        $where = isset($f['kw']) ? 'where g.name ilike '.$this->db->like($f['kw']) : '';
+        $this->data->list = $this->db->select_page('bt_deliveryer_group g',$where,
+            'g.id,g.name,g.sort,(select count(*) from bt_deliveryer d where d.group_id=g.id and d.deleted_at is null) as num','order by g.sort desc,g.id');
+        $this->data->f = $f;
+        $this->data->query = http_build_query($f);
+        $this->page_view('配送组');
+    }
+
+    public function group_save()
+    {
+        $this->need('deliveryer/group');
+        $this->mustPost();
+        $id = $this->int('id');
+        $data = ['name'=>$this->str('name',50),'sort'=>$this->int('sort')];
+        if($data['name'] === ''){
+            $this->fail('请填写分组名称');
+        }
+        $id ? $this->db->update('deliveryer_group',['id'=>$id],$data) : $this->db->insert('deliveryer_group',$data);
+        $this->echo_json([],'已保存');
+    }
+
+    /**
+     * 删除分组：组内配送员改为未分组
+     */
+    public function group_del()
+    {
+        $this->need('deliveryer/group');
+        $this->mustPost();
+        $id = $this->int('id');
+        $this->db->update('deliveryer',['group_id'=>$id],['group_id'=>0]);
+        $this->db->delete('deliveryer_group',['id'=>$id]);
+        $this->echo_json([],'已删除');
+    }
+
+    public function cash()
+    {
+        $this->need('deliveryer/cash');
+        $this->data->active = 'deliveryer/cash';
+        $this->cashList('deliveryer','bt_deliveryer','s.realname');
+        $this->page_view('配送员提现申请','common/cash');
+    }
+
+    public function cash_handle()
+    {
+        $this->need('deliveryer/cash');
+        $this->mustPost();
+        $err = inClass('account')->handleCash($this->db,'deliveryer',$this->int('id'),$this->str('act') === 'pass',$this->str('remark'));
+        $err === '' ? $this->echo_json([],'已处理') : $this->fail($err);
+    }
+
+    public function log()
+    {
+        $this->need('deliveryer/log');
+        $this->data->active = 'deliveryer/log';
+        $this->logList('deliveryer','bt_deliveryer','s.realname');
+        $this->page_view('配送员账户明细','common/account_log');
+    }
+
+    /**
+     * 配送员表(别名 d)的筛选条件
+     */
+    private function where(array $f): string
+    {
+        $w = '';
+        foreach (['work_status','is_audit','perm_takeout','perm_errand','perm_central'] as $k){
+            if(isset($f[$k]) && in_array($f[$k],['0','1'],true)){
+                $w .= " and d.$k=".(int)$f[$k];
+            }
+        }
+        if(!empty($f['group_id']) && ctype_digit($f['group_id'])){
+            $w .= ' and d.group_id='.(int)$f['group_id'];
+        }
+        if(isset($f['kw'])){
+            $like = $this->db->like($f['kw']);
+            $w .= " and (d.realname ilike $like or d.mobile ilike $like)";
+        }
+        return $w;
+    }
+
+    private function groups(): array
+    {
+        return $this->db->select('deliveryer_group','order by sort desc,id','id,name');
+    }
+}

@@ -45,6 +45,10 @@ class controller extends core
     public function page(string $param = '' ,int $pageNum = 6, int $pageMax = 30): string
     {
         $echo = '';
+        //已经查过总数且只有一页(或没有数据)时不输出分页 2026-10-22
+        if(isset($GLOBALS['total'],$GLOBALS['limit']) && (int)$GLOBALS['limit'] > 0 && (int)$GLOBALS['total'] <= (int)$GLOBALS['limit']){
+            return '';
+        }
         $page = max(1,(int)get('page'));
         $zPage = !empty($GLOBALS['total'])?ceil($GLOBALS['total']/$GLOBALS['limit']):$pageMax;
         $zPage = min($zPage, $pageMax);
@@ -379,5 +383,251 @@ class controller extends core
             if (filter_var($forwarded, FILTER_VALIDATE_IP)) $ip = $forwarded;
         }
         return filter_var($ip, FILTER_VALIDATE_IP) ?: '未获取到IP';
+    }
+
+    /**
+     * 开启后台会话：cookie 只走 HTTP(防 JS 读取)、SameSite=Lax、HTTPS 下加 Secure
+     * 2026-10-22
+     */
+    protected function startSession(): void
+    {
+        if(session_status() === PHP_SESSION_ACTIVE){
+            return;
+        }
+        session_name('GADMIN');
+        session_set_cookie_params([
+            'lifetime'=>0,
+            'path'=>'/',
+            'secure'=>!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+            'httponly'=>true,
+            'samesite'=>'Lax',
+        ]);
+        session_start();
+    }
+
+    /**
+     * 当前登录的后台操作员，未登录跳转登录页(AJAX 返回 401 JSON)
+     * 每次都回库读一次，账号被禁用/删除后立即失效
+     * @return object
+     * 2026-10-22
+     */
+    protected function admin(): object
+    {
+        static $admin = null;
+        if($admin){
+            return $admin;
+        }
+        $this->startSession();
+        $id = $_SESSION['admin_id'] ?? 0;
+        $row = $id ? $this->db->select_one('admin',['id'=>(int)$id],'id,role_id,realname,username,is_super,status') : null;
+        if(!$row || (int)$row->status !== 1){
+            unset($_SESSION['admin_id']);
+            if($this->isAjax()){
+                http_response_code(401);
+                $this->fail('请先登录');
+            }
+            $this->location('/login');
+        }
+        $row->perms = [];
+        if((int)$row->is_super !== 1 && $row->role_id){
+            $role = $this->db->select_one('role',['id'=>(int)$row->role_id,'status'=>1],'perms');
+            $row->perms = is_array($role) ? $role : [];
+        }
+        $this->data->admin = $admin = $row;
+        return $admin;
+    }
+
+    /**
+     * 当前操作员是否有某个权限(权限 key 见 cls_menu)，超级管理员全部放行
+     * @param string $perm
+     * @return bool
+     * 2026-10-22
+     */
+    protected function can(string $perm): bool
+    {
+        $admin = $this->admin();
+        return (int)$admin->is_super === 1 || in_array($perm,$admin->perms,true);
+    }
+
+    /**
+     * 要求登录并拥有权限，没有权限直接 403
+     * @param string $perm
+     * 2026-10-22
+     */
+    protected function need(string $perm): void
+    {
+        if(!$this->can($perm)){
+            http_response_code(403);
+            if($this->isAjax()){
+                $this->fail('没有权限');
+            }
+            exit('没有权限');
+        }
+    }
+
+    /**
+     * 本会话的 CSRF token，表单里放 <input type="hidden" name="_csrf">
+     * @return string
+     * 2026-10-22
+     */
+    protected function csrf(): string
+    {
+        $this->startSession();
+        if(empty($_SESSION['_csrf'])){
+            $_SESSION['_csrf'] = bin2hex(random_bytes(16));
+        }
+        return $_SESSION['_csrf'];
+    }
+
+    /**
+     * 所有改数据的请求：必须是 POST 且带正确的 CSRF token
+     * 2026-10-22
+     */
+    protected function mustPost(): void
+    {
+        $token = $_POST['_csrf'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        if(($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($token) || !hash_equals($this->csrf(),$token)){
+            http_response_code(400);
+            $this->fail('请求已失效，请刷新页面重试');
+        }
+    }
+
+    /**
+     * @return bool
+     * 2026-10-22
+     */
+    protected function isAjax(): bool
+    {
+        return ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest';
+    }
+
+    /**
+     * 失败时输出 JSON 并结束
+     * @param string $msg
+     * 2026-10-22
+     */
+    #[NoReturn]
+    protected function fail(string $msg): void
+    {
+        if(!headers_sent())header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['result'=>'fail','msg'=>$msg,'data'=>[]],JSON_UNESCAPED_UNICODE);exit;
+    }
+
+    /**
+     * 后台页面：带公共头尾(view/<version>/common/header|footer)渲染当前路由视图
+     * @param string $title
+     * @param bool|string $filename
+     * 2026-10-22
+     */
+    protected function page_view(string $title, bool|string $filename = false): void
+    {
+        $this->data->title = $title;
+        $this->data->menu = inClass('menu')->tree();
+        $this->data->csrf = $this->csrf();
+        $this->view('common/header');
+        $this->view($filename);
+        $this->view('common/footer');
+    }
+
+    /**
+     * 取 POST 字符串(去首尾空白)，传来的是数组等非字符串时当空串，避免 Array to string 警告
+     * @param string $name
+     * @param int $max 最大长度(按字符)，超出截断
+     * @return string
+     * 2026-10-22
+     */
+    protected function str(string $name, int $max = 255): string
+    {
+        $val = $_POST[$name] ?? '';
+        return is_string($val) ? mb_substr(trim($val),0,$max) : '';
+    }
+
+    /**
+     * 取 POST 整数，非数字当 0
+     * @param string $name
+     * @return int
+     * 2026-10-22
+     */
+    protected function int(string $name): int
+    {
+        $val = $_POST[$name] ?? 0;
+        return is_scalar($val) && preg_match('/^-?\d{1,10}$/',(string)$val) ? (int)$val : 0;
+    }
+
+    /**
+     * 取 POST 金额，保留两位小数，非数字当 0
+     * @param string $name
+     * @return string
+     * 2026-10-22
+     */
+    protected function money(string $name): string
+    {
+        $val = $_POST[$name] ?? 0;
+        return is_scalar($val) && is_numeric($val) ? number_format(max(0,(float)$val),2,'.','') : '0.00';
+    }
+
+    /**
+     * 提现列表(商户/配送员共用视图 common/cash)
+     * 2026-10-22
+     */
+    protected function cashList(string $type, string $table, string $nameField): void
+    {
+        $f = $this->filters(['status','owner_id']);
+        $where = 'where c.owner_type='.$this->db->quote($type);
+        if(isset($f['status']) && in_array($f['status'],['0','1','2'],true)){
+            $where .= ' and c.status='.(int)$f['status'];
+        }
+        if(!empty($f['owner_id'])){
+            $where .= ' and c.owner_id='.(int)$f['owner_id'];
+        }
+        $this->data->list = $this->db->select_page("bt_cash c left join $table s on s.id=c.owner_id",$where,
+            "c.*,$nameField as owner_name",'order by c.status=0 desc,c.id desc');
+        $this->data->f = $f;
+        $this->data->query = http_build_query($f);
+        $this->data->handleUrl = '/'.$GLOBALS['route']->class.'/cash_handle';
+    }
+
+    /**
+     * 账户明细列表(共用视图 common/account_log)
+     * 2026-10-22
+     */
+    protected function logList(string $type, string $table, string $nameField): void
+    {
+        $f = $this->filters(['owner_id','start','end']);
+        $where = 'where l.owner_type='.$this->db->quote($type);
+        if(!empty($f['owner_id'])){
+            $where .= ' and l.owner_id='.(int)$f['owner_id'];
+        }
+        if(!empty($f['start']) && $this->isDate($f['start'])){
+            $where .= ' and l.created_at >= '.$this->db->quote($f['start']);
+        }
+        if(!empty($f['end']) && $this->isDate($f['end'])){
+            $where .= ' and l.created_at < '.$this->db->quote($f['end'])."::date + 1";
+        }
+        $this->data->list = $this->db->select_page("bt_account_log l left join $table s on s.id=l.owner_id",$where,
+            "l.*,$nameField as owner_name",'order by l.id desc');
+        $this->data->f = $f;
+        $this->data->query = http_build_query($f);
+    }
+
+    /**
+     * 从 GET 取筛选参数：只要字符串、去空白、丢掉空值
+     */
+    protected function filters(array $names): array
+    {
+        $f = [];
+        foreach ($names as $n){
+            $v = $_GET[$n] ?? '';
+            if(is_string($v) && ($v = trim($v)) !== ''){
+                $f[$n] = mb_substr($v,0,50);
+            }
+        }
+        return $f;
+    }
+
+    protected function isDate(string $d): bool
+    {
+        $t = DateTime::createFromFormat('!Y-m-d',$d);
+        return $t && $t->format('Y-m-d') === $d;
     }
 }

@@ -1,0 +1,32 @@
+<div class="card">
+    <h2>添加商圈</h2>
+    <form class="filter" method="post" action="/merchant/circle_save" data-ajax>
+        <input name="name" required maxlength="50" placeholder="商圈名称">
+        <input name="sort" type="number" value="0" style="width:90px" aria-label="排序">
+        <button class="btn primary" type="submit">添加</button>
+    </form>
+</div>
+<div class="card">
+    <div class="table-wrap">
+        <table>
+            <tr><th>ID</th><th>商圈名称 / 排序</th><th>商户数</th><th>操作</th></tr>
+            <?php foreach ($this->data->list as $r): ?>
+                <tr>
+                    <td><?=h($r->id)?></td>
+                    <td>
+                        <form class="filter" method="post" action="/merchant/circle_save" data-ajax>
+                            <input type="hidden" name="id" value="<?=h($r->id)?>">
+                            <input name="name" value="<?=h($r->name)?>" required maxlength="50" aria-label="商圈名称">
+                            <input name="sort" type="number" value="<?=h($r->sort)?>" style="width:90px" aria-label="排序">
+                            <button class="btn sm" type="submit">保存</button>
+                        </form>
+                    </td>
+                    <td><?=h($r->store_num)?></td>
+                    <td><button class="link danger" data-post="/merchant/circle_del" data-id="<?=h($r->id)?>" data-confirm="确定删除该商圈？">删除</button></td>
+                </tr>
+            <?php endforeach; ?>
+        </table>
+        <?php if(!$this->data->list): ?><div class="empty">暂无数据</div><?php endif; ?>
+    </div>
+    <ul class="pager"><?=$this->page($this->data->query)?></ul>
+</div>
