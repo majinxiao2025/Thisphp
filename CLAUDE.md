@@ -10,14 +10,16 @@ Thisphp 是一个极简、无第三方依赖的 PHP MVC/API 框架（面向 PHP 
 
 ```sh
 php -l path/to/file.php
+# 全量检查
+find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 ```
 
 框架直接部署到 Apache（或 nginx）站点根目录即可运行；路由依赖 `.htaccess` 伪静态规则，所以单独使用 `php -S` 无法正确路由。在没有伪静态的情况下，可以直接访问 `index.php?class=<名称>&method=<名称>`。
 
 ## 请求流程
 
-1. `.htaccess` 将 `/` 重写为 `class=index&method=index`，`/foo` 重写为 `class=foo&method=index`，`/foo/bar` 重写为 `class=foo&method=bar`（class 段匹配 `[a-z_]{1,20}`，method 段匹配 `[a-zA-Z0-9_]{2,20}`）。
-2. `index.php` 将 `config.php` 加载到 `$GLOBALS['config']`（是一个对象，通过 `$GLOBALS['config']->version`、`$this->config->...` 访问），用正则白名单校验 `class`/`method` 后存入 `$GLOBALS['route']`，定位 `controller/clr_<class>.php`（不存在则跳转到 `/`），实例化 `clr_<class>` 并调用 `<method>()`。
+1. `.htaccess` 将 `/` 重写为 `class=index&method=index`，`/foo` 重写为 `class=foo&method=index`，`/foo/bar` 重写为 `class=foo&method=bar`（两段式规则里 class 段匹配 `[a-z_]{1,20}`、method 段匹配 `[a-zA-Z0-9_]{2,20}`；单段规则用的是更宽的 `[\w_]{1,20}`）。文件末尾“框架伪静态规则 不准更改”下的 `RewriteCond` 按原作者要求不要改动。
+2. `index.php` 将 `config.php` 加载到 `$GLOBALS['config']`（是一个对象，通过 `$GLOBALS['config']->version`、`$this->config->...` 访问），用正则白名单（class `^[a-z_]{1,20}$`，method `^[a-zA-Z0-9_]{1,20}$`，不符合时在加载控制器前直接输出纯文本 404）校验 `class`/`method` 后存入 `$GLOBALS['route']`，定位 `controller/clr_<class>.php`（不存在则跳转到 `/`），实例化 `clr_<class>` 并调用 `<method>()`。
    - 只能路由到控制器**自身声明的** public 非静态方法；`__*` 魔术方法和继承来的 `view`/`page`/`not404` 都不可通过 URL 调用，不满足时走 `not404()`（真正的 404 状态码）。
    - `?page=` 在入口统一校验：只接受正整数，空值视为未传，其他一律 404。
    - 视图路径必须用 `$GLOBALS['route']`，不要用 `$_REQUEST['class']`（POST/COOKIE 可覆盖，会造成任意文件包含）。
@@ -29,7 +31,7 @@ php -l path/to/file.php
 - 控制器：`controller/clr_<名称>.php`，内容为 `class clr_<名称> extends controller`。
 - 公用类：`class/cls_<名称>.php`，内容为 `class cls_<名称>`；通过 `inClass('<名称>', $params)` 加载（include 后 `new`）。
 - 控制器之间互相调用：`inController('<名称>')`。
-- 视图：`view/<config 中的 version>/<class>/<method><view_ext>.php`。`$this->view()` 不传参数时使用当前路由；`$this->view('path/file')` 传入相对于版本目录的路径（不带 `.php`）。视图是在控制器内部 `include` 的，所以可以直接读取 `$this->data`。找不到视图时以 404 状态码回退到 `view/<version>/404.html`。
+- 视图：`view/<config 中的 version>/<class>/<method><view_ext>.php`。`$this->view()` 不传参数时使用当前路由；`$this->view('path/file')` 传入相对于版本目录的路径（不带 `.php`，此时也不会追加 `view_ext`）。视图是在控制器内部 `include` 的，所以可以直接读取 `$this->data`。找不到视图时以 404 状态码回退到 `view/<version>/<config->page404>`（默认 `404.html`）。
 - 版本控制：修改 `config.php` 中的 `version`，并新建 `view/<新版本>/` 目录，即可切换到一套新视图。
 
 ## 全局辅助函数（定义在 `index.php`）
