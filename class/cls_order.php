@@ -15,6 +15,10 @@ class cls_order
         'wechat'=>'微信支付','alipay'=>'支付宝支付','helipay_wechat'=>'合利宝微信支付','helipay_alipay'=>'合利宝支付宝支付',
         'balance'=>'余额支付','offline_wechat'=>'线下微信','offline_alipay'=>'线下支付宝','pos'=>'POS刷卡','cash'=>'现金支付',
     ];
+    public array $type = ['takeout'=>'外卖','dinein'=>'店内','errand'=>'跑腿'];
+    public array $errandFrom = [1=>'顾客发单',2=>'商户发单'];
+    //订单类型 => 查看/操作需要的权限
+    public array $typePerm = ['takeout'=>'order/takeout','dinein'=>'order/dinein','errand'=>'plugin/errand_order'];
     public array $channel = ['wxmp'=>'微信公众号','wxapp'=>'微信小程序','alipay'=>'支付宝小程序','app'=>'顾客APP','cashier'=>'收银台'];
 
     public function __construct($params = '')

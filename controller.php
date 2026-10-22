@@ -656,7 +656,7 @@ class controller extends core
     protected function saveSetting(string $page): void
     {
         $setting = inClass('setting');
-        [$values,$err] = $setting->clean($setting->fields($page),$_POST);
+        [$values,$err] = $setting->clean($setting->fields($page),$_POST,$setting->get($this->db,$page));
         if($err !== ''){
             $this->fail($err);
         }
@@ -679,6 +679,13 @@ class controller extends core
             'number'=>'<input type="number" name="'.$name.'" value="'.h($val).'" min="'.h($f['min'] ?? 0).'"'.(isset($f['max'])?' max="'.h($f['max']).'"':'').' step="'.h($f['step'] ?? '1').'" style="max-width:180px">'.(isset($f['unit'])?' '.h($f['unit']):''),
             'lines'=>'<textarea name="'.$name.'" rows="4" style="width:100%">'.h(implode("\n",(array)$val)).'</textarea>',
             'url'=>'<input name="'.$name.'" value="'.h($val).'" placeholder="'.h($f['prefix'] ?? 'https://...').'" style="width:100%">',
+            'time'=>'<input type="time" name="'.$name.'" value="'.h($val).'">',
+            'date'=>'<input type="date" name="'.$name.'" value="'.h($val).'">',
+            'datetime'=>'<input type="datetime-local" name="'.$name.'" value="'.h($val ? substr(str_replace(' ','T',(string)$val),0,16) : '').'">',
+            'ids'=>'<input name="'.$name.'" value="'.h(implode(',',(array)$val)).'" placeholder="ID，逗号分隔" style="width:100%">',
+            'secret'=>'<input type="password" name="'.$name.'" value="" autocomplete="new-password" placeholder="'.((string)$val!==''?'已设置，留空不修改':'未设置').'" style="width:100%">',
+            'ref'=>'<select name="'.$name.'"><option value="0">'.(empty($f['required'])?'无':'请选择').'</option>'
+                .implode('',array_map(fn($k,$v)=>'<option value="'.h($k).'" '.((string)$val===(string)$k?'selected':'').'>'.h($v).'</option>',array_keys($f['options'] ?? []),$f['options'] ?? [])).'</select>',
             default=>'<input name="'.$name.'" value="'.h($val).'" maxlength="'.h($f['max_len'] ?? 255).'" style="width:100%">',
         };
         $help = isset($f['help']) ? '<div class="muted" style="font-size:12px;margin-top:4px">'.h($f['help']).'</div>' : '';

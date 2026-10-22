@@ -45,6 +45,15 @@ class clr_order extends controller
         $this->orderList('dinein','','order/dinein','店内 - 所有订单');
     }
 
+    /**
+     * 跑腿订单(应用 - 跑腿)
+     */
+    public function errand()
+    {
+        $this->need('plugin/errand_order');
+        $this->orderList('errand','','plugin/errand_order','跑腿订单');
+    }
+
     public function detail()
     {
         $id = (int)get('id');
@@ -52,8 +61,9 @@ class clr_order extends controller
         if(!$o){
             $this->not404();
         }
-        $this->need($o->type === 'dinein' ? 'order/dinein' : 'order/takeout');
-        $this->data->active = $o->type === 'dinein' ? 'order/dinein' : 'order/takeout';
+        $perm = $this->dict->typePerm[$o->type] ?? 'order/takeout';
+        $this->need($perm);
+        $this->data->active = $perm;
         $this->data->o = $o;
         $this->data->store = $this->db->select_one('store',['id'=>(int)$o->store_id],'id,name,phone,address');
         $this->data->deliveryer = $o->deliveryer_id ? $this->db->select_one('deliveryer',['id'=>(int)$o->deliveryer_id],'id,realname,mobile') : null;
@@ -73,7 +83,7 @@ class clr_order extends controller
         $this->data->orders = $this->db->rows(
             "select o.id,o.order_sn,o.serial_no,o.status,o.address,o.expect_time,o.created_at,s.name as store_name
              from bt_order o left join bt_store s on s.id=o.store_id
-             where o.type='takeout' and o.delivery_type=1 and o.take_type=1 and o.status in (2,3) and o.deliveryer_id=0
+             where ((o.type='takeout' and o.delivery_type=1 and o.take_type=1) or o.type='errand') and o.status in (2,3) and o.deliveryer_id=0
              order by o.id limit 100"
         );
         $this->data->deliveryers = $this->db->rows(
@@ -100,7 +110,7 @@ class clr_order extends controller
      */
     public function notify()
     {
-        $this->changeStatus("status=2 and type='takeout'",'status=3','已通知配送');
+        $this->changeStatus("status=2 and type in ('takeout','errand')",'status=3','已通知配送');
     }
 
     /**
@@ -119,7 +129,7 @@ class clr_order extends controller
         if((int)$d->takeout_limit > 0 && $this->db->select_count('order',"where deliveryer_id=$did and status in (3,4)") >= (int)$d->takeout_limit){
             $this->fail('该配送员已达同时配送上限');
         }
-        $n = $this->db->update('order',"where id=$id and type='takeout' and status in (2,3)",['deliveryer_id'=>$did,'status'=>3,'dispatched_at'=>date('c')]);
+        $n = $this->db->update('order',"where id=$id and type in ('takeout','errand') and status in (2,3)",['deliveryer_id'=>$did,'status'=>3,'dispatched_at'=>date('c')]);
         if(!$n){
             $this->fail('订单状态已变化，请刷新');
         }
@@ -234,13 +244,13 @@ class clr_order extends controller
     private function orderList(string $type, string $preset, string $active, string $title, int $days = 7): void
     {
         $this->data->active = $active;
-        $f = $this->filters(['status','order_kind','take_type','delivery_type','pay_status','pay_type','channel','time_by','start','end','store_id','deliveryer_id','kw']);
+        $f = $this->filters(['status','order_kind','take_type','delivery_type','pay_status','pay_type','channel','time_by','start','end','store_id','deliveryer_id','kw','errand_from']);
         $f['start'] = isset($f['start']) && $this->isDate($f['start']) ? $f['start'] : date('Y-m-d',strtotime('-'.$days.' days'));
         $f['end'] = isset($f['end']) && $this->isDate($f['end']) ? $f['end'] : date('Y-m-d');
         $timeCol = ($f['time_by'] ?? '') === 'finished' ? 'o.finished_at' : 'o.created_at';
         $where = 'where o.type='.$this->db->quote($type).$preset
             ." and $timeCol >= ".$this->db->quote($f['start'])." and $timeCol < ".$this->db->quote($f['end']).'::date + 1';
-        foreach (['status'=>$this->dict->status,'order_kind'=>$this->dict->kind,'take_type'=>$this->dict->takeType,'delivery_type'=>$this->dict->deliveryType,'pay_status'=>[0=>'',1=>'']] as $k=>$allowed){
+        foreach (['status'=>$this->dict->status,'order_kind'=>$this->dict->kind,'take_type'=>$this->dict->takeType,'delivery_type'=>$this->dict->deliveryType,'pay_status'=>[0=>'',1=>''],'errand_from'=>$this->dict->errandFrom] as $k=>$allowed){
             if(isset($f[$k]) && ctype_digit($f[$k]) && isset($allowed[(int)$f[$k]])){
                 $where .= " and o.$k=".(int)$f[$k];
             }
@@ -291,7 +301,7 @@ class clr_order extends controller
         if(!$type){
             $this->fail('订单不存在');
         }
-        $this->need($type === 'dinein' ? 'order/dinein' : 'order/takeout');
+        $this->need($this->dict->typePerm[$type] ?? 'order/takeout');
     }
 
     /**

@@ -4,6 +4,8 @@
  *
  * 字段格式：['key','label','type','options'=>[值=>文字],'default','help','unit','min','max','step','max_len','prefix','col']
  *   type：radio 单选 | checks 多选 | number 数字 | text 文本 | url 图片/链接地址 | lines 每行一个地址
+ *         time 时:分 | date 日期 | datetime 日期时间(空为 null) | ids 逗号分隔的 ID 列表 | ref 关联记录 ID('ref'=>表名，控制器填 options 渲染成下拉)
+ *         secret 密钥(页面不回显，留空提交表示不修改)
  *   col ：只用于批量设置，表示直接写商户/配送员表的这一列；没有 col 的写进 settings(jsonb)
  * 2026-10-22
  */
@@ -90,6 +92,62 @@ class cls_setting
             ]],
             'start1'=>['启动页1',$this->startPage()],
             'start2'=>['启动页2',$this->startPage()],
+            //---- 应用插件(设置类) ----
+            'errand_config'=>['跑腿设置',[
+                '基础设置'=>[
+                    ['key'=>'status','label'=>'跑腿状态','type'=>'radio','options'=>self::ON_OFF,'default'=>'0'],
+                    ['key'=>'close_reason','label'=>'关闭跑腿原因','type'=>'text','max_len'=>100],
+                    ['key'=>'center','label'=>'跑腿中心点(经度,纬度)','type'=>'text','max_len'=>50,'help'=>'如 126.6389,45.7569'],
+                    ['key'=>'radius','label'=>'跑腿服务半径','type'=>'number','min'=>0,'max'=>500,'step'=>'0.01','unit'=>'KM','default'=>'5'],
+                    ['key'=>'city','label'=>'跑腿服务城市(市)','type'=>'text','max_len'=>50,'help'=>'用户搜索地址时只返回该市内的地址；县城填所属的市'],
+                    ['key'=>'phone','label'=>'客服电话','type'=>'text','max_len'=>20],
+                    ['key'=>'need_code','label'=>'送达后是否要向顾客获取收货码','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                ],
+            ]],
+            'cut_time_config'=>['截单时间设置',[
+                '设置'=>[
+                    ['key'=>'enabled','label'=>'开关','type'=>'radio','options'=>['1'=>'开','0'=>'关'],'default'=>'0'],
+                    ['key'=>'days_ahead','label'=>'可提前几天下单','type'=>'number','min'=>0,'max'=>30,'unit'=>'天','default'=>'0'],
+                    ['key'=>'exclude_stores','label'=>'不参与的商户','type'=>'ids','default'=>[]],
+                ],
+            ]],
+            'deposit_config'=>['骑手保证金',[
+                '设置'=>[
+                    ['key'=>'enabled','label'=>'状态','type'=>'radio','options'=>self::ON_OFF,'default'=>'0'],
+                    ['key'=>'min_threshold','label'=>'最低阀值','type'=>'number','min'=>0,'max'=>100000,'step'=>'0.01','unit'=>'元','default'=>'0','help'=>'保证金低于该值的骑手不能接单'],
+                ],
+            ]],
+            'team_reward'=>['骑手团长奖励设置',[
+                '设置'=>[
+                    ['key'=>'leader_id','label'=>'骑手团长(配送员ID)','type'=>'number','min'=>0,'max'=>2000000000,'default'=>'0'],
+                    ['key'=>'start_date','label'=>'开始日期','type'=>'date'],
+                    ['key'=>'cycle','label'=>'结算周期','type'=>'radio','options'=>['day'=>'每天','week'=>'每周','month'=>'每月'],'default'=>'week'],
+                    ['key'=>'reward','label'=>'每单奖励','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0'],
+                    ['key'=>'exclude','label'=>'除外配送员','type'=>'ids','default'=>[]],
+                ],
+            ]],
+            'multi_cart'=>['统一购物车',[
+                '基础设置'=>[
+                    ['key'=>'merge_pay','label'=>'多商户合并结算','type'=>'radio','options'=>self::ON_OFF,'default'=>'0'],
+                    ['key'=>'merge_delivery','label'=>'配送订单合并','type'=>'radio','options'=>self::ON_OFF,'default'=>'0'],
+                ],
+                '抢单接单设置'=>[
+                    ['key'=>'grab','label'=>'抢单设置','type'=>'radio','options'=>['together'=>'一起抢','single'=>'单独抢'],'default'=>'together'],
+                    ['key'=>'pickup','label'=>'取货设置','type'=>'radio','options'=>['together'=>'一起取','single'=>'单独取'],'default'=>'single'],
+                    ['key'=>'deliver','label'=>'送达设置','type'=>'radio','options'=>['together'=>'一起送达','single'=>'单独送达'],'default'=>'together'],
+                ],
+            ]],
+            'seckill_config'=>['商品秒杀设置',[
+                '设置'=>[
+                    ['key'=>'enabled','label'=>'秒杀活动总开关','type'=>'radio','options'=>['1'=>'已开启','0'=>'已关闭'],'default'=>'0'],
+                ],
+            ]],
+            'third_dada'=>['达达快送',$this->thirdDelivery()],
+            'third_sf'=>['顺丰同城',$this->thirdDelivery()],
+            'third_fengniao'=>['蜂鸟配送',$this->thirdDelivery()],
+            'third_uupt'=>['UU跑腿',$this->thirdDelivery()],
+            'third_maiyatian'=>['麦芽田',$this->thirdDelivery()],
+            'third_qingyun'=>['青云聚信',$this->thirdDelivery()],
             'service'=>['客服设置',[
                 '客服'=>[
                     ['key'=>'channels','label'=>'开启客服','type'=>'checks','options'=>['wxapp'=>'小程序客服','wecom'=>'企业微信客服','phone'=>'电话客服','wechat'=>'微信客服'],'default'=>[]],
@@ -174,6 +232,29 @@ class cls_setting
                     ['key'=>'cash_fee_min','label'=>'提现费用最低','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0'],
                     ['key'=>'cash_fee_max','label'=>'提现费用最高','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0','help'=>'0 表示不限制'],
                 ]],
+            ],
+        ];
+    }
+
+    /**
+     * 第三方配送平台的通用配置(只保存参数，下单接口另行对接)
+     */
+    private function thirdDelivery(): array
+    {
+        return [
+            '平台配置'=>[
+                ['key'=>'enabled','label'=>'开关','type'=>'radio','options'=>self::ON_OFF,'default'=>'0'],
+                ['key'=>'sandbox','label'=>'开发(联调)环境','type'=>'radio','options'=>self::ON_OFF,'default'=>'0'],
+                ['key'=>'auto_send','label'=>'自动发单','type'=>'radio','options'=>self::ON_OFF,'default'=>'0'],
+                ['key'=>'app_key','label'=>'app_key','type'=>'text','max_len'=>128],
+                ['key'=>'app_secret','label'=>'app_secret','type'=>'secret'],
+                ['key'=>'merchant_no','label'=>'商户编号','type'=>'text','max_len'=>64],
+                ['key'=>'test_merchant_no','label'=>'联调商户编号','type'=>'text','max_len'=>64],
+                ['key'=>'test_shop_no','label'=>'联调门店编号','type'=>'text','max_len'=>64],
+                ['key'=>'goods_type','label'=>'商品类型','type'=>'text','max_len'=>32],
+            ],
+            '参与范围'=>[
+                ['key'=>'stores','label'=>'参与的商户','type'=>'ids','default'=>[],'help'=>'填门店 ID，逗号分隔；留空表示所有商户都不参与'],
             ],
         ];
     }
@@ -266,9 +347,10 @@ class cls_setting
      * 按字段声明校验并整理提交的数据
      * @param array $fields
      * @param array $post
+     * @param array $old 已保存的值，secret 字段留空时沿用
      * @return array [整理后的值, 错误信息(空串表示通过)]
      */
-    public function clean(array $fields, array $post): array
+    public function clean(array $fields, array $post, array $old = []): array
     {
         $out = [];
         foreach ($fields as $f){
@@ -296,6 +378,9 @@ class cls_setting
                     break;
                 case 'text':
                     $v = is_string($v) ? mb_substr(trim($v),0,$f['max_len'] ?? 255) : '';
+                    if(!empty($f['required']) && $v === ''){
+                        return [[],"请填写「{$label}」"];
+                    }
                     break;
                 case 'url':
                     $v = is_string($v) ? trim($v) : '';
@@ -305,6 +390,49 @@ class cls_setting
                     if($v !== '' && isset($f['prefix']) && !str_starts_with($v,$f['prefix'])){
                         return [[],"「{$label}」必须以 {$f['prefix']} 开头"];
                     }
+                    break;
+                case 'time':
+                    $v = is_string($v) ? trim($v) : '';
+                    if($v !== '' && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$v)){
+                        return [[],"「{$label}」应为 时:分，如 18:30"];
+                    }
+                    break;
+                case 'date':
+                    $v = is_string($v) ? trim($v) : '';
+                    if($v !== '' && !$this->isDate($v)){
+                        return [[],"「{$label}」应为日期，如 2026-01-31"];
+                    }
+                    break;
+                case 'datetime':
+                    $v = is_string($v) ? trim($v) : '';
+                    if($v === ''){
+                        $v = null;
+                        break;
+                    }
+                    $t = DateTime::createFromFormat('Y-m-d\TH:i',$v) ?: DateTime::createFromFormat('Y-m-d H:i:s',$v);
+                    if(!$t){
+                        return [[],"「{$label}」时间格式不正确"];
+                    }
+                    $v = $t->format('Y-m-d H:i:s');
+                    break;
+                case 'ids':
+                    $v = is_string($v) ? array_values(array_unique(array_filter(array_map('intval',preg_split('/[\s,，]+/',$v)),fn($i)=>$i>0))) : [];
+                    if(count($v) > 500){
+                        return [[],"「{$label}」最多 500 个"];
+                    }
+                    break;
+                case 'ref':
+                    $v = is_string($v) && preg_match('/^\d{1,10}$/',$v) ? (int)$v : 0;
+                    if(!empty($f['required']) && $v === 0){
+                        return [[],"请选择「{$label}」"];
+                    }
+                    break;
+                case 'secret':
+                    $v = is_string($v) ? trim($v) : '';
+                    if($v === ''){
+                        $v = (string)($old[$f['key']] ?? '');
+                    }
+                    $v = mb_substr($v,0,255);
                     break;
                 case 'lines':
                     $lines = is_string($v) ? array_values(array_filter(array_map('trim',explode("\n",$v)),fn($l)=>$l!=='')) : [];
@@ -322,6 +450,12 @@ class cls_setting
             $out[$f['key']] = $v;
         }
         return [$out,''];
+    }
+
+    private function isDate(string $d): bool
+    {
+        $t = DateTime::createFromFormat('!Y-m-d',$d);
+        return $t && $t->format('Y-m-d') === $d;
     }
 
     /**

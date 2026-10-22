@@ -30,7 +30,7 @@
                     <td><?=h($o->order_sn)?></td>
                     <td><?=h(substr($o->created_at,0,19))?></td>
                     <td><span class="tag <?=$d->statusTag[$s] ?? ''?>"><?=h($d->status[$s] ?? '')?></span></td>
-                    <td><?=$o->type==='dinein'?'店内':'外卖'?></td>
+                    <td><?=h($d->type[$o->type] ?? $o->type)?></td>
                     <td><?=h($d->payType[$o->pay_type] ?? $o->pay_type)?></td>
                     <td><?=$m($o->agent_fee,'+')?></td>
                     <td><?=$m($o->agent_delivery_income,'+')?></td>

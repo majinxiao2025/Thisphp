@@ -1,12 +1,13 @@
-<?php $o = $this->data->o; $d = $this->data->dict; $s = (int)$o->status; $takeout = $o->type === 'takeout'; ?>
+<?php $o = $this->data->o; $d = $this->data->dict; $s = (int)$o->status; $errand = $o->type === 'errand'; $takeout = $o->type === 'takeout' || $errand; ?>
 <div class="card">
     <h2>订单 <?=h($o->order_sn)?> <span class="tag <?=$d->statusTag[$s] ?? ''?>"><?=h($d->status[$s] ?? '')?></span>
         <?php if((int)$o->refund_status): ?><span class="tag danger"><?=h($d->refund[(int)$o->refund_status])?></span><?php endif; ?></h2>
     <div class="kv">
-        <div><span>门店</span><?=h($this->data->store->name ?? '已删除')?> #<?=h($o->store_id)?></div>
-        <div><span>类型</span><?=$takeout?h(($d->takeType[(int)$o->take_type] ?? '').' / '.($d->deliveryType[(int)$o->delivery_type] ?? '').' / '.($d->kind[(int)$o->order_kind] ?? '')):'店内 桌号 '.h($o->table_no)?></div>
+        <div><span>门店</span><?=(int)$o->store_id ? h(($this->data->store->name ?? '已删除').' #'.$o->store_id) : '-'?></div>
+        <div><span>类型</span><?=$errand?'跑腿 / '.h($d->errandFrom[(int)$o->errand_from] ?? '').((float)$o->tip?' / 小费 ¥'.h($o->tip):''):($takeout?h(($d->takeType[(int)$o->take_type] ?? '').' / '.($d->deliveryType[(int)$o->delivery_type] ?? '').' / '.($d->kind[(int)$o->order_kind] ?? '')):'店内 桌号 '.h($o->table_no))?></div>
         <div><span>支付</span><?=h($d->payType[$o->pay_type] ?? $o->pay_type)?> <?=(int)$o->pay_status?'已支付':'未支付'?> · <?=h($d->channel[$o->channel] ?? $o->channel)?></div>
         <?php if($takeout): ?>
+            <?php if($errand): ?><div><span>取货地址</span><?=h($o->pickup_address ?: '-')?></div><?php endif; ?>
             <div><span>收货</span><?=h($o->contact_name)?> <?=h($o->contact_mobile)?> <?=h($o->address)?></div>
             <div><span>期望送达</span><?=h($o->expect_time ?: '尽快送达')?></div>
             <div><span>配送员</span><?=$this->data->deliveryer?h($this->data->deliveryer->realname.' '.$this->data->deliveryer->mobile):'未指派'?></div>

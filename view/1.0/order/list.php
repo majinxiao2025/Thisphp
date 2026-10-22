@@ -3,7 +3,9 @@
  * 订单列表(外卖/店内共用)
  * 2026-10-22
  */
-$f = $this->data->f; $d = $this->data->dict; $takeout = $this->data->type === 'takeout';
+$f = $this->data->f; $d = $this->data->dict; $takeout = $this->data->type === 'takeout'; $errand = $this->data->type === 'errand';
+//外卖、跑腿都走配送流程
+$delivery = $takeout || $errand;
 $radio = function(string $name, array $opts) use ($f){
     $html = '<label><input type="radio" name="'.h($name).'" value="" '.(!isset($f[$name])?'checked':'').'> 不限</label>';
     foreach ($opts as $k => $v){
@@ -20,6 +22,9 @@ $radio = function(string $name, array $opts) use ($f){
             <div class="row"><span>外卖类型</span><div class="checks"><?=$radio('take_type',$d->takeType)?></div></div>
             <div class="row"><span>配送类型</span><div class="checks"><?=$radio('delivery_type',$d->deliveryType)?></div></div>
         <?php endif; ?>
+        <?php if($errand): ?>
+            <div class="row"><span>订单类型</span><div class="checks"><?=$radio('errand_from',$d->errandFrom)?></div></div>
+        <?php endif; ?>
         <div class="row"><span>支付状态</span><div class="checks"><?=$radio('pay_status',[0=>'未支付',1=>'已支付'])?></div></div>
         <div class="row"><span>支付方式</span><div class="checks"><?=$radio('pay_type',$d->payType)?></div></div>
         <div class="row"><span>下单渠道</span><div class="checks"><?=$radio('channel',$d->channel)?></div></div>
@@ -31,7 +36,7 @@ $radio = function(string $name, array $opts) use ($f){
         <div class="row"><span>搜索</span><div class="checks">
             <input name="kw" value="<?=h($f['kw'] ?? '')?>" placeholder="订单号/手机号/姓名">
             <input name="store_id" value="<?=h($f['store_id'] ?? '')?>" placeholder="门店ID" style="width:90px" inputmode="numeric">
-            <?php if($takeout): ?><input name="deliveryer_id" value="<?=h($f['deliveryer_id'] ?? '')?>" placeholder="配送员ID" style="width:90px" inputmode="numeric"><?php endif; ?>
+            <?php if($delivery): ?><input name="deliveryer_id" value="<?=h($f['deliveryer_id'] ?? '')?>" placeholder="配送员ID" style="width:90px" inputmode="numeric"><?php endif; ?>
             <button class="btn primary">查询</button>
         </div></div>
     </form>
@@ -45,18 +50,19 @@ $radio = function(string $name, array $opts) use ($f){
 <?php foreach ($this->data->list as $o): $s = (int)$o->status; ?>
     <div class="card order">
         <div class="order-head">
-            <b>#<?=h($o->serial_no)?> <?=h($o->store_name)?></b>
+            <b>#<?=h($o->serial_no)?> <?=h($o->store_name ?: ($errand?'跑腿订单':''))?></b>
             <span class="muted">订单号 <?=h($o->order_sn)?></span>
             <span class="tag <?=$d->statusTag[$s] ?? ''?>"><?=h($d->status[$s] ?? '')?></span>
             <?php if((int)$o->refund_status): ?><span class="tag danger"><?=h($d->refund[(int)$o->refund_status])?> ¥<?=h($o->refund_amount)?></span><?php endif; ?>
             <?php if((int)$o->is_remind): ?><span class="tag danger">催单 <?=h($o->remind_count)?> 次</span><?php endif; ?>
         </div>
         <div class="muted">
-            <?=$takeout?h($d->takeType[(int)$o->take_type] ?? '').' · '.h($d->deliveryType[(int)$o->delivery_type] ?? '').' · ':'桌号 '.h($o->table_no).' · '?>
+            <?=$errand?h($d->errandFrom[(int)$o->errand_from] ?? '').((float)$o->tip?' · 小费 ¥'.h($o->tip):'').' · ':($takeout?h($d->takeType[(int)$o->take_type] ?? '').' · '.h($d->deliveryType[(int)$o->delivery_type] ?? '').' · ':'桌号 '.h($o->table_no).' · ')?>
             <?=h($d->payType[$o->pay_type] ?? $o->pay_type)?><?=(int)$o->pay_status?'':'(未支付)'?> · <?=h($d->channel[$o->channel] ?? $o->channel)?>下单
             · <?=h($o->expect_time)?> <?=h(substr($o->created_at,0,16))?> 下单
         </div>
-        <?php if($takeout): ?><div><?=h($o->address)?> <?=h($o->contact_name)?> <?=h($o->contact_mobile)?></div><?php endif; ?>
+        <?php if($errand && $o->pickup_address): ?><div>取：<?=h($o->pickup_address)?></div><?php endif; ?>
+        <?php if($delivery): ?><div><?=$errand?'送：':''?><?=h($o->address)?> <?=h($o->contact_name)?> <?=h($o->contact_mobile)?></div><?php endif; ?>
         <?php if($o->remark): ?><div>备注：<?=h($o->remark)?></div><?php endif; ?>
         <?php if($o->deliveryer_name): ?><div>配送员：<?=h($o->deliveryer_name)?></div><?php endif; ?>
         <table class="goods">
@@ -69,8 +75,8 @@ $radio = function(string $name, array $opts) use ($f){
         <div class="ops">
             <a href="/order/detail?id=<?=h($o->id)?>">详情</a>
             <?php if($s===1): ?><button class="link" data-post="/order/accept" data-id="<?=h($o->id)?>">接单</button><?php endif; ?>
-            <?php if($s===2 && $takeout): ?><button class="link" data-post="/order/notify" data-id="<?=h($o->id)?>">通知配送</button><?php endif; ?>
-            <?php if(in_array($s,[2,3],true) && $takeout && $this->can('order/dispatch')): ?><a href="/order/detail?id=<?=h($o->id)?>#assign">指派配送员</a><?php endif; ?>
+            <?php if($s===2 && $delivery): ?><button class="link" data-post="/order/notify" data-id="<?=h($o->id)?>">通知配送</button><?php endif; ?>
+            <?php if(in_array($s,[2,3],true) && $delivery && $this->can('order/dispatch')): ?><a href="/order/detail?id=<?=h($o->id)?>#assign">指派配送员</a><?php endif; ?>
             <?php if($s===3 && (int)$o->deliveryer_id): ?><button class="link" data-post="/order/pickup" data-id="<?=h($o->id)?>">已取货</button><?php endif; ?>
             <?php if(in_array($s,[1,2,3,4],true)): ?>
                 <button class="link" data-post="/order/complete" data-id="<?=h($o->id)?>" data-confirm="确定完成订单？完成后按金额给商户/代理/配送员入账">完成</button>

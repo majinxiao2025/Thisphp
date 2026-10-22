@@ -57,6 +57,8 @@ class cls_menu
                 ['key'=>'deliveryer/storage','title'=>'配送员回收站','url'=>'/deliveryer/storage'],
                 ['key'=>'deliveryer/group','title'=>'配送组','url'=>'/deliveryer/group'],
             ]],
+            //应用插件的菜单在 cls_plugin::menu() 里维护
+            ['title'=>'应用','items'=>inClass('plugin')->menu()],
             ['title'=>'小程序管理','items'=>[
                 ['key'=>'wxapp/start1','title'=>'启动页1','url'=>'/wxapp'],
                 ['key'=>'wxapp/start2','title'=>'启动页2','url'=>'/wxapp/start2'],
