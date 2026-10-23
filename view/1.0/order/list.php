@@ -84,7 +84,11 @@ $radio = function(string $name, array $opts) use ($f){
             <?php endif; ?>
             <?php if((int)$o->is_remind && $this->can('order/remind')): ?><button class="link" data-post="/order/remind_reply" data-id="<?=h($o->id)?>" data-prompt="回复顾客(可留空)">处理催单</button><?php endif; ?>
             <?php if((int)$o->refund_status===1 && $this->can('order/refund')): ?>
-                <button class="link" data-post="/order/refund_agree" data-id="<?=h($o->id)?>" data-confirm="确定同意退款 ¥<?=h($o->refund_amount)?>？">同意退款</button>
+                <?php if((int)$o->is_settled): ?>
+                    <a href="/order/detail?id=<?=h($o->id)?>#refund">处理退款</a>
+                <?php else: ?>
+                    <button class="link" data-post="/order/refund_agree" data-id="<?=h($o->id)?>" data-confirm="确定同意退款 ¥<?=h($o->refund_amount)?>？">同意退款</button>
+                <?php endif; ?>
                 <button class="link danger" data-post="/order/refund_reject" data-id="<?=h($o->id)?>" data-prompt="拒绝原因">拒绝退款</button>
             <?php endif; ?>
         </div>

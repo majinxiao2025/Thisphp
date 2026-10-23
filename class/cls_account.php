@@ -123,6 +123,53 @@ class cls_account
     }
 
     /**
+     * 已完成分账订单的退款：退款金额由商户或平台承担，从承担方余额扣回
+     * 配送员已完成配送，配送费不扣回；承担方余额不足时整笔不执行
+     * 只改账和订单状态，原路退给顾客要对接支付渠道的退款接口(尚未接入)
+     * @param cls_postgresql $db
+     * @param int $orderId
+     * @param string $bearer store 商户承担 | agent 平台承担
+     * @param string $operator
+     * @return string 空串成功，否则是错误信息
+     * 2026-10-23
+     */
+    public function refundSettled(cls_postgresql $db, int $orderId, string $bearer, string $operator): string
+    {
+        if(!in_array($bearer,['store','agent'],true)){
+            return '请选择退款承担方';
+        }
+        $db->query('BEGIN');
+        $q = $db->query("select id,order_sn,store_id,pay_amount,refund_amount,refund_status,is_settled from bt_order where id=$orderId for update");
+        $o = $q ? pg_fetch_object($q) : null;
+        if(!$o || (int)$o->refund_status !== 1 || (int)$o->is_settled !== 1){
+            $db->query('ROLLBACK');
+            return '退款申请不存在、已处理，或订单尚未分账';
+        }
+        if((float)$o->refund_amount <= 0 || (float)$o->refund_amount > (float)$o->pay_amount){
+            $db->query('ROLLBACK');
+            return '退款金额不正确(应大于 0 且不超过实付金额)';
+        }
+        $who = $bearer === 'store' ? '商户' : '平台';
+        $ownerId = $bearer === 'store' ? (int)$o->store_id : 1;
+        if($ownerId <= 0){
+            $db->query('ROLLBACK');
+            return '该订单没有商户，请选择平台承担';
+        }
+        $err = $this->change($db,$bearer,$ownerId,'-'.$o->refund_amount,'订单 '.$o->order_sn.' 退款('.$who.'承担)');
+        if($err !== ''){
+            $db->query('ROLLBACK');
+            return $who.'扣款失败：'.$err;
+        }
+        if(!$db->query("update bt_order set refund_status=2 where id=$orderId")){
+            $db->query('ROLLBACK');
+            return '保存失败';
+        }
+        $db->query("insert into bt_order_log (order_id,content,operator) values ($orderId,".$db->quote('同意退款 ¥'.$o->refund_amount.'，由'.$who.'承担，已从'.$who.'余额扣回').','.$db->quote($operator).')');
+        $db->query('COMMIT');
+        return '';
+    }
+
+    /**
      * 申请提现：扣余额 + 写提现记录(待处理)，同一个事务
      * @param cls_postgresql $db
      * @param string $ownerType

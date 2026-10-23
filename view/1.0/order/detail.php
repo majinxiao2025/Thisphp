@@ -51,6 +51,24 @@
     </form>
 </div>
 <?php endif; ?>
+<?php if((int)$o->refund_status===1 && $this->can('order/refund')): ?>
+<div class="card" id="refund">
+    <h2>退款申请 <span class="tag danger">¥<?=h($o->refund_amount)?></span></h2>
+    <p>退款原因：<?=h($o->refund_reason ?: '-')?></p>
+    <?php if((int)$o->is_settled): ?>
+        <p class="muted">该订单已完成分账，退款金额需要由一方承担，从其余额扣回；余额不足时不会执行。配送员配送费不扣回。</p>
+        <form class="filter" method="post" action="/order/refund_agree" data-ajax data-confirm="确定同意退款 ¥<?=h($o->refund_amount)?>，并从所选承担方余额扣回？">
+            <input type="hidden" name="id" value="<?=h($o->id)?>">
+            <label><input type="radio" name="bearer" value="store" checked> 商户承担(从商户余额扣回)</label>
+            <label><input type="radio" name="bearer" value="agent"> 平台承担(从平台余额扣回)</label>
+            <button class="btn primary" type="submit">同意退款</button>
+        </form>
+    <?php else: ?>
+        <button class="btn primary" data-post="/order/refund_agree" data-id="<?=h($o->id)?>" data-confirm="确定同意退款 ¥<?=h($o->refund_amount)?>？">同意退款</button>
+    <?php endif; ?>
+    <button class="btn danger" data-post="/order/refund_reject" data-id="<?=h($o->id)?>" data-prompt="拒绝原因">拒绝退款</button>
+</div>
+<?php endif; ?>
 <div class="card">
     <h2>订单进度</h2>
     <div class="kv">

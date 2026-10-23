@@ -20,15 +20,19 @@ class cls_postgresql
     public int $getInsertId = 0;
     public string $queryString = ''; //供外部调用查看的SQL串
     //当前连的是哪个库(master()/user()/switchDb() 会更新它)，被别处调用的共用逻辑可以先记下原来的库，用完再切回去
-    public string $currentDb = 'btba';
+    public string $currentDb = 'qindian';
     //创建它的 controller 实例(controller::__construct() 回填)，翻页超出范围时借它调 not404()
     public mixed $owner = null;
-    //连接参数在 config.php 的 db 里，密码放 config.local.php(不进 git) 2026-10-23
-    private object $cfg;
+    //数据库连接参数
+    private string $host = 'localhost';
+    private int $port = 5432;
+    private string $dbname = 'btba';          //主库，master() 切回
+    private string $userDbname = 'btba_user'; //用户库，user() 切换
+    private string $user = 'daemon';
+    private string $password = 'makin123.';
     public function __construct()
     {
-        $this->cfg = $GLOBALS['config']->db;
-        $this->connect($this->cfg->name);
+        $this->connect($this->dbname);
     }
 
     /**
@@ -42,7 +46,7 @@ class cls_postgresql
     private function connect(string $db): bool
     {
         $q = fn($v) => "'".addcslashes((string)$v,"'\\")."'";
-        $this->conn = pg_pconnect('host='.$q($this->cfg->host).' port='.(int)$this->cfg->port.' dbname='.$q($db).' user='.$q($this->cfg->user).' password='.$q($this->cfg->password));
+        $this->conn = pg_pconnect('host='.$q($this->host).' port='.$this->port.' dbname='.$q($db).' user='.$q($this->user).' password='.$q($this->password));
         if($this->conn){
             pg_query($this->conn,"ROLLBACK");
         }
@@ -505,7 +509,7 @@ class cls_postgresql
      */
     public function master(): bool
     {
-        return $this->connect($this->cfg->name);
+        return $this->connect($this->dbname);
     }
     /**
      * @return bool
@@ -514,7 +518,7 @@ class cls_postgresql
      */
     public function user(): bool
     {
-        return $this->connect($this->cfg->user_name);
+        return $this->connect($this->userDbname);
     }
 
     /**
@@ -529,6 +533,6 @@ class cls_postgresql
         if($this->currentDb === $db){
             return (bool)$this->conn;
         }
-        return $db === $this->cfg->user_name ? $this->user() : $this->master();
+        return $db === $this->userDbname ? $this->user() : $this->master();
     }
 }

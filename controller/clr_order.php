@@ -196,8 +196,9 @@ class clr_order extends controller
     }
 
     /**
-     * 同意退款：只处理未分账的订单；全额退款同时取消订单
-     * 已完成(已分账)的订单退款要从三方余额扣回，尚未实现，先拒绝
+     * 同意退款
+     *  - 未分账的订单：只改状态，全额退款同时取消订单
+     *  - 已完成分账的订单：必须选择承担方(bearer=store|agent)，从承担方余额扣回，见 cls_account::refundSettled()
      */
     public function refund_agree()
     {
@@ -209,7 +210,9 @@ class clr_order extends controller
             $this->fail('退款申请不存在或已处理');
         }
         if((int)$o->is_settled === 1){
-            $this->fail('订单已完成分账，暂不支持在线退款，请线下处理');
+            $err = inClass('account')->refundSettled($this->db,$id,$this->str('bearer',10),$this->admin()->username);
+            $err === '' ? $this->echo_json([],'已同意退款') : $this->fail($err);
+            return;
         }
         $n = $this->db->update('order',"where id=$id and refund_status=1 and is_settled=0",
             'refund_status=2,status=case when refund_amount>=pay_amount then 6 else status end,canceled_at=case when refund_amount>=pay_amount then now() else canceled_at end');

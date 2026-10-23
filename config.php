@@ -17,7 +17,7 @@ foreach ($siteRoots as $r) {
 }
 $siteWww = 'https://www.'.$siteRoot.'/';
 
-$config = (object)[
+return (object)[
     'version'=>'1.0',
     //视图文件扩展名
     'view_ext'=>'',//.min.php
@@ -66,26 +66,5 @@ $config = (object)[
     ],
     'info'=>(object)array(
         'sitename'=>'亲点外卖系统管理总后台'
-    ),
-    //PostgreSQL 连接(cls_postgresql 使用)。密码不要写在这里，写到 config.local.php
-    'db'=>(object)[
-        'host'=>'localhost',
-        'port'=>5432,
-        'name'=>'btba',           //主库
-        'user_name'=>'btba_user', //cls_postgresql::user() 切换的用户库
-        'user'=>'daemon',
-        'password'=>'',
-    ],
+    )
 ];
-/* 本机/服务器私有配置(不进 git)：config.local.php 返回数组，按分组覆盖上面的同名项
-   例：return ['db'=>['password'=>'xxx','name'=>'btba']]; 2026-10-23 */
-if(is_file(__DIR__.'/config.local.php')){
-    foreach ((array)(require __DIR__.'/config.local.php') as $group => $items){
-        if(isset($config->$group) && is_object($config->$group) && is_array($items)){
-            foreach ($items as $k => $v){
-                $config->$group->$k = $v;
-            }
-        }
-    }
-}
-return $config;
