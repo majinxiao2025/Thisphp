@@ -1,7 +1,7 @@
 <?php
 /**
  * 应用 - 商品库存管理：库存查询 / 商品 / 入库·出库·盘点 / 库存变动记录
- * 库存只能通过 change() 修改：事务 + 行锁，同时写 bt_stock_log
+ * 库存只能通过 change() 修改：事务 + 行锁，同时写 qd_stock_log
  * 2026-10-22
  */
 class clr_inventory extends controller
@@ -34,8 +34,8 @@ class clr_inventory extends controller
             $where .= " and (g.title ilike $like or g.category ilike $like or g.spec ilike $like)";
         }
         $this->data->total = $this->db->rows("select count(*) as goods,coalesce(sum(g.stock),0) as stock,
-            coalesce(sum(g.stock*g.cost_price),0) as cost,coalesce(sum(g.stock*g.price),0) as amount from bt_goods g $where")[0] ?? null;
-        $this->data->list = $this->db->select_page('bt_goods g left join bt_store s on s.id=g.store_id',$where,
+            coalesce(sum(g.stock*g.cost_price),0) as cost,coalesce(sum(g.stock*g.price),0) as amount from qd_goods g $where")[0] ?? null;
+        $this->data->list = $this->db->select_page('qd_goods g left join qd_store s on s.id=g.store_id',$where,
             'g.*,s.name as store_name','order by g.stock_at desc nulls last,g.id desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
@@ -123,7 +123,7 @@ class clr_inventory extends controller
         }
         $db = $this->db;
         $db->query('BEGIN');
-        $q = $db->query("select id,stock from bt_goods where id=$id for update");
+        $q = $db->query("select id,stock from qd_goods where id=$id for update");
         $g = $q ? pg_fetch_object($q) : null;
         if(!$g){
             $db->query('ROLLBACK');
@@ -139,8 +139,8 @@ class clr_inventory extends controller
             $db->query('ROLLBACK');
             $this->fail('库存没有变化');
         }
-        $ok = $db->query("update bt_goods set stock=$after,stock_at=now(),updated_at=now() where id=$id")
-            && $db->query("insert into bt_stock_log (goods_id,type,num,stock_after,remark,operator) values ($id,".$db->quote($type).",$delta,$after,"
+        $ok = $db->query("update qd_goods set stock=$after,stock_at=now(),updated_at=now() where id=$id")
+            && $db->query("insert into qd_stock_log (goods_id,type,num,stock_after,remark,operator) values ($id,".$db->quote($type).",$delta,$after,"
                 .$db->quote($remark).','.$db->quote($this->admin()->username).')');
         $db->query($ok ? 'COMMIT' : 'ROLLBACK');
         $ok ? $this->echo_json([],$this->types[$type].'成功，当前库存 '.$after) : $this->fail('保存失败');
@@ -167,7 +167,7 @@ class clr_inventory extends controller
         if(isset($f['end']) && $this->isDate($f['end'])){
             $where .= ' and l.created_at < '.$this->db->quote($f['end']).'::date + 1';
         }
-        $this->data->list = $this->db->select_page('bt_stock_log l left join bt_goods g on g.id=l.goods_id left join bt_store s on s.id=g.store_id',$where,
+        $this->data->list = $this->db->select_page('qd_stock_log l left join qd_goods g on g.id=l.goods_id left join qd_store s on s.id=g.store_id',$where,
             'l.*,g.title,g.spec,s.name as store_name','order by l.id desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);

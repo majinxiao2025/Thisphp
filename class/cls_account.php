@@ -7,7 +7,7 @@
 class cls_account
 {
     //owner_type => 余额所在的表
-    private array $owners = ['store'=>'bt_store','deliveryer'=>'bt_deliveryer','agent'=>'bt_agent'];
+    private array $owners = ['store'=>'qd_store','deliveryer'=>'qd_deliveryer','agent'=>'qd_agent'];
 
     public function __construct($params = '')
     {
@@ -29,7 +29,7 @@ class cls_account
             return '类型错误';
         }
         $db->query('BEGIN');
-        $q = $db->query("select id,owner_id,amount,status from bt_cash where id=$cashId and owner_type=".$db->quote($ownerType).' for update');
+        $q = $db->query("select id,owner_id,amount,status from qd_cash where id=$cashId and owner_type=".$db->quote($ownerType).' for update');
         $cash = $q ? pg_fetch_object($q) : null;
         if(!$cash || (int)$cash->status !== 0){
             $db->query('ROLLBACK');
@@ -42,7 +42,7 @@ class cls_account
                 return $err;
             }
         }
-        $ok = $db->query('update bt_cash set status='.($pass ? 1 : 2).', remark='.$db->quote($remark).", handled_at=now() where id=$cashId");
+        $ok = $db->query('update qd_cash set status='.($pass ? 1 : 2).', remark='.$db->quote($remark).", handled_at=now() where id=$cashId");
         if(!$ok){
             $db->query('ROLLBACK');
             return '保存失败';
@@ -84,7 +84,7 @@ class cls_account
         $db->query('BEGIN');
         $q = $db->query("select id,order_sn,store_id,deliveryer_id,status,pay_status,refund_status,is_settled,store_income,deliveryer_fee,
             agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee as agent_income
-            from bt_order where id=$orderId for update");
+            from qd_order where id=$orderId for update");
         $o = $q ? pg_fetch_object($q) : null;
         if(!$o || !in_array((int)$o->status,[1,2,3,4],true)){
             $db->query('ROLLBACK');
@@ -113,11 +113,11 @@ class cls_account
                 }
             }
         }
-        if(!$db->query("update bt_order set status=5,is_settled=1,is_remind=0,finished_at=now() where id=$orderId")){
+        if(!$db->query("update qd_order set status=5,is_settled=1,is_remind=0,finished_at=now() where id=$orderId")){
             $db->query('ROLLBACK');
             return '保存失败';
         }
-        $db->query("insert into bt_order_log (order_id,content,operator) values ($orderId,'订单完成，已分账入账',".$db->quote($operator).')');
+        $db->query("insert into qd_order_log (order_id,content,operator) values ($orderId,'订单完成，已分账入账',".$db->quote($operator).')');
         $db->query('COMMIT');
         return '';
     }
@@ -139,7 +139,7 @@ class cls_account
             return '请选择退款承担方';
         }
         $db->query('BEGIN');
-        $q = $db->query("select id,order_sn,store_id,pay_amount,refund_amount,refund_status,is_settled from bt_order where id=$orderId for update");
+        $q = $db->query("select id,order_sn,store_id,pay_amount,refund_amount,refund_status,is_settled from qd_order where id=$orderId for update");
         $o = $q ? pg_fetch_object($q) : null;
         if(!$o || (int)$o->refund_status !== 1 || (int)$o->is_settled !== 1){
             $db->query('ROLLBACK');
@@ -160,11 +160,11 @@ class cls_account
             $db->query('ROLLBACK');
             return $who.'扣款失败：'.$err;
         }
-        if(!$db->query("update bt_order set refund_status=2 where id=$orderId")){
+        if(!$db->query("update qd_order set refund_status=2 where id=$orderId")){
             $db->query('ROLLBACK');
             return '保存失败';
         }
-        $db->query("insert into bt_order_log (order_id,content,operator) values ($orderId,".$db->quote('同意退款 ¥'.$o->refund_amount.'，由'.$who.'承担，已从'.$who.'余额扣回').','.$db->quote($operator).')');
+        $db->query("insert into qd_order_log (order_id,content,operator) values ($orderId,".$db->quote('同意退款 ¥'.$o->refund_amount.'，由'.$who.'承担，已从'.$who.'余额扣回').','.$db->quote($operator).')');
         $db->query('COMMIT');
         return '';
     }
@@ -191,7 +191,7 @@ class cls_account
             $db->query('ROLLBACK');
             return $err;
         }
-        $ok = $db->query('insert into bt_cash (owner_type,owner_id,amount,fee,account_type,account_no,account_name) values ('
+        $ok = $db->query('insert into qd_cash (owner_type,owner_id,amount,fee,account_type,account_no,account_name) values ('
             .$db->quote($ownerType).",$ownerId,".$db->quote($amount).'::numeric,'.$db->quote($fee).'::numeric,'
             .$db->quote($account['type']).','.$db->quote($account['no']).','.$db->quote($account['name']).')');
         $db->query($ok ? 'COMMIT' : 'ROLLBACK');
@@ -213,7 +213,7 @@ class cls_account
         if(!$row){
             return '账户不存在或余额不足';
         }
-        $ok = $db->query('insert into bt_account_log (owner_type,owner_id,amount,balance_after,remark) values ('
+        $ok = $db->query('insert into qd_account_log (owner_type,owner_id,amount,balance_after,remark) values ('
             .$db->quote($ownerType).",$ownerId,$amt::numeric,".$db->quote($row->balance).'::numeric,'.$db->quote(mb_substr($remark,0,255)).')');
         return $ok ? '' : '保存失败';
     }

@@ -1,6 +1,6 @@
 <?php
 /**
- * 系统设置：字段声明 + 读写 bt_setting + 表单校验 + 批量同步到商户/配送员
+ * 系统设置：字段声明 + 读写 qd_setting + 表单校验 + 批量同步到商户/配送员
  *
  * 字段格式：['key','label','type','options'=>[值=>文字],'default','help','unit','min','max','step','max_len','prefix','col']
  *   type：radio 单选 | checks 多选 | number 数字 | text 文本 | url 图片/链接地址 | lines 每行一个地址
@@ -350,7 +350,7 @@ class cls_setting
      */
     public function get(cls_postgresql $db, string $page): array
     {
-        $q = $db->query('select value from bt_setting where key='.$db->quote($page));
+        $q = $db->query('select value from qd_setting where key='.$db->quote($page));
         $raw = $q ? pg_fetch_result($q,0,0) : false;
         $saved = is_string($raw) ? json_decode($raw,true) : null;
         $values = [];
@@ -367,7 +367,7 @@ class cls_setting
      */
     public function storeDefault(cls_postgresql $db): array
     {
-        $q = $db->query("select value from bt_setting where key='store_default'");
+        $q = $db->query("select value from qd_setting where key='store_default'");
         $raw = $q ? pg_fetch_result($q,0,0) : false;
         $saved = is_string($raw) ? (json_decode($raw,true) ?: []) : [];
         $values = [];
@@ -398,7 +398,7 @@ class cls_setting
     public function save(cls_postgresql $db, string $page, array $values): bool
     {
         $json = $db->quote(json_encode($values,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
-        return (bool)$db->query('insert into bt_setting (key,value,updated_at) values ('.$db->quote($page).",$json,now())
+        return (bool)$db->query('insert into qd_setting (key,value,updated_at) values ('.$db->quote($page).",$json,now())
             on conflict (key) do update set value=excluded.value,updated_at=now()");
     }
 
@@ -558,7 +558,7 @@ class cls_setting
      */
     public function apply(cls_postgresql $db, string $target, array $fields, array $values, string $where): int
     {
-        $table = ['store'=>'bt_store','deliveryer'=>'bt_deliveryer'][$target] ?? null;
+        $table = ['store'=>'qd_store','deliveryer'=>'qd_deliveryer'][$target] ?? null;
         if(!$table){
             return 0;
         }

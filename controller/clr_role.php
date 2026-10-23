@@ -23,7 +23,7 @@ class clr_role extends controller
         if($kw !== ''){
             $where .= ' and name ilike '.$this->db->like($kw);
         }
-        $this->data->list = $this->db->select_page('bt_role',$where,'id,name,status,perms','order by id desc');
+        $this->data->list = $this->db->select_page('qd_role',$where,'id,name,status,perms','order by id desc');
         $this->data->query = http_build_query(array_filter(['status'=>$status,'kw'=>$kw],fn($v)=>is_string($v)&&$v!==''));
         $this->data->status = $status;
         $this->data->kw = $kw;

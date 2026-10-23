@@ -29,7 +29,7 @@ class clr_merchant extends controller
         $f = $this->filters(['tag','is_open','circle_id','kw']);
         $where = 'where s.status=1 and s.deleted_at is null'.$this->storeWhere($f);
         $this->data->list = $this->db->select_page(
-            'bt_store s left join bt_circle c on c.id=s.circle_id',$where,
+            'qd_store s left join qd_circle c on c.id=s.circle_id',$where,
             's.*,c.name as circle_name','order by s.sort desc,s.id desc'
         );
         $this->data->f = $f;
@@ -141,7 +141,7 @@ class clr_merchant extends controller
         $this->need('merchant/storage');
         $this->data->active = 'merchant/storage';
         $f = $this->filters(['tag','kw']);
-        $this->data->list = $this->db->select_page('bt_store s','where s.deleted_at is not null'.$this->storeWhere($f),
+        $this->data->list = $this->db->select_page('qd_store s','where s.deleted_at is not null'.$this->storeWhere($f),
             's.id,s.name,s.logo,s.address,s.phone,s.tag,s.deleted_at','order by s.deleted_at desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
@@ -184,7 +184,7 @@ class clr_merchant extends controller
         $this->need('merchant/account');
         $this->data->active = 'merchant/account';
         $f = $this->filters(['circle_id','is_split','kw']);
-        $this->data->list = $this->db->select_page('bt_store s','where s.status=1 and s.deleted_at is null'.$this->storeWhere($f),
+        $this->data->list = $this->db->select_page('qd_store s','where s.status=1 and s.deleted_at is null'.$this->storeWhere($f),
             's.id,s.name,s.balance,s.delivery_mode,s.delivery_fee,s.cash_fee_rate,s.cash_cycle_days,s.cash_min,s.deposit,s.is_split,s.split_account','order by s.id desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
@@ -248,8 +248,8 @@ class clr_merchant extends controller
     {
         $this->need('merchant/circle');
         $this->data->active = 'merchant/circle';
-        $this->data->list = $this->db->select_page('bt_circle c','',
-            'c.id,c.name,c.sort,(select count(*) from bt_store s where s.circle_id=c.id and s.deleted_at is null) as store_num','order by c.sort desc,c.id');
+        $this->data->list = $this->db->select_page('qd_circle c','',
+            'c.id,c.name,c.sort,(select count(*) from qd_store s where s.circle_id=c.id and s.deleted_at is null) as store_num','order by c.sort desc,c.id');
         $this->data->query = '';
         $this->page_view('商户商圈');
     }
@@ -298,7 +298,7 @@ class clr_merchant extends controller
             'none'=>" and s.food_license_end is null",
             default=>'',
         };
-        $this->data->list = $this->db->select_page('bt_store s',$where,
+        $this->data->list = $this->db->select_page('qd_store s',$where,
             's.id,s.name,s.address,s.applicant,s.applicant_mobile,s.status,s.created_at,s.food_license_end,s.business_name,s.license_img,s.food_license_img,s.audit_remark',
             'order by s.status=0 desc,s.id desc');
         $this->data->f = $f;
@@ -329,7 +329,7 @@ class clr_merchant extends controller
     {
         $this->need('merchant/cash');
         $this->data->active = 'merchant/cash';
-        $this->cashList('store','bt_store','s.name');
+        $this->cashList('store','qd_store','s.name');
         $this->page_view('商户提现申请','common/cash');
     }
 
@@ -345,7 +345,7 @@ class clr_merchant extends controller
     {
         $this->need('merchant/log');
         $this->data->active = 'merchant/log';
-        $this->logList('store','bt_store','s.name');
+        $this->logList('store','qd_store','s.name');
         $this->page_view('商户账户明细','common/account_log');
     }
 
@@ -357,7 +357,7 @@ class clr_merchant extends controller
         $this->need('plugin/qualify');
         $this->data->active = 'plugin/qualify';
         [$where,$f] = $this->inspectWhere();
-        $this->data->list = $this->db->select_page('bt_store s left join bt_circle c on c.id=s.circle_id',$where,
+        $this->data->list = $this->db->select_page('qd_store s left join qd_circle c on c.id=s.circle_id',$where,
             's.id,s.name,s.address,s.is_open,s.is_show,s.license_img,s.business_name,s.food_license_img,s.food_license_end,s.health_cert_img,s.health_cert_end,c.name as circle_name',
             'order by s.id desc');
         $this->data->count = $this->db->select_count('store s',$where);

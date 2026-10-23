@@ -43,7 +43,7 @@ class clr_plugin extends controller
             $like = $this->db->like($f['kw']);
             $where .= ' and ('.implode(' or ',array_map(fn($c)=>"$c::text ilike $like",$res['search'])).')';
         }
-        $list = $this->db->select_page('bt_'.$res['table'],$where,'*',$res['order'] ?? 'order by id desc');
+        $list = $this->db->select_page('qd_'.$res['table'],$where,'*',$res['order'] ?? 'order by id desc');
         $this->data->r = $r;
         $this->data->res = $res;
         $this->data->fields = $fields;

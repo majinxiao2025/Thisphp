@@ -1,7 +1,7 @@
 <?php
 /**
  * 财务(代理自己的账户)：交易记录 / 余额提现 / 账户明细
- * 代理账户在 bt_agent(id=1)，余额变动走 cls_account
+ * 代理账户在 qd_agent(id=1)，余额变动走 cls_account
  * 2026-10-22
  */
 class clr_finance extends controller
@@ -37,7 +37,7 @@ class clr_finance extends controller
         if(isset($f['kw'])){
             $where .= ' and o.order_sn ilike '.$this->db->like($f['kw']);
         }
-        $this->data->list = $this->db->select_page('bt_order o',$where,
+        $this->data->list = $this->db->select_page('qd_order o',$where,
             'o.id,o.order_sn,o.serial_no,o.type,o.status,o.pay_type,o.created_at,o.is_settled,o.agent_fee,o.agent_delivery_income,o.agent_subsidy,o.platform_fee,o.deliveryer_fee,
              o.agent_fee+o.agent_delivery_income-o.agent_subsidy-o.platform_fee-o.deliveryer_fee as agent_income','order by o.id desc');
         $this->data->dict = $dict;
@@ -55,7 +55,7 @@ class clr_finance extends controller
         $this->data->active = 'finance/cash';
         $this->data->agent = $this->agent();
         $this->data->cashTypes = $this->cashTypes;
-        $this->cashList('agent','bt_agent','s.name');
+        $this->cashList('agent','qd_agent','s.name');
         //代理的提现由平台处理；这套系统里由超级管理员代为标记
         $this->data->canHandle = (int)$this->admin()->is_super === 1;
         $this->page_view('余额提现');
@@ -129,7 +129,7 @@ class clr_finance extends controller
     {
         $this->need('finance/log');
         $this->data->active = 'finance/log';
-        $this->logList('agent','bt_agent','s.name');
+        $this->logList('agent','qd_agent','s.name');
         $this->page_view('账户明细','common/account_log');
     }
 

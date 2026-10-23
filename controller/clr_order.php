@@ -82,16 +82,16 @@ class clr_order extends controller
         $this->data->active = 'order/dispatch';
         $this->data->orders = $this->db->rows(
             "select o.id,o.order_sn,o.serial_no,o.status,o.address,o.expect_time,o.created_at,s.name as store_name
-             from bt_order o left join bt_store s on s.id=o.store_id
+             from qd_order o left join qd_store s on s.id=o.store_id
              where ((o.type='takeout' and o.delivery_type=1 and o.take_type=1) or o.type='errand') and o.status in (2,3) and o.deliveryer_id=0
              order by o.id limit 100"
         );
         $this->data->deliveryers = $this->db->rows(
             "select d.id,d.realname,d.mobile,d.work_status,d.takeout_limit,
-                (select count(*) from bt_order o where o.deliveryer_id=d.id and o.status=3) as wait_pick,
-                (select count(*) from bt_order o where o.deliveryer_id=d.id and o.status=4) as delivering,
-                (select count(*) from bt_order o where o.deliveryer_id=d.id and o.status=5 and o.finished_at>=current_date) as today_done
-             from bt_deliveryer d where d.deleted_at is null and d.is_audit=1 and d.perm_takeout=1
+                (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=3) as wait_pick,
+                (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=4) as delivering,
+                (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=5 and o.finished_at>=current_date) as today_done
+             from qd_deliveryer d where d.deleted_at is null and d.is_audit=1 and d.perm_takeout=1
              order by d.work_status desc,d.sort desc,d.id"
         );
         $this->page_view('调度中心');
@@ -272,7 +272,7 @@ class clr_order extends controller
             $like = $this->db->like($f['kw']);
             $where .= " and (o.order_sn ilike $like or o.contact_mobile ilike $like or o.contact_name ilike $like)";
         }
-        $list = $this->db->select_page('bt_order o left join bt_store s on s.id=o.store_id left join bt_deliveryer d on d.id=o.deliveryer_id',$where,
+        $list = $this->db->select_page('qd_order o left join qd_store s on s.id=o.store_id left join qd_deliveryer d on d.id=o.deliveryer_id',$where,
             'o.*,s.name as store_name,d.realname as deliveryer_name','order by o.id desc',15);
         //一次查出本页订单的商品
         $goods = [];
@@ -290,7 +290,7 @@ class clr_order extends controller
         $this->data->formAction = '/'.$GLOBALS['route']->class.'/'.$GLOBALS['route']->method;
         $this->data->today = $this->db->rows(
             'select count(*) filter (where status=5) as done, coalesce(sum(store_income) filter (where status=5),0) as income
-             from bt_order where type='.$this->db->quote($type).' and created_at >= current_date'
+             from qd_order where type='.$this->db->quote($type).' and created_at >= current_date'
         )[0] ?? null;
         $this->page_view($title,'order/list');
     }

@@ -580,7 +580,7 @@ class controller extends core
         if(!empty($f['owner_id'])){
             $where .= ' and c.owner_id='.(int)$f['owner_id'];
         }
-        $this->data->list = $this->db->select_page("bt_cash c left join $table s on s.id=c.owner_id",$where,
+        $this->data->list = $this->db->select_page("qd_cash c left join $table s on s.id=c.owner_id",$where,
             "c.*,$nameField as owner_name",'order by c.status=0 desc,c.id desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
@@ -604,7 +604,7 @@ class controller extends core
         if(!empty($f['end']) && $this->isDate($f['end'])){
             $where .= ' and l.created_at < '.$this->db->quote($f['end'])."::date + 1";
         }
-        $this->data->list = $this->db->select_page("bt_account_log l left join $table s on s.id=l.owner_id",$where,
+        $this->data->list = $this->db->select_page("qd_account_log l left join $table s on s.id=l.owner_id",$where,
             "l.*,$nameField as owner_name",'order by l.id desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);

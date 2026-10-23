@@ -2,7 +2,7 @@
 -- 执行：psql -h localhost -U daemon -d btba -f sql/batch2.sql（需先执行 batch1.sql）
 
 -- 代理账户(本后台的所有者，只有一行 id=1)：订单完成时代理收入入账，可申请提现
-CREATE TABLE IF NOT EXISTS bt_agent (
+CREATE TABLE IF NOT EXISTS qd_agent (
     id               serial PRIMARY KEY,
     name             varchar(100)  NOT NULL DEFAULT '',
     balance          numeric(12,2) NOT NULL DEFAULT 0,
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS bt_agent (
     deliver_timeout  int           NOT NULL DEFAULT 50,
     created_at       timestamptz   NOT NULL DEFAULT now()
 );
-INSERT INTO bt_agent (id, name) VALUES (1, '代理') ON CONFLICT (id) DO NOTHING;
+INSERT INTO qd_agent (id, name) VALUES (1, '代理') ON CONFLICT (id) DO NOTHING;
 
 -- 订单(外卖 takeout / 店内 dinein 共用)
 -- 金额口径(与原系统一致)：
@@ -25,7 +25,7 @@ INSERT INTO bt_agent (id, name) VALUES (1, '代理') ON CONFLICT (id) DO NOTHING
 --   store_income   商户预计收入(完成时入商户余额)
 --   agent_income   代理实际到账 = agent_fee + agent_delivery_income - agent_subsidy - platform_fee - deliveryer_fee(完成时入代理余额)
 --   deliveryer_fee 付给配送员的配送费(完成时入配送员余额)
-CREATE TABLE IF NOT EXISTS bt_order (
+CREATE TABLE IF NOT EXISTS qd_order (
     id                    serial PRIMARY KEY,
     order_sn              varchar(32)   NOT NULL UNIQUE,
     serial_no             int           NOT NULL DEFAULT 0,   -- 门店当日流水号 #1
@@ -73,34 +73,34 @@ CREATE TABLE IF NOT EXISTS bt_order (
     finished_at           timestamptz,
     canceled_at           timestamptz
 );
-CREATE INDEX IF NOT EXISTS bt_order_list_idx ON bt_order (type, created_at DESC);
-CREATE INDEX IF NOT EXISTS bt_order_status_idx ON bt_order (type, status);
-CREATE INDEX IF NOT EXISTS bt_order_store_idx ON bt_order (store_id, created_at);
-CREATE INDEX IF NOT EXISTS bt_order_deliveryer_idx ON bt_order (deliveryer_id, created_at);
-CREATE INDEX IF NOT EXISTS bt_order_refund_idx ON bt_order (refund_status) WHERE refund_status > 0;
-CREATE INDEX IF NOT EXISTS bt_order_remind_idx ON bt_order (is_remind) WHERE is_remind = 1;
+CREATE INDEX IF NOT EXISTS qd_order_list_idx ON qd_order (type, created_at DESC);
+CREATE INDEX IF NOT EXISTS qd_order_status_idx ON qd_order (type, status);
+CREATE INDEX IF NOT EXISTS qd_order_store_idx ON qd_order (store_id, created_at);
+CREATE INDEX IF NOT EXISTS qd_order_deliveryer_idx ON qd_order (deliveryer_id, created_at);
+CREATE INDEX IF NOT EXISTS qd_order_refund_idx ON qd_order (refund_status) WHERE refund_status > 0;
+CREATE INDEX IF NOT EXISTS qd_order_remind_idx ON qd_order (is_remind) WHERE is_remind = 1;
 
-CREATE TABLE IF NOT EXISTS bt_order_goods (
+CREATE TABLE IF NOT EXISTS qd_order_goods (
     id       serial PRIMARY KEY,
     order_id int           NOT NULL,
     title    varchar(100)  NOT NULL DEFAULT '',
     price    numeric(10,2) NOT NULL DEFAULT 0,
     num      int           NOT NULL DEFAULT 1
 );
-CREATE INDEX IF NOT EXISTS bt_order_goods_order_idx ON bt_order_goods (order_id);
+CREATE INDEX IF NOT EXISTS qd_order_goods_order_idx ON qd_order_goods (order_id);
 
 -- 订单操作记录
-CREATE TABLE IF NOT EXISTS bt_order_log (
+CREATE TABLE IF NOT EXISTS qd_order_log (
     id         serial PRIMARY KEY,
     order_id   int          NOT NULL,
     content    varchar(255) NOT NULL DEFAULT '',
     operator   varchar(50)  NOT NULL DEFAULT '',
     created_at timestamptz  NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS bt_order_log_order_idx ON bt_order_log (order_id);
+CREATE INDEX IF NOT EXISTS qd_order_log_order_idx ON qd_order_log (order_id);
 
 -- 用户评价
-CREATE TABLE IF NOT EXISTS bt_comment (
+CREATE TABLE IF NOT EXISTS qd_comment (
     id             serial PRIMARY KEY,
     order_id       int          NOT NULL DEFAULT 0,
     store_id       int          NOT NULL DEFAULT 0,
@@ -115,4 +115,4 @@ CREATE TABLE IF NOT EXISTS bt_comment (
     created_at     timestamptz  NOT NULL DEFAULT now(),
     replied_at     timestamptz
 );
-CREATE INDEX IF NOT EXISTS bt_comment_store_idx ON bt_comment (store_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS qd_comment_store_idx ON qd_comment (store_id, created_at DESC);

@@ -54,7 +54,7 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 
 ## 数据库层（`class/cls_postgresql.php`）
 
-主要的数据库封装类。连接参数硬编码在类中（`localhost:5432`，数据库 `btba`），使用 `pg_pconnect` 复用连接，每次连接后执行一次 `ROLLBACK` 清理残留事务。`user()` 切到 `btba_user`，`master()` 切回主库，`switchDb($db)` 是统一入口（已在目标库则不切），`$currentDb` 记录当前库。所有表名会自动加上 `$tablePre = 'bt_'` 前缀——传入时不要带前缀。
+主要的数据库封装类。连接参数硬编码在类中（`localhost:5432`，数据库 `qindian`，与顾客端 api 共用；后台和顾客端的表都是 `qd_` 前缀；后台独有的表与顾客端同名会冲突，新建表前先确认 `qd_` 下没有同名表），使用 `pg_pconnect` 复用连接，每次连接后执行一次 `ROLLBACK` 清理残留事务。`user()` 切到 `btba_user`，`master()` 切回主库，`switchDb($db)` 是统一入口（已在目标库则不切），`$currentDb` 记录当前库。所有表名会自动加上 `$tablePre = 'qd_'` 前缀——传入时不要带前缀。
 
 - `select($table, $where, $field)`（结果经 `fetch_object()`）、`select_one(...)`（当 `$field` 为单个字段时直接返回该值，查不到返回 null）、`insert`（通过 `RETURNING id` 设置 `$getInsertId`）、`update`、`delete`、`select_join`（结果经 `fetch_row()`）、`select_count`（别名 `selectCount`）。
 - `$where` / insert / update 的**数组或对象形式**是安全的：字段名必须匹配 `^[a-zA-Z_][a-zA-Z0-9_]*$`（否则退出），值经 `pg_escape_literal` 转义（int 原样输出）。**字符串形式**的 `$where` 原样拼接，绝不能拼入用户输入。`$table`/`$field` 参数也是原样拼接。
@@ -80,17 +80,17 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 页面用 `$this->page_view('标题'[, '视图路径'])` 渲染（自动套 `common/header`、`common/footer`），并设置 `$this->data->active` 高亮菜单。视图里输出变量一律用 `h()` 转义。
 - 改数据的方法开头调 `$this->mustPost()`（校验 POST + CSRF），取参数用 `$this->str()`/`int()`/`money()`，出错用 `$this->fail()`（返回 `result:fail`），成功用 `echo_json()`。前端 `external/static/js/admin.js` 约定：`<form data-ajax>`、`data-post`、`data-toggle`。
 - 列表用 `$this->db->select_page($from,$where,$field,$order)`；拼 `$where` 时用户输入必须经过 `$this->db->quote()`/`like()`；GET 筛选参数用 `$this->filters([...])` 取。
-- 余额只能通过 `cls_account`（事务 + 行锁，同时写 `bt_account_log`）修改；提现申请在申请时已扣余额，驳回时退回。
+- 余额只能通过 `cls_account`（事务 + 行锁，同时写 `qd_account_log`）修改；提现申请在申请时已扣余额，驳回时退回。
 - 删除商户/配送员是软删除（`deleted_at`），回收站里有余额或账户记录的不能彻底删除。
 - 订单状态：1待接单 2已确认 3待配送(已指派即待取货) 4配送中 5已完成 6已取消；状态变更一律用带当前状态条件的 update（见 `clr_order::changeStatus()`），字典在 `class/cls_order.php`。
-- 订单完成时由 `cls_account::settleOrder()` 在一个事务里给商户、代理(`bt_agent` id=1)、配送员入账，`is_settled` 防重复；代理到账 = `agent_fee + agent_delivery_income - agent_subsidy - platform_fee - deliveryer_fee`。已分账订单的退款还未实现（会提示线下处理），取消/退款只改订单状态，尚未对接支付渠道的原路退款。
+- 订单完成时由 `cls_account::settleOrder()` 在一个事务里给商户、代理(`qd_agent` id=1)、配送员入账，`is_settled` 防重复；代理到账 = `agent_fee + agent_delivery_income - agent_subsidy - platform_fee - deliveryer_fee`。已分账订单的退款还未实现（会提示线下处理），取消/退款只改订单状态，尚未对接支付渠道的原路退款。
 - 完整 SQL 用 `$this->db->rows($sql)`（失败返回 `[]`），不要直接把 `query()` 的结果传给 `fetch_object()`。
-- 设置类页面全部由 `class/cls_setting.php` 声明字段（`pages()` 普通设置页，`batch()` 商户/配送员批量设置分组），控制器用 `renderSetting()`/`saveSetting()`，视图用 `$this->field()` 渲染；新增设置项只改 `cls_setting`。设置值存 `bt_setting`（每页一行 JSON），读取必须用 `cls_setting::get()`。
+- 设置类页面全部由 `class/cls_setting.php` 声明字段（`pages()` 普通设置页，`batch()` 商户/配送员批量设置分组），控制器用 `renderSetting()`/`saveSetting()`，视图用 `$this->field()` 渲染；新增设置项只改 `cls_setting`。设置值存 `qd_setting`（每页一行 JSON），读取必须用 `cls_setting::get()`。
 - 批量设置里带 `col` 的字段写商户/配送员表的列，其余合并进 `settings`（jsonb）。新增门店会套用"商户默认配置"（`cls_setting::applyStoreDefault()`）。
 - 控制器私有方法不要和 `core`/`controller` 里的公开方法同名（如 `page()`、`view()`），PHP 会因访问级别冲突直接 Fatal，`php -l` 查不出来。
 - 应用插件在 `class/cls_plugin.php` 声明：列表类插件(`resources()`)由 `clr_plugin` 通用增删改查（`/plugin/items?r=资源`），设置类插件(`settings()`)复用 `cls_setting` 页面（`/plugin/setting?p=页面`），"应用"菜单由 `cls_plugin::menu()` 生成；新增列表类插件 = 加声明 + 建表（列名与字段 key 一致，带 `created_at`/`updated_at`）。
 - 设置字段类型 `secret` 不回显、留空提交沿用旧值（`saveSetting()` 会把旧值传给 `clean()`）；`ref` 字段在 `clr_plugin` 里校验关联记录存在。
-- 跑腿订单复用 `bt_order`（`type='errand'`），订单类型对应的权限见 `cls_order::$typePerm`。商品库存只能经 `clr_inventory::change()`（事务 + 行锁 + `bt_stock_log`）修改。
+- 跑腿订单复用 `qd_order`（`type='errand'`），订单类型对应的权限见 `cls_order::$typePerm`。商品库存只能经 `clr_inventory::change()`（事务 + 行锁 + `qd_stock_log`）修改。
 - 后台配色集中在 `external/static/css/admin.css` 顶部的 `:root` 变量（当前为粉色主题）。
 - 列表类插件的 `ref` 字段可用 `ref_label`（显示列）、`ref_top`（只能选一级）；资源声明 `tree` 表示两级结构，有下级不能删。"应用"菜单项带 `group`，侧栏按组显示小标题。
 - 站点名称在 `config.php` 的 `info->sitename`（当前"亲点外卖系统管理总后台"），登录页、浏览器标题、左上角都读它。

@@ -39,7 +39,7 @@ foreach ($plans as $type => [$minutes,$statuses]){
         continue;
     }
     //每轮最多 500 单，处理不完下一轮继续
-    $rows = $db->rows("select id,order_sn from bt_order where type='$type' and status in ($statuses) and pay_status=1 and refund_status<>1
+    $rows = $db->rows("select id,order_sn from qd_order where type='$type' and status in ($statuses) and pay_status=1 and refund_status<>1
         and accepted_at is not null and accepted_at < now() - interval '$minutes minutes' order by id limit 500");
     $ok = 0;
     foreach ($rows as $o){

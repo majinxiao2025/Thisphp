@@ -3,7 +3,7 @@
  * 应用插件声明：列表类插件(通用增删改查) + 设置类插件(复用 cls_setting) + 应用菜单
  *
  * 列表类资源格式：
- *   'title'  页面标题        'table'  表名(不带 bt_ 前缀)
+ *   'title'  页面标题        'table'  表名(不带 qd_ 前缀)
  *   'fields' 编辑字段(格式同 cls_setting，ref 字段的 options 由控制器按 'ref' 填充)
  *   'list'   列表列 key=>标题(可用 fields 里的 key，以及 id/created_at/updated_at)
  *   'search' 关键词搜索的列   'filters' 可筛选的 radio 字段

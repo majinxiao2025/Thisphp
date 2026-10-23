@@ -34,8 +34,8 @@ class clr_stat extends controller
             coalesce(sum(refund_amount) filter (where refund_status=2 and status<>6),0) as part_refund,
             count(*) $done as valid,
             count(*) filter (where status=6) as invalid";
-        $this->data->total = $this->db->rows("select $sum from bt_order $where")[0] ?? null;
-        $this->data->days = $this->db->rows("select created_at::date as day,$sum from bt_order $where group by 1 order by 1");
+        $this->data->total = $this->db->rows("select $sum from qd_order $where")[0] ?? null;
+        $this->data->days = $this->db->rows("select created_at::date as day,$sum from qd_order $where group by 1 order by 1");
         $this->data->f = $f;
         $this->page_view('订单统计');
     }
@@ -46,7 +46,7 @@ class clr_stat extends controller
         $this->data->active = 'stat/pay';
         [$where,$f] = $this->range([]);
         $this->data->list = $this->db->rows("select pay_type,count(*) as num,coalesce(sum(pay_amount),0) as amount
-            from bt_order $where and status=5 group by pay_type order by amount desc");
+            from qd_order $where and status=5 group by pay_type order by amount desc");
         $this->data->dict = inClass('order');
         $this->data->f = $f;
         $this->page_view('支付方式统计');
@@ -72,8 +72,8 @@ class clr_stat extends controller
             count(*) filter (where o.picked_at - o.dispatched_at > interval '$pick minutes') as pick_late,
             count(*) filter (where o.finished_at - o.picked_at > interval '$deliver minutes') as deliver_late,
             coalesce(round(avg(extract(epoch from o.finished_at - o.dispatched_at))/60,2),0) as avg_minutes";
-        $this->data->total = $this->db->rows("select $cols from bt_order o $where")[0] ?? null;
-        $this->data->rank = $this->db->rows("select d.realname,o.deliveryer_id,$cols from bt_order o left join bt_deliveryer d on d.id=o.deliveryer_id
+        $this->data->total = $this->db->rows("select $cols from qd_order o $where")[0] ?? null;
+        $this->data->rank = $this->db->rows("select d.realname,o.deliveryer_id,$cols from qd_order o left join qd_deliveryer d on d.id=o.deliveryer_id
             $where group by o.deliveryer_id,d.realname order by total desc limit 100");
         $this->data->deliveryers = $this->db->select('deliveryer','where deleted_at is null order by id','id,realname');
         $this->data->pick = $pick;

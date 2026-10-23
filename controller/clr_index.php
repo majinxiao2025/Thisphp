@@ -22,7 +22,7 @@ class clr_index extends controller
             coalesce(sum(pay_amount) filter (where status=5),0) as turnover,
             coalesce(sum(store_income) filter (where status=5),0) as store_income,
             coalesce(sum(agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee) filter (where status=5),0) as agent_income
-            from bt_order where created_at >= current_date")[0] ?? null;
+            from qd_order where created_at >= current_date")[0] ?? null;
         $this->data->stats = [
             '今日订单'=>$today->num ?? 0,
             '今日完成'=>$today->done ?? 0,

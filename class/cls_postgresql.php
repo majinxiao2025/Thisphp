@@ -313,7 +313,7 @@ class cls_postgresql
     /**
      * 原生 FROM(可带 JOIN) 的分页查询：先 count 写入 $GLOBALS['total']/$GLOBALS['limit']，页码越界 404
      * $from/$field/$order 原样拼接，只能是代码里的常量；$where 里的用户输入必须先经过 quote()/like()
-     * @param string $from  如 'bt_admin a left join bt_role r on r.id=a.role_id'(要自己写表前缀)
+     * @param string $from  如 'qd_admin a left join qd_role r on r.id=a.role_id'(要自己写表前缀)
      * @param string $where 如 'where a.status=1'
      * @param string $field
      * @param string $order 如 'order by a.id desc'

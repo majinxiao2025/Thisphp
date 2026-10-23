@@ -1,9 +1,9 @@
 -- 第一批：权限、商户、配送员  2026-10-22
 -- 执行：psql -h localhost -U daemon -d btba -f sql/batch1.sql
--- 表名前缀 bt_ 与 cls_postgresql::$tablePre 一致；文本列一律 NOT NULL DEFAULT ''，避免读出 null
+-- 表名前缀 qd_ 与 cls_postgresql::$tablePre 一致；文本列一律 NOT NULL DEFAULT ''，避免读出 null
 
 -- 角色：perms 存 cls_menu 里的权限 key
-CREATE TABLE IF NOT EXISTS bt_role (
+CREATE TABLE IF NOT EXISTS qd_role (
     id         serial PRIMARY KEY,
     name       varchar(50)  NOT NULL DEFAULT '',
     status     smallint     NOT NULL DEFAULT 1,          -- 1启用 0禁用
@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS bt_role (
 );
 
 -- 后台操作员：password 为 password_hash()；is_super=1 不受角色限制
-CREATE TABLE IF NOT EXISTS bt_admin (
+CREATE TABLE IF NOT EXISTS qd_admin (
     id            serial PRIMARY KEY,
     role_id       int          NOT NULL DEFAULT 0,
     realname      varchar(50)  NOT NULL DEFAULT '',
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS bt_admin (
 );
 
 -- 商圈
-CREATE TABLE IF NOT EXISTS bt_circle (
+CREATE TABLE IF NOT EXISTS qd_circle (
     id         serial PRIMARY KEY,
     name       varchar(50) NOT NULL DEFAULT '',
     sort       int         NOT NULL DEFAULT 0,
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS bt_circle (
 );
 
 -- 商户(门店)：入驻资料、展示开关、账户设置都在这张表
-CREATE TABLE IF NOT EXISTS bt_store (
+CREATE TABLE IF NOT EXISTS qd_store (
     id               serial PRIMARY KEY,
     name             varchar(100)  NOT NULL DEFAULT '',
     logo             varchar(255)  NOT NULL DEFAULT '',
@@ -78,10 +78,10 @@ CREATE TABLE IF NOT EXISTS bt_store (
     deleted_at       timestamptz,                         -- 非空即在回收站
     created_at       timestamptz   NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS bt_store_status_idx ON bt_store (status, deleted_at);
+CREATE INDEX IF NOT EXISTS qd_store_status_idx ON qd_store (status, deleted_at);
 
 -- 配送组
-CREATE TABLE IF NOT EXISTS bt_deliveryer_group (
+CREATE TABLE IF NOT EXISTS qd_deliveryer_group (
     id         serial PRIMARY KEY,
     name       varchar(50) NOT NULL DEFAULT '',
     sort       int         NOT NULL DEFAULT 0,
@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS bt_deliveryer_group (
 );
 
 -- 配送员
-CREATE TABLE IF NOT EXISTS bt_deliveryer (
+CREATE TABLE IF NOT EXISTS qd_deliveryer (
     id             serial PRIMARY KEY,
     realname       varchar(50)   NOT NULL DEFAULT '',
     mobile         varchar(20)   NOT NULL DEFAULT '',
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS bt_deliveryer (
 );
 
 -- 提现申请(商户/配送员共用)：申请时已从余额扣除，驳回时退回
-CREATE TABLE IF NOT EXISTS bt_cash (
+CREATE TABLE IF NOT EXISTS qd_cash (
     id           serial PRIMARY KEY,
     owner_type   varchar(20)   NOT NULL,                  -- store | deliveryer
     owner_id     int           NOT NULL,
@@ -128,10 +128,10 @@ CREATE TABLE IF NOT EXISTS bt_cash (
     handled_at   timestamptz,
     created_at   timestamptz   NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS bt_cash_owner_idx ON bt_cash (owner_type, status);
+CREATE INDEX IF NOT EXISTS qd_cash_owner_idx ON qd_cash (owner_type, status);
 
 -- 账户明细(商户/配送员共用)
-CREATE TABLE IF NOT EXISTS bt_account_log (
+CREATE TABLE IF NOT EXISTS qd_account_log (
     id            serial PRIMARY KEY,
     owner_type    varchar(20)   NOT NULL,
     owner_id      int           NOT NULL,
@@ -140,4 +140,4 @@ CREATE TABLE IF NOT EXISTS bt_account_log (
     remark        varchar(255)  NOT NULL DEFAULT '',
     created_at    timestamptz   NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS bt_account_log_owner_idx ON bt_account_log (owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS qd_account_log_owner_idx ON qd_account_log (owner_type, owner_id);

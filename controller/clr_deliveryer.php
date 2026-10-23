@@ -19,7 +19,7 @@ class clr_deliveryer extends controller
         $this->need('deliveryer/list');
         $this->data->active = 'deliveryer/list';
         $f = $this->filters(['work_status','is_audit','group_id','perm_takeout','perm_errand','perm_central','kw']);
-        $this->data->list = $this->db->select_page('bt_deliveryer d left join bt_deliveryer_group g on g.id=d.group_id',
+        $this->data->list = $this->db->select_page('qd_deliveryer d left join qd_deliveryer_group g on g.id=d.group_id',
             'where d.deleted_at is null'.$this->where($f),'d.*,g.name as group_name','order by d.sort desc,d.id desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
@@ -110,7 +110,7 @@ class clr_deliveryer extends controller
         $this->need('deliveryer/storage');
         $this->data->active = 'deliveryer/storage';
         $f = $this->filters(['kw']);
-        $this->data->list = $this->db->select_page('bt_deliveryer d','where d.deleted_at is not null'.$this->where($f),
+        $this->data->list = $this->db->select_page('qd_deliveryer d','where d.deleted_at is not null'.$this->where($f),
             'd.id,d.realname,d.mobile,d.balance,d.deleted_at','order by d.deleted_at desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
@@ -172,8 +172,8 @@ class clr_deliveryer extends controller
         $this->data->active = 'deliveryer/group';
         $f = $this->filters(['kw']);
         $where = isset($f['kw']) ? 'where g.name ilike '.$this->db->like($f['kw']) : '';
-        $this->data->list = $this->db->select_page('bt_deliveryer_group g',$where,
-            'g.id,g.name,g.sort,(select count(*) from bt_deliveryer d where d.group_id=g.id and d.deleted_at is null) as num','order by g.sort desc,g.id');
+        $this->data->list = $this->db->select_page('qd_deliveryer_group g',$where,
+            'g.id,g.name,g.sort,(select count(*) from qd_deliveryer d where d.group_id=g.id and d.deleted_at is null) as num','order by g.sort desc,g.id');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
         $this->page_view('配送组');
@@ -209,7 +209,7 @@ class clr_deliveryer extends controller
     {
         $this->need('deliveryer/cash');
         $this->data->active = 'deliveryer/cash';
-        $this->cashList('deliveryer','bt_deliveryer','s.realname');
+        $this->cashList('deliveryer','qd_deliveryer','s.realname');
         $this->page_view('配送员提现申请','common/cash');
     }
 
@@ -225,7 +225,7 @@ class clr_deliveryer extends controller
     {
         $this->need('deliveryer/log');
         $this->data->active = 'deliveryer/log';
-        $this->logList('deliveryer','bt_deliveryer','s.realname');
+        $this->logList('deliveryer','qd_deliveryer','s.realname');
         $this->page_view('配送员账户明细','common/account_log');
     }
 

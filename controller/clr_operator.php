@@ -26,7 +26,7 @@ class clr_operator extends controller
             $where .= " and (a.realname ilike $like or a.username ilike $like or a.mobile ilike $like)";
         }
         $this->data->list = $this->db->select_page(
-            'bt_admin a left join bt_role r on r.id=a.role_id',$where,
+            'qd_admin a left join qd_role r on r.id=a.role_id',$where,
             'a.id,a.realname,a.mobile,a.username,a.status,a.is_super,a.last_login_at,r.name as role_name','order by a.id desc'
         );
         $this->data->query = http_build_query(array_filter(['status'=>$status,'kw'=>$kw],fn($v)=>$v!==null&&$v!==''));
