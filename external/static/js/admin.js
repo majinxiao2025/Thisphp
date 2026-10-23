@@ -72,6 +72,59 @@
         post(el.dataset.post, body).then(done).catch(function () {});
     });
 
+    /**
+     * 图片上传：<button type="button" data-upload="dish" data-target="输入框id">
+     * 超过 1.8MB 的 jpg/png/webp 先在浏览器缩到最长边 2400px 转 JPEG，兼容服务器较小的上传限制
+     */
+    function shrink(file) {
+        if (file.size <= 1.8 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type)) return Promise.resolve(file);
+        return new Promise(function (resolve) {
+            var img = new Image();
+            img.onload = function () {
+                var max = 2400, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+                var c = document.createElement('canvas');
+                c.width = Math.round(w * k); c.height = Math.round(h * k);
+                var ctx = c.getContext('2d');
+                ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); // png 透明底转成白底
+                ctx.drawImage(img, 0, 0, c.width, c.height);
+                URL.revokeObjectURL(img.src);
+                c.toBlob(function (b) { resolve(b ? new File([b], 'image.jpg', {type: 'image/jpeg'}) : file); }, 'image/jpeg', 0.9);
+            };
+            img.onerror = function () { resolve(file); };
+            img.src = URL.createObjectURL(file);
+        });
+    }
+
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-upload]');
+        if (!btn) return;
+        e.preventDefault();
+        var target = document.getElementById(btn.dataset.target);
+        var picker = document.createElement('input');
+        picker.type = 'file';
+        picker.accept = 'image/jpeg,image/png,image/webp,image/gif';
+        picker.onchange = function () {
+            if (!picker.files.length) return;
+            btn.disabled = true;
+            var text = btn.textContent;
+            btn.textContent = '上传中…';
+            shrink(picker.files[0]).then(function (file) {
+                var body = new FormData();
+                body.append('file', file);
+                return post('/upload/image?dir=' + encodeURIComponent(btn.dataset.upload), body);
+            }).then(function (res) {
+                if (target && res.data && res.data.url) {
+                    target.value = res.data.url;
+                    target.dispatchEvent(new Event('input', {bubbles: true}));
+                }
+            }).catch(function () {}).then(function () {
+                btn.disabled = false;
+                btn.textContent = text;
+            });
+        };
+        picker.click();
+    });
+
     document.addEventListener('change', function (e) {
         var el = e.target;
         if (!el.dataset || !el.dataset.toggle) return;

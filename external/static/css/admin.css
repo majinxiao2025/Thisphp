@@ -82,6 +82,9 @@ td .ops{display:flex;flex-wrap:wrap;gap:4px 10px}
 .stars{color:#f7ba2a;letter-spacing:1px}
 .bar{height:8px;border-radius:4px;background:var(--primary);min-width:2px}
 
+.upload-row{display:flex;gap:8px;align-items:center}
+.upload-row input{flex:1;min-width:0}
+
 .login-page{background:linear-gradient(135deg,#fde4ee,#fff5f9 55%,#fbd3e3);display:flex;align-items:center;justify-content:center;min-height:100vh}
 .login-box{width:360px;max-width:calc(100% - 32px);padding:32px}
 .login-box h1{margin:0;font-size:22px}

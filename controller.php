@@ -678,7 +678,10 @@ class controller extends core
             'checks'=>implode('',array_map(fn($k,$v)=>'<label><input type="checkbox" name="'.$name.'[]" value="'.h($k).'" '.(in_array((string)$k,array_map('strval',(array)$val),true)?'checked':'').'> '.h($v).'</label>',array_keys($f['options']),$f['options'])),
             'number'=>'<input type="number" name="'.$name.'" value="'.h($val).'" min="'.h($f['min'] ?? 0).'"'.(isset($f['max'])?' max="'.h($f['max']).'"':'').' step="'.h($f['step'] ?? '1').'" style="max-width:180px">'.(isset($f['unit'])?' '.h($f['unit']):''),
             'lines'=>'<textarea name="'.$name.'" rows="4" style="width:100%">'.h(implode("\n",(array)$val)).'</textarea>',
-            'url'=>'<input name="'.$name.'" value="'.h($val).'" placeholder="'.h($f['prefix'] ?? 'https://...').'" style="width:100%">',
+            //url 类型：有 prefix 的是链接(如 Webhook)，其余是图片地址，带上传按钮
+            'url'=>isset($f['prefix'])
+                ? '<input name="'.$name.'" value="'.h($val).'" placeholder="'.h($f['prefix']).'" style="width:100%">'
+                : '<div class="upload-row"><input name="'.$name.'" id="f-'.$name.'" value="'.h($val).'" placeholder="https://..."><button type="button" class="btn sm" data-upload="common" data-target="f-'.$name.'">上传图片</button></div>',
             'time'=>'<input type="time" name="'.$name.'" value="'.h($val).'">',
             'textarea'=>'<textarea name="'.$name.'" rows="4" maxlength="'.h($f['max_len'] ?? 2000).'" style="width:100%">'.h($val).'</textarea>',
             'ranges'=>'<textarea name="'.$name.'" rows="3" placeholder="每行一个，如 11:00-13:30" style="width:100%">'.h(implode("\n",(array)$val)).'</textarea>',

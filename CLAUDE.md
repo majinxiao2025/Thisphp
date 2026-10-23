@@ -50,6 +50,7 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - `RandInt()` 使用 `random_int`，可用于验证码等场景。
 - 验证码：`issueMailCode($key,$target)` 签发并记下发送目标，`checkMailCode($key,$target,$code,$consume)` 校验（绑定目标、10 分钟有效、错 5 次作废、默认用后作废）。不要用 `$code == $_SESSION[...]` 直接比较——没发过验证码时两边都是 null。
 - `isSiteUrl($url)`：用户传入的跳转地址必须先过它（只允许相对路径和 `config->siteRoots` 白名单域名）。
+- 图片上传：`POST /upload/image?dir=dish|shop|common`（`clr_upload`，需登录+CSRF，按文件内容只收 jpg/png/webp/gif，存到 `config->upload->dir/<dir>/<年月>/`，返回完整 URL）。页面上用 `<button type="button" data-upload="dish" data-target="输入框id">`，`admin.js` 会把 1.8MB 以上的图先在浏览器压缩。线上 uploads 目录需属 `daemon`。
 - `rateLimited($key,$max,$windowSec)`：按 IP 限流，依赖 `cls_redis`（Redis 连不上时 `cls_redis` 会直接 exit）。
 
 ## 数据库层（`class/cls_postgresql.php`）

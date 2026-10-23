@@ -66,5 +66,11 @@ return (object)[
     ],
     'info'=>(object)array(
         'sitename'=>'亲点外卖系统管理总后台'
-    )
+    ),
+    //图片上传(clr_upload)：保存目录(相对站点根目录)和对外访问地址前缀
+    'upload'=>(object)[
+        'dir'=>'external/static/uploads/',
+        'url'=>'https://super.qindian.link/external/static/uploads/',
+        'max_bytes'=>5*1024*1024,
+    ],
 ];

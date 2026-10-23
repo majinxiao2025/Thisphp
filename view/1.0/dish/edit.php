@@ -12,7 +12,10 @@
             </select>
         </label>
         <label class="row"><span>价格(元)</span><input name="price" type="number" step="0.01" min="0" required value="<?=h(isset($r->price) ? cls_order::yuan($r->price) : '')?>"></label>
-        <label class="row"><span>图片地址</span><input name="image" id="dish-image" value="<?=h($r->image ?? '')?>" maxlength="255" placeholder="https://..."></label>
+        <div class="row"><span>图片</span><div class="upload-row">
+            <input name="image" id="dish-image" value="<?=h($r->image ?? '')?>" maxlength="255" placeholder="https://... 或点右边上传" aria-label="图片地址">
+            <button type="button" class="btn sm" data-upload="dish" data-target="dish-image">上传图片</button>
+        </div></div>
         <div class="row"><span>预览</span><div><img id="dish-preview" class="logo" style="width:120px;height:120px" src="<?=h($r->image ?? '')?>" alt="" <?=empty($r->image)?'hidden':''?>></div></div>
         <label class="row"><span>描述</span><input name="description" value="<?=h($r->description ?? '')?>" maxlength="100"></label>
         <label class="row"><span>月销量</span><input name="monthly_sales" type="number" min="0" value="<?=h($r->monthly_sales ?? 0)?>"></label>
