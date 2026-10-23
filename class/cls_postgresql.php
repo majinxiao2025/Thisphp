@@ -23,11 +23,12 @@ class cls_postgresql
     public string $currentDb = 'btba';
     //创建它的 controller 实例(controller::__construct() 回填)，翻页超出范围时借它调 not404()
     public mixed $owner = null;
-    private string $user = 'daemon';
-    private string $password = '';
+    //连接参数在 config.php 的 db 里，密码放 config.local.php(不进 git) 2026-10-23
+    private object $cfg;
     public function __construct()
     {
-        $this->connect('btba');
+        $this->cfg = $GLOBALS['config']->db;
+        $this->connect($this->cfg->name);
     }
 
     /**
@@ -40,7 +41,8 @@ class cls_postgresql
      */
     private function connect(string $db): bool
     {
-        $this->conn = pg_pconnect("host=localhost port=5432 dbname=$db user=$this->user password=$this->password");
+        $q = fn($v) => "'".addcslashes((string)$v,"'\\")."'";
+        $this->conn = pg_pconnect('host='.$q($this->cfg->host).' port='.(int)$this->cfg->port.' dbname='.$q($db).' user='.$q($this->cfg->user).' password='.$q($this->cfg->password));
         if($this->conn){
             pg_query($this->conn,"ROLLBACK");
         }
@@ -503,7 +505,7 @@ class cls_postgresql
      */
     public function master(): bool
     {
-        return $this->connect('btba');
+        return $this->connect($this->cfg->name);
     }
     /**
      * @return bool
@@ -512,7 +514,7 @@ class cls_postgresql
      */
     public function user(): bool
     {
-        return $this->connect('btba_user');
+        return $this->connect($this->cfg->user_name);
     }
 
     /**
@@ -527,6 +529,6 @@ class cls_postgresql
         if($this->currentDb === $db){
             return (bool)$this->conn;
         }
-        return $db === 'btba_user' ? $this->user() : $this->master();
+        return $db === $this->cfg->user_name ? $this->user() : $this->master();
     }
 }

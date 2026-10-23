@@ -94,4 +94,5 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 后台配色集中在 `external/static/css/admin.css` 顶部的 `:root` 变量（当前为粉色主题）。
 - 列表类插件的 `ref` 字段可用 `ref_label`（显示列）、`ref_top`（只能选一级）；资源声明 `tree` 表示两级结构，有下级不能删。"应用"菜单项带 `group`，侧栏按组显示小标题。
 - 站点名称在 `config.php` 的 `info->sitename`（当前"亲点外卖系统管理总后台"），登录页、浏览器标题、左上角都读它。
+- 定时任务 `tools/cron_auto_finish.php`：按"订单相关设置"的自动完成分钟数完成订单并分账（走 `settleOrder()`），需在服务器 crontab 里每 5 分钟执行一次，带文件锁防重叠。
 
