@@ -18,6 +18,8 @@ a{color:var(--primary);text-decoration:none}
 .sidebar{width:180px;flex:none;background:var(--card);border-right:1px solid var(--line);padding:12px 0}
 .sidebar a{display:block;padding:10px 20px;color:var(--text)}
 .sidebar a:hover{background:var(--primary-l)}
+.side-group{padding:12px 20px 4px;font-size:12px;color:var(--muted)}
+.side-group:first-child{padding-top:0}
 .sidebar a.on{background:var(--primary-l);color:var(--primary);border-right:3px solid var(--primary)}
 .main{flex:1;min-width:0;padding:16px}
 
@@ -95,6 +97,7 @@ td .ops{display:flex;flex-wrap:wrap;gap:4px 10px}
     .sidebar{width:auto;display:flex;overflow-x:auto;padding:0;border-right:0;border-bottom:1px solid var(--line)}
     .sidebar a{white-space:nowrap;padding:10px 14px}
     .sidebar a.on{border-right:0;border-bottom:2px solid var(--primary)}
+    .side-group{display:none}
     .main{padding:12px}
     .form .row{grid-template-columns:1fr;gap:4px}
     .form .row>span{text-align:left}

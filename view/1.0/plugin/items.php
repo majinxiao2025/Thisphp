@@ -6,6 +6,10 @@
 $res = $this->data->res; $fields = $this->data->fields; $f = $this->data->f; $r = $this->data->r;
 $cell = function(string $key, object $row) use ($fields){
     $v = $row->$key ?? '';
+    //PG 数组列(ids/lines)读出来是数组，按逗号拼接显示
+    if(is_array($v)){
+        $v = implode(',',$v);
+    }
     $def = $fields[$key] ?? ['type'=>$key];
     return match(true){
         in_array($key,['created_at','updated_at'],true), ($def['type'] ?? '') === 'datetime' => h($v ? substr((string)$v,0,16) : '-'),

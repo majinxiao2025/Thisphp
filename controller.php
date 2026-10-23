@@ -680,6 +680,8 @@ class controller extends core
             'lines'=>'<textarea name="'.$name.'" rows="4" style="width:100%">'.h(implode("\n",(array)$val)).'</textarea>',
             'url'=>'<input name="'.$name.'" value="'.h($val).'" placeholder="'.h($f['prefix'] ?? 'https://...').'" style="width:100%">',
             'time'=>'<input type="time" name="'.$name.'" value="'.h($val).'">',
+            'textarea'=>'<textarea name="'.$name.'" rows="4" maxlength="'.h($f['max_len'] ?? 2000).'" style="width:100%">'.h($val).'</textarea>',
+            'ranges'=>'<textarea name="'.$name.'" rows="3" placeholder="每行一个，如 11:00-13:30" style="width:100%">'.h(implode("\n",(array)$val)).'</textarea>',
             'date'=>'<input type="date" name="'.$name.'" value="'.h($val).'">',
             'datetime'=>'<input type="datetime-local" name="'.$name.'" value="'.h($val ? substr(str_replace(' ','T',(string)$val),0,16) : '').'">',
             'ids'=>'<input name="'.$name.'" value="'.h(implode(',',(array)$val)).'" placeholder="ID，逗号分隔" style="width:100%">',

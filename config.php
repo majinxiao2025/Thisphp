@@ -65,6 +65,6 @@ return (object)[
         'cdn'=>'/external/static/',
     ],
     'info'=>(object)array(
-        'sitename'=>'站点名称'
+        'sitename'=>'亲点外卖系统管理总后台'
     )
 ];

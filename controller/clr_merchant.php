@@ -76,6 +76,7 @@ class clr_merchant extends controller
             'business_name'=>$this->str('business_name',100),
             'license_img'=>$this->str('license_img'),
             'food_license_img'=>$this->str('food_license_img'),
+            'health_cert_img'=>$this->str('health_cert_img'),
         ];
         foreach ($this->switches as $k=>$v){
             $data[$k] = $this->int($k) ? 1 : 0;
@@ -83,7 +84,7 @@ class clr_merchant extends controller
         if($data['name'] === ''){
             $this->fail('请填写门店名称');
         }
-        foreach (['logo','license_img','food_license_img'] as $k){
+        foreach (['logo','license_img','food_license_img','health_cert_img'] as $k){
             if($data[$k] !== '' && !preg_match('#^(https?://|/)#',$data[$k])){
                 $this->fail('图片地址需以 http(s):// 或 / 开头');
             }
@@ -92,9 +93,12 @@ class clr_merchant extends controller
         if($end !== '' && !$this->isDate($end)){
             $this->fail('餐饮许可到期日格式应为 2026-01-31');
         }
-        if($end !== ''){
-            $data['food_license_end'] = $end;
+        $data['food_license_end'] = $end !== '' ? $end : null;
+        $healthEnd = $this->str('health_cert_end',10);
+        if($healthEnd !== '' && !$this->isDate($healthEnd)){
+            $this->fail('健康证到期日格式应为 2026-01-31');
         }
+        $data['health_cert_end'] = $healthEnd !== '' ? $healthEnd : null;
         if($id){
             $this->db->update('store',['id'=>$id],$data);
         }else{
@@ -343,6 +347,77 @@ class clr_merchant extends controller
         $this->data->active = 'merchant/log';
         $this->logList('store','bt_store','s.name');
         $this->page_view('商户账户明细','common/account_log');
+    }
+
+    /**
+     * 应用 - 商户资质巡检：按营业执照/餐饮许可证/健康证的齐全与到期情况筛选
+     */
+    public function inspect()
+    {
+        $this->need('plugin/qualify');
+        $this->data->active = 'plugin/qualify';
+        [$where,$f] = $this->inspectWhere();
+        $this->data->list = $this->db->select_page('bt_store s left join bt_circle c on c.id=s.circle_id',$where,
+            's.id,s.name,s.address,s.is_open,s.is_show,s.license_img,s.business_name,s.food_license_img,s.food_license_end,s.health_cert_img,s.health_cert_end,c.name as circle_name',
+            'order by s.id desc');
+        $this->data->count = $this->db->select_count('store s',$where);
+        $this->data->f = $f;
+        $this->data->query = http_build_query($f);
+        $this->data->circles = $this->circles();
+        $this->data->quals = $this->quals();
+        $this->page_view('商户资质巡检');
+    }
+
+    /**
+     * 对当前筛选结果一键关闭营业(close) / 一键隐藏(hide)
+     */
+    public function inspect_bulk()
+    {
+        $this->need('plugin/qualify');
+        $this->mustPost();
+        $act = $this->str('act',10);
+        $set = ['close'=>['is_open'=>0],'hide'=>['is_show'=>0]][$act] ?? null;
+        if(!$set){
+            $this->fail('操作错误');
+        }
+        //筛选条件从表单里带过来，跟列表页同一套校验
+        $_GET = array_intersect_key($_POST,array_flip(['circle_id','kw','scope','qual']));
+        [$where] = $this->inspectWhere();
+        $n = $this->db->update('store',$where,$set);
+        $this->echo_json([],"已处理 $n 个商户");
+    }
+
+    /**
+     * @return array [where, 筛选参数]
+     */
+    private function inspectWhere(): array
+    {
+        $f = $this->filters(['circle_id','kw','scope','qual']);
+        $where = 'where s.deleted_at is null';
+        if(($f['scope'] ?? 'open') !== 'all'){
+            $where .= ' and s.status=1';   //默认只看审核通过的
+        }
+        $where .= $this->storeWhere($f);
+        $where .= $this->quals()[$f['qual'] ?? ''][1] ?? '';
+        return [$where,$f];
+    }
+
+    /**
+     * 资质筛选项：key => [文字, 条件]
+     */
+    private function quals(): array
+    {
+        return [
+            ''=>['不限',''],
+            'incomplete'=>['资质不全'," and (s.license_img='' or s.food_license_img='' or s.health_cert_img='')"],
+            'no_license'=>['缺营业执照'," and s.license_img=''"],
+            'no_food'=>['缺餐饮许可证'," and s.food_license_img=''"],
+            'no_health'=>['缺健康证'," and s.health_cert_img=''"],
+            'complete'=>['资质齐全'," and s.license_img<>'' and s.food_license_img<>'' and s.health_cert_img<>''"],
+            'soon'=>['许可30天内到期',' and s.food_license_end >= current_date and s.food_license_end < current_date + 30'],
+            'expired'=>['许可已过期',' and s.food_license_end < current_date'],
+            'no_end'=>['到期时间未设置',' and s.food_license_end is null'],
+        ];
     }
 
     /**

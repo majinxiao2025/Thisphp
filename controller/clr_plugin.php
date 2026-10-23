@@ -117,8 +117,8 @@ class clr_plugin extends controller
             $this->fail('只读数据不能删除');
         }
         $id = $this->int('id');
-        if($r === 'area' && $this->db->select_one('area',['parent_id'=>$id],'id')){
-            $this->fail('请先删除该区域下的子区域');
+        if(!empty($res['tree']) && $this->db->select_one($res['table'],['parent_id'=>$id],'id')){
+            $this->fail('请先删除下级');
         }
         $n = $this->db->delete($res['table'],['id'=>$id]);
         $n ? $this->echo_json([],'已删除') : $this->fail('记录不存在');
@@ -163,19 +163,32 @@ class clr_plugin extends controller
     }
 
     /**
-     * ref 字段的下拉选项：门店/配送员/一级区域/套餐
+     * ref 字段显示用的列：配送员用 realname，声明了 ref_label 的用它，其余用 name
      */
-    private function refOptions(string $ref, int $selfId): array
+    private function refLabel(array $f): string
     {
-        $rows = match($ref){
-            'store'=>$this->db->select('store','where deleted_at is null order by id desc','id,name'),
-            'deliveryer'=>$this->db->select('deliveryer','where deleted_at is null order by id desc','id,realname as name'),
-            'area'=>$this->db->select('area','where parent_id=0 and id<>'.$selfId.' order by sort desc,id','id,name'),
-            'meal_packet'=>$this->db->select('meal_packet','order by id desc','id,name'),
-            default=>[],
-        };
+        return $f['ref_label'] ?? ($f['ref'] === 'deliveryer' ? 'realname' : 'name');
+    }
+
+    /**
+     * ref 字段的查询条件：门店/配送员排除已删除；ref_top 只能选一级且不能选自己
+     */
+    private function refWhere(array $f, int $selfId): string
+    {
+        $w = in_array($f['ref'],['store','deliveryer'],true) ? 'deleted_at is null' : '1=1';
+        if(!empty($f['ref_top'])){
+            $w .= " and parent_id=0 and id<>$selfId";
+        }
+        return $w;
+    }
+
+    /**
+     * ref 字段的下拉选项(最多 2000 条)
+     */
+    private function refOptions(array $f, int $selfId): array
+    {
         $opts = [];
-        foreach ($rows as $row){
+        foreach ($this->db->select($f['ref'],'where '.$this->refWhere($f,$selfId).' order by id desc limit 2000','id,'.$this->refLabel($f).' as name') as $row){
             $opts[$row->id] = $row->name.' #'.$row->id;
         }
         return $opts;
@@ -185,28 +198,22 @@ class clr_plugin extends controller
     {
         foreach ($fields as &$f){
             if($f['type'] === 'ref'){
-                $f['options'] = $this->refOptions($f['ref'],$selfId);
+                $f['options'] = $this->refOptions($f,$selfId);
             }
         }
         return $fields;
     }
 
     /**
-     * ref 字段保存前确认关联记录存在；区域只能挂在一级区域下且不能挂自己
+     * ref 字段保存前确认关联记录存在；ref_top 的只能挂在一级下，且自己有下级时不能再挂到别处
      */
     private function checkRef(array $f, int $val, int $selfId): void
     {
-        $table = $f['ref'];
-        $where = match($table){
-            'store','deliveryer'=>"where id=$val and deleted_at is null",
-            'area'=>"where id=$val and parent_id=0 and id<>$selfId",
-            default=>"where id=$val",
-        };
-        if(!$this->db->select_one($table,$where,'id')){
+        if(!$this->db->select_one($f['ref'],"where id=$val and ".$this->refWhere($f,$selfId),'id')){
             $this->fail("「{$f['label']}」选择的记录不存在");
         }
-        if($table === 'area' && $selfId && $this->db->select_one('area',['parent_id'=>$selfId],'id')){
-            $this->fail('该区域下还有子区域，不能再挂到其它区域下');
+        if(!empty($f['ref_top']) && $selfId && $this->db->select_one($f['ref'],['parent_id'=>$selfId],'id')){
+            $this->fail('该记录下还有下级，不能再挂到其它记录下');
         }
     }
 
@@ -225,8 +232,7 @@ class clr_plugin extends controller
             if(!$ids){
                 continue;
             }
-            $col = $f['ref'] === 'deliveryer' ? 'realname' : 'name';
-            foreach ($this->db->select($f['ref'],'where id in ('.implode(',',$ids).')',"id,$col as name") as $row){
+            foreach ($this->db->select($f['ref'],'where id in ('.implode(',',$ids).')','id,'.$this->refLabel($f).' as name') as $row){
                 $names[$f['key']][$row->id] = $row->name;
             }
         }

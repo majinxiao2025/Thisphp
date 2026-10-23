@@ -73,7 +73,7 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 
 ## 代理后台约定（2026-10-22 起）
 
-本项目是按功能重写的外卖/配送代理后台，对照的原系统功能清单分批实现（第一批：登录与权限、商户、配送员；第二批：订单、售后评价、代理财务、数据统计，建表见 `sql/batch2.sql`；第三批：设置、小程序管理，建表见 `sql/batch3.sql`；第四批：应用插件，建表见 `sql/batch4.sql`）。
+本项目是按功能重写的外卖/配送代理后台，对照的原系统功能清单分批实现（第一批：登录与权限、商户、配送员；第二批：订单、售后评价、代理财务、数据统计，建表见 `sql/batch2.sql`；第三批：设置、小程序管理，建表见 `sql/batch3.sql`；第四批：应用插件，建表见 `sql/batch4.sql`；第五批：剩余应用插件，建表见 `sql/batch5.sql`）。
 
 - 建表 SQL 在 `sql/`（`psql -h localhost -U daemon -d btba -f sql/batch1.sql`），超级管理员用 `php tools/create_admin.php <账号>` 创建；`.htaccess` 禁止外网访问 `sql/`、`tools/`。
 - 登录态用 PHP session（cookie 名 `GADMIN`），不用 `signUid()`。后台控制器在每个方法开头调 `$this->need('<权限key>')`，权限 key 和菜单都定义在 `class/cls_menu.php`；角色的 `perms`（text[]）存这些 key，`is_super=1` 不受限。
@@ -92,4 +92,6 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 设置字段类型 `secret` 不回显、留空提交沿用旧值（`saveSetting()` 会把旧值传给 `clean()`）；`ref` 字段在 `clr_plugin` 里校验关联记录存在。
 - 跑腿订单复用 `bt_order`（`type='errand'`），订单类型对应的权限见 `cls_order::$typePerm`。商品库存只能经 `clr_inventory::change()`（事务 + 行锁 + `bt_stock_log`）修改。
 - 后台配色集中在 `external/static/css/admin.css` 顶部的 `:root` 变量（当前为粉色主题）。
+- 列表类插件的 `ref` 字段可用 `ref_label`（显示列）、`ref_top`（只能选一级）；资源声明 `tree` 表示两级结构，有下级不能删。"应用"菜单项带 `group`，侧栏按组显示小标题。
+- 站点名称在 `config.php` 的 `info->sitename`（当前"亲点外卖系统管理总后台"），登录页、浏览器标题、左上角都读它。
 

@@ -36,6 +36,8 @@
         <label class="row"><span>营业执照图片</span><input name="license_img" value="<?=h($r->license_img ?? '')?>" placeholder="https://..."></label>
         <label class="row"><span>餐饮许可证图片</span><input name="food_license_img" value="<?=h($r->food_license_img ?? '')?>" placeholder="https://..."></label>
         <label class="row"><span>餐饮许可到期日</span><input name="food_license_end" type="date" value="<?=h($r->food_license_end ?? '')?>"></label>
+        <label class="row"><span>健康证图片</span><input name="health_cert_img" value="<?=h($r->health_cert_img ?? '')?>" placeholder="https://..."></label>
+        <label class="row"><span>健康证到期日</span><input name="health_cert_end" type="date" value="<?=h($r->health_cert_end ?? '')?>"></label>
         <div class="actions"><button class="btn primary" type="submit">保存</button> <a class="btn" href="/merchant">返回</a></div>
     </form>
 </div>

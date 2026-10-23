@@ -39,7 +39,8 @@ $current = array_values(array_filter($navs,fn($n)=>$n['on']))[0] ?? ($navs[0] ??
 </header>
 <div class="layout">
     <aside class="sidebar">
-        <?php foreach ($current['items'] as $item): ?>
+        <?php $group = null; foreach ($current['items'] as $item): ?>
+            <?php if(isset($item['group']) && $item['group'] !== $group): $group = $item['group']; ?><div class="side-group"><?=h($group)?></div><?php endif; ?>
             <a class="<?=$item['key']===$active?'on':''?>" href="<?=h($item['url'])?>"><?=h($item['title'])?></a>
         <?php endforeach; ?>
     </aside>

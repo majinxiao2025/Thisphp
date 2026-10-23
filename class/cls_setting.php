@@ -5,7 +5,7 @@
  * 字段格式：['key','label','type','options'=>[值=>文字],'default','help','unit','min','max','step','max_len','prefix','col']
  *   type：radio 单选 | checks 多选 | number 数字 | text 文本 | url 图片/链接地址 | lines 每行一个地址
  *         time 时:分 | date 日期 | datetime 日期时间(空为 null) | ids 逗号分隔的 ID 列表 | ref 关联记录 ID('ref'=>表名，控制器填 options 渲染成下拉)
- *         secret 密钥(页面不回显，留空提交表示不修改)
+ *         secret 密钥(页面不回显，留空提交表示不修改) | textarea 多行文本 | ranges 每行一个时间段 HH:MM-HH:MM
  *   col ：只用于批量设置，表示直接写商户/配送员表的这一列；没有 col 的写进 settings(jsonb)
  * 2026-10-22
  */
@@ -140,6 +140,77 @@ class cls_setting
             'seckill_config'=>['商品秒杀设置',[
                 '设置'=>[
                     ['key'=>'enabled','label'=>'秒杀活动总开关','type'=>'radio','options'=>['1'=>'已开启','0'=>'已关闭'],'default'=>'0'],
+                ],
+            ]],
+            'tc_circle'=>['圈子信息设置',[
+                '圈子'=>[
+                    ['key'=>'name','label'=>'圈子名称','type'=>'text','max_len'=>50],
+                    ['key'=>'logo','label'=>'圈子logo','type'=>'url'],
+                    ['key'=>'intro','label'=>'圈子简介','type'=>'textarea','max_len'=>500],
+                    ['key'=>'post_audit','label'=>'发帖是否需要审核','type'=>'radio','options'=>self::YES_NO,'default'=>'1'],
+                    ['key'=>'nav_icons','label'=>'圈子导航图标','type'=>'lines','default'=>[],'help'=>'每行一个图标地址'],
+                ],
+            ]],
+            'recharge_config'=>['余额代理连锁 - 充值设置',[
+                '充值'=>[
+                    ['key'=>'mode','label'=>'是否开启','type'=>'radio','options'=>['0'=>'关闭','agent'=>'平台模式','store'=>'商户模式'],'default'=>'0'],
+                    ['key'=>'custom_amount','label'=>'是否开启自定义充值金额','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'refundable','label'=>'是否可退款','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'pay_methods','label'=>'支付方式','type'=>'checks','options'=>['helipay'=>'合利宝','wechat'=>'微信','alipay'=>'支付宝'],'default'=>['helipay']],
+                    ['key'=>'min_amount','label'=>'自定义最低充值金额','type'=>'number','min'=>0,'max'=>100000,'step'=>'0.01','unit'=>'元','default'=>'0'],
+                ],
+            ]],
+            'replace_purchase'=>['代客下单设置',[
+                '设置'=>[
+                    ['key'=>'auto_accept','label'=>'自动接单','type'=>'radio','options'=>self::ON_OFF,'default'=>'0','help'=>'开启后，代客下单创建订单时将自动接单'],
+                ],
+            ]],
+            'md_config'=>['多段配送 - 基础设置',[
+                '基础设置'=>[
+                    ['key'=>'enabled','label'=>'是否启用集中配送模式','type'=>'radio','options'=>self::ON_OFF,'default'=>'0','help'=>'开启后配送员可在骑手端APP进行扫码、录码、中转、送达等操作'],
+                    ['key'=>'auto_confirm','label'=>'是否开启自动确认','type'=>'radio','options'=>self::ON_OFF,'default'=>'0','help'=>'开启后订单进入中转站无需分拣员确认，末端骑手可自主收单'],
+                    ['key'=>'time_ranges','label'=>'集中配送时间段','type'=>'ranges','default'=>[],'help'=>'不设置时段默认全天开启'],
+                ],
+            ]],
+            'keloop'=>['快跑者设置',[
+                '设置'=>[
+                    ['key'=>'enabled','label'=>'开关','type'=>'radio','options'=>['1'=>'开','0'=>'关'],'default'=>'0'],
+                    ['key'=>'send_by','label'=>'发单对象','type'=>'radio','options'=>['platform'=>'平台','store'=>'商户'],'default'=>'platform'],
+                    ['key'=>'dev_key','label'=>'开发者密钥','type'=>'secret'],
+                    ['key'=>'sign_key','label'=>'签名密钥','type'=>'secret'],
+                    ['key'=>'team_token','label'=>'团队token','type'=>'secret'],
+                    ['key'=>'exclude_stores','label'=>'不参与的商户','type'=>'ids','default'=>[]],
+                    ['key'=>'self_send_stores','label'=>'自行发单的商户','type'=>'ids','default'=>[]],
+                ],
+            ]],
+            'weather'=>['天气设置',[
+                '特殊天气'=>[
+                    ['key'=>'enabled','label'=>'开启特殊天气模式','type'=>'radio','options'=>self::ON_OFF,'default'=>'0','help'=>'开启后按下面的规则调整配送费和预计送达时间'],
+                    ['key'=>'weather','label'=>'当前天气','type'=>'radio','options'=>['rain'=>'雨天','snow'=>'雪天','storm'=>'恶劣天气','hot'=>'高温'],'default'=>'rain'],
+                    ['key'=>'extra_fee','label'=>'配送费加价(每单)','type'=>'number','min'=>0,'max'=>100,'step'=>'0.01','unit'=>'元','default'=>'0'],
+                    ['key'=>'rider_extra','label'=>'骑手额外补贴(每单)','type'=>'number','min'=>0,'max'=>100,'step'=>'0.01','unit'=>'元','default'=>'0'],
+                    ['key'=>'extra_minutes','label'=>'预计送达时间延长','type'=>'number','min'=>0,'max'=>240,'unit'=>'分钟','default'=>'0'],
+                    ['key'=>'notice','label'=>'顾客端提示语','type'=>'text','max_len'=>100],
+                ],
+            ]],
+            'international'=>['国际化设置',[
+                '基本设置'=>[
+                    ['key'=>'enabled','label'=>'是否启用','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'google_map','label'=>'是否启用谷歌地图','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
+                    ['key'=>'google_key','label'=>'谷歌地图key','type'=>'secret'],
+                    ['key'=>'language','label'=>'默认语言','type'=>'text','max_len'=>20,'help'=>'如 zh-CN、en'],
+                    ['key'=>'currency','label'=>'默认货币符号','type'=>'text','max_len'=>10],
+                ],
+                '阿里云国际站短信'=>[
+                    ['key'=>'aliyun_key','label'=>'AppKey','type'=>'text','max_len'=>128],
+                    ['key'=>'aliyun_secret','label'=>'AppSecret','type'=>'secret'],
+                    ['key'=>'sms_tpl','label'=>'短信模板','type'=>'text','max_len'=>255,'help'=>'验证码用 ${code} 代替'],
+                ],
+                'Stripe'=>[
+                    ['key'=>'stripe_key','label'=>'stripe_key','type'=>'text','max_len'=>255],
+                    ['key'=>'stripe_secret','label'=>'stripe_secret','type'=>'secret'],
+                    ['key'=>'stripe_webhook_secret','label'=>'stripe_webhook_secret','type'=>'secret'],
+                    ['key'=>'stripe_currency','label'=>'stripe_currency','type'=>'text','max_len'=>10],
                 ],
             ]],
             'third_dada'=>['达达快送',$this->thirdDelivery()],
@@ -426,6 +497,24 @@ class cls_setting
                     if(!empty($f['required']) && $v === 0){
                         return [[],"请选择「{$label}」"];
                     }
+                    break;
+                case 'textarea':
+                    $v = is_string($v) ? mb_substr(trim(str_replace("\r\n","\n",$v)),0,$f['max_len'] ?? 2000) : '';
+                    if(!empty($f['required']) && $v === ''){
+                        return [[],"请填写「{$label}」"];
+                    }
+                    break;
+                case 'ranges':
+                    $lines = is_string($v) ? array_values(array_filter(array_map('trim',explode("\n",$v)),fn($l)=>$l!=='')) : [];
+                    foreach ($lines as $l){
+                        if(!preg_match('/^(([01]\d|2[0-3]):[0-5]\d)-(([01]\d|2[0-3]):[0-5]\d)$/',$l,$m) || $m[3] <= $m[1]){
+                            return [[],"「{$label}」每行应为 开始-结束，如 11:00-13:30，且结束晚于开始"];
+                        }
+                    }
+                    if(count($lines) > 24){
+                        return [[],"「{$label}」最多 24 个时间段"];
+                    }
+                    $v = $lines;
                     break;
                 case 'secret':
                     $v = is_string($v) ? trim($v) : '';
