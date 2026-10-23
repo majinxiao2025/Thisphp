@@ -1,14 +1,14 @@
 <div class="card">
-    <h2>待指派订单 <span class="muted">(平台配送、已确认/待配送、未指派)</span></h2>
+    <h2>待指派订单 <span class="muted">(外卖/跑腿、已接单、未指派)</span></h2>
     <div class="table-wrap">
         <table>
             <tr><th>订单</th><th>门店</th><th>地址</th><th>期望送达</th><th>下单时间</th><th>指派给</th></tr>
             <?php foreach ($this->data->orders as $o): ?>
                 <tr>
-                    <td><a href="/order/detail?id=<?=h($o->id)?>">#<?=h($o->serial_no)?> <?=h($o->order_sn)?></a></td>
-                    <td><?=h($o->store_name)?></td>
-                    <td><?=h($o->address)?></td>
-                    <td><?=h($o->expect_time ?: '尽快')?></td>
+                    <td><a href="/order/detail?id=<?=h($o->id)?>"><?=(int)$o->serial_no?'#'.h($o->serial_no).' ':''?><?=h($o->order_no)?></a></td>
+                    <td><?=h($o->shop_name ?: '-')?></td>
+                    <td><?=$o->pickup_address?'取：'.h($o->pickup_address).'<br>送：':''?><?=h($o->building_name)?> <?=(int)$o->floor?h($o->floor).'层':''?> <?=h($o->room)?></td>
+                    <td><?=h($o->delivery_time ?: '尽快')?></td>
                     <td><?=h(substr($o->created_at,11,5))?></td>
                     <td>
                         <form class="filter" method="post" action="/order/assign" data-ajax>

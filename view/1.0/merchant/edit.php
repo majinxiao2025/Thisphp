@@ -1,10 +1,42 @@
-<?php $r = $this->data->row; ?>
-<div class="card">
-    <h2><?=h($this->data->title)?></h2>
-    <form class="form" method="post" action="/merchant/save" data-ajax>
-        <input type="hidden" name="id" value="<?=h($r->id ?? 0)?>">
-        <label class="row"><span>门店名称</span><input name="name" value="<?=h($r->name ?? '')?>" required maxlength="100"></label>
+<?php
+/**
+ * 添加/编辑商户：上半部分写 qd_shop(顾客端看得到)，下半部分写 qd_store(后台扩展)
+ * update 2026-10-23
+ */
+$r = $this->data->row;
+$extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=>1]);
+?>
+<form method="post" action="/merchant/save" data-ajax>
+    <input type="hidden" name="id" value="<?=h($r->id ?? 0)?>">
+    <div class="card form" style="max-width:none">
+        <h2><?=h($this->data->title)?> <span class="muted">· 顾客端看得到的店铺信息</span></h2>
+        <label class="row"><span>所属学校</span>
+            <select name="school_id" required>
+                <option value="">请选择</option>
+                <?php foreach ($this->data->schools as $sc): ?><option value="<?=h($sc->id)?>" <?=($r->school_id ?? 0)==$sc->id?'selected':''?>><?=h($sc->name)?></option><?php endforeach; ?>
+            </select>
+        </label>
+        <label class="row"><span>门店名称</span><input name="name" value="<?=h($r->name ?? '')?>" required maxlength="50"></label>
         <label class="row"><span>门店logo地址</span><input name="logo" value="<?=h($r->logo ?? '')?>" placeholder="https://..."></label>
+        <label class="row"><span>食堂</span><input name="canteen" value="<?=h($r->canteen ?? '')?>" maxlength="50" placeholder="如 第一食堂"></label>
+        <label class="row"><span>楼层</span><input name="floor" value="<?=h($r->floor ?? '')?>" maxlength="20" placeholder="如 一楼"></label>
+        <label class="row"><span>标签</span><input name="tags" value="<?=h(implode(',',(array)($r->tags ?? [])))?>" maxlength="200" placeholder="逗号分隔，最多 10 个"></label>
+        <div class="row"><span>营业时间</span><div class="checks">
+            <input type="time" name="open_time" value="<?=h($r->open_time ?? '10:00')?>" required aria-label="开始"> 至
+            <input type="time" name="close_time" value="<?=h($r->close_time ?? '22:00')?>" required aria-label="结束">
+        </div></div>
+        <label class="row"><span>配送费(元)</span><input name="delivery_fee" type="number" step="0.01" min="0" value="<?=h($r->delivery_fee ?? '0')?>"></label>
+        <label class="row"><span>起送价(元)</span><input name="min_order" type="number" step="0.01" min="0" value="<?=h($r->min_order ?? '0')?>"></label>
+        <label class="row"><span>人均价(元)</span><input name="avg_price" type="number" step="0.01" min="0" value="<?=h($r->avg_price ?? '0')?>"></label>
+        <label class="row"><span>月销量</span><input name="monthly_sales" type="number" min="0" value="<?=h($r->monthly_sales ?? 0)?>"></label>
+        <label class="row"><span>排序</span><input name="sort" type="number" value="<?=h($r->sort ?? 0)?>" placeholder="数字越小越靠前"></label>
+        <div class="row"><span>状态</span><div class="checks">
+            <label><input type="checkbox" name="is_open" value="1" <?=(int)($r->is_open ?? 1)===1?'checked':''?>> 营业中</label>
+            <label><input type="checkbox" name="shop_status" value="1" <?=(int)($r->shop_status ?? 1)===1?'checked':''?>> 上架(顾客端可见)</label>
+        </div></div>
+    </div>
+    <div class="card form" style="max-width:none">
+        <h2>后台管理信息 <span class="muted">· 顾客端看不到</span></h2>
         <label class="row"><span>门店地址</span><input name="address" value="<?=h($r->address ?? '')?>"></label>
         <label class="row"><span>联系电话</span><input name="phone" value="<?=h($r->phone ?? '')?>" maxlength="20"></label>
         <label class="row"><span>所属商圈</span>
@@ -16,7 +48,7 @@
         <label class="row"><span>业务员</span><input name="salesman" value="<?=h($r->salesman ?? '')?>" maxlength="50"></label>
         <label class="row"><span>主营品类</span><input name="cate_main" value="<?=h($r->cate_main ?? '')?>" maxlength="50"></label>
         <label class="row"><span>辅营品类</span><input name="cate_sub" value="<?=h($r->cate_sub ?? '')?>" maxlength="50"></label>
-        <label class="row"><span>标签</span>
+        <label class="row"><span>后台标签</span>
             <select name="tag">
                 <option value="">无</option>
                 <?php foreach ($this->data->tags as $t): ?><option <?=($r->tag ?? '')===$t?'selected':''?>><?=h($t)?></option><?php endforeach; ?>
@@ -24,14 +56,12 @@
         </label>
         <div class="row"><span>开关</span>
             <div class="checks">
-                <?php foreach ($this->data->switches as $k => $label): ?>
+                <?php foreach ($extSwitches as $k => $label): ?>
                     <label><input type="checkbox" name="<?=h($k)?>" value="1" <?=(int)($r->$k ?? ($k==='is_show'||$k==='show_sales'?1:0))===1?'checked':''?>> <?=h($label)?></label>
                 <?php endforeach; ?>
             </div>
         </div>
-        <label class="row"><span>销量</span><input name="sales" type="number" min="0" value="<?=h($r->sales ?? 0)?>"></label>
         <label class="row"><span>热度</span><input name="hot" type="number" min="0" value="<?=h($r->hot ?? 0)?>"></label>
-        <label class="row"><span>排序</span><input name="sort" type="number" value="<?=h($r->sort ?? 0)?>"></label>
         <label class="row"><span>营业执照名</span><input name="business_name" value="<?=h($r->business_name ?? '')?>" maxlength="100"></label>
         <label class="row"><span>营业执照图片</span><input name="license_img" value="<?=h($r->license_img ?? '')?>" placeholder="https://..."></label>
         <label class="row"><span>餐饮许可证图片</span><input name="food_license_img" value="<?=h($r->food_license_img ?? '')?>" placeholder="https://..."></label>
@@ -39,5 +69,5 @@
         <label class="row"><span>健康证图片</span><input name="health_cert_img" value="<?=h($r->health_cert_img ?? '')?>" placeholder="https://..."></label>
         <label class="row"><span>健康证到期日</span><input name="health_cert_end" type="date" value="<?=h($r->health_cert_end ?? '')?>"></label>
         <div class="actions"><button class="btn primary" type="submit">保存</button> <a class="btn" href="/merchant">返回</a></div>
-    </form>
-</div>
+    </div>
+</form>

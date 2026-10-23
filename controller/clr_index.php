@@ -17,11 +17,12 @@ class clr_index extends controller
         $this->need('dashboard');
         $this->data->active = 'dashboard';
         $db = $this->db;
+        //qd_order 金额单位分，这里直接换算成元；状态 4 已完成
         $today = $db->rows("select count(*) as num,
-            count(*) filter (where status=5) as done,
-            coalesce(sum(pay_amount) filter (where status=5),0) as turnover,
-            coalesce(sum(store_income) filter (where status=5),0) as store_income,
-            coalesce(sum(agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee) filter (where status=5),0) as agent_income
+            count(*) filter (where status=4) as done,
+            round(coalesce(sum(pay_total) filter (where status=4),0)/100.0,2) as turnover,
+            round(coalesce(sum(store_income) filter (where status=4),0)/100.0,2) as store_income,
+            round(coalesce(sum(agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee) filter (where status=4),0)/100.0,2) as agent_income
             from qd_order where created_at >= current_date")[0] ?? null;
         $this->data->stats = [
             '今日订单'=>$today->num ?? 0,
@@ -30,11 +31,12 @@ class clr_index extends controller
             '今日商户收入(元)'=>$today->store_income ?? '0.00',
             '今日平台收入(元)'=>$today->agent_income ?? '0.00',
             '待接单'=>$db->select_count('order','where status=1'),
-            '待配送'=>$db->select_count('order','where status in (2,3)'),
-            '商户总数'=>$db->select_count('store','where status=1 and deleted_at is null'),
-            '营业中商户'=>$db->select_count('store','where status=1 and is_open=1 and deleted_at is null'),
+            '待配送'=>$db->select_count('order','where status=2'),
+            //商户以 qd_shop 为准，扩展表 qd_store 没有记录的视为已审核
+            '商户总数'=>$db->select_count('shop s left join qd_store x on x.id=s.id','where coalesce(x.status,1)=1 and x.deleted_at is null'),
+            '营业中商户'=>$db->select_count('shop s left join qd_store x on x.id=s.id','where coalesce(x.status,1)=1 and x.deleted_at is null and s.is_open and s.status=1'),
             '入驻待审核'=>$db->select_count('store','where status=0 and deleted_at is null'),
-            '7日内新入驻'=>$db->select_count('store',"where created_at > now() - interval '7 days' and deleted_at is null"),
+            '7日内新入驻'=>$db->select_count('shop',"where created_at > now() - interval '7 days'"),
             '配送员总数'=>$db->select_count('deliveryer','where deleted_at is null'),
             '接单中配送员'=>$db->select_count('deliveryer','where work_status=1 and deleted_at is null'),
         ];

@@ -35,7 +35,7 @@ class clr_inventory extends controller
         }
         $this->data->total = $this->db->rows("select count(*) as goods,coalesce(sum(g.stock),0) as stock,
             coalesce(sum(g.stock*g.cost_price),0) as cost,coalesce(sum(g.stock*g.price),0) as amount from qd_goods g $where")[0] ?? null;
-        $this->data->list = $this->db->select_page('qd_goods g left join qd_store s on s.id=g.store_id',$where,
+        $this->data->list = $this->db->select_page('qd_goods g left join qd_shop s on s.id=g.store_id',$where,
             'g.*,s.name as store_name','order by g.stock_at desc nulls last,g.id desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
@@ -52,7 +52,7 @@ class clr_inventory extends controller
             $this->not404();
         }
         $this->data->row = $row;
-        $this->data->stores = $this->db->select('store','where deleted_at is null order by id desc','id,name');
+        $this->data->stores = $this->db->select('shop','order by id desc','id,name');
         $this->page_view($row ? '编辑商品' : '添加商品');
     }
 
@@ -76,7 +76,7 @@ class clr_inventory extends controller
         if($data['title'] === ''){
             $this->fail('请填写商品名称');
         }
-        if(!$this->db->select_one('store',"where id={$data['store_id']} and deleted_at is null",'id')){
+        if(!$this->db->select_one('shop',['id'=>$data['store_id']],'id')){
             $this->fail('请选择门店');
         }
         //库存不在这里改，走入库/出库
@@ -167,7 +167,7 @@ class clr_inventory extends controller
         if(isset($f['end']) && $this->isDate($f['end'])){
             $where .= ' and l.created_at < '.$this->db->quote($f['end']).'::date + 1';
         }
-        $this->data->list = $this->db->select_page('qd_stock_log l left join qd_goods g on g.id=l.goods_id left join qd_store s on s.id=g.store_id',$where,
+        $this->data->list = $this->db->select_page('qd_stock_log l left join qd_goods g on g.id=l.goods_id left join qd_shop s on s.id=g.store_id',$where,
             'l.*,g.title,g.spec,s.name as store_name','order by l.id desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);

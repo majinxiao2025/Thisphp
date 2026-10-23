@@ -1,8 +1,11 @@
 <?php
 /**
- * 订单：外卖(所有/催单/退款单/未完成/调度中心)、店内
+ * 订单：外卖(所有/催单/退款单/未完成/调度中心)、店内、跑腿
+ * 订单数据是顾客端的 qd_order / qd_order_item(金额单位分)，状态编号与顾客端一致：
+ *   0待支付 1待接单 2已接单(指派配送员后显示"待取货") 3配送中 4已完成 9已取消
  * 状态变更一律用"带当前状态条件的 update"，并发重复点击只会成功一次
  * 2026-10-22
+ * update 2026-10-23 改为直接读写 qd_order
  */
 class clr_order extends controller
 {
@@ -36,7 +39,7 @@ class clr_order extends controller
     public function process()
     {
         $this->need('order/process');
-        $this->orderList('takeout',' and o.status in (1,2,3,4)','order/process','外卖 - 未完成',30);
+        $this->orderList('takeout',' and o.status in (1,2,3)','order/process','外卖 - 未完成',30);
     }
 
     public function dinein()
@@ -65,32 +68,32 @@ class clr_order extends controller
         $this->need($perm);
         $this->data->active = $perm;
         $this->data->o = $o;
-        $this->data->store = $this->db->select_one('store',['id'=>(int)$o->store_id],'id,name,phone,address');
+        $this->data->shop = $this->db->select_one('shop',['id'=>(int)$o->shop_id],'id,name,canteen,floor');
         $this->data->deliveryer = $o->deliveryer_id ? $this->db->select_one('deliveryer',['id'=>(int)$o->deliveryer_id],'id,realname,mobile') : null;
-        $this->data->goods = $this->db->select('order_goods',"where order_id=$id order by id",'title,price,num');
+        $this->data->items = $this->db->select('order_item',"where order_id=$id order by id",'name,price,count');
         $this->data->logs = $this->db->select('order_log',"where order_id=$id order by id desc",'content,operator,created_at');
         $this->data->deliveryers = $this->db->select('deliveryer','where deleted_at is null and is_audit=1 order by work_status desc,sort desc,id','id,realname,work_status');
         $this->page_view('订单详情');
     }
 
     /**
-     * 调度中心：未指派的订单 + 配送员当前负载
+     * 调度中心：已接单未指派的订单 + 配送员当前负载
      */
     public function dispatch()
     {
         $this->need('order/dispatch');
         $this->data->active = 'order/dispatch';
         $this->data->orders = $this->db->rows(
-            "select o.id,o.order_sn,o.serial_no,o.status,o.address,o.expect_time,o.created_at,s.name as store_name
-             from qd_order o left join qd_store s on s.id=o.store_id
-             where ((o.type='takeout' and o.delivery_type=1 and o.take_type=1) or o.type='errand') and o.status in (2,3) and o.deliveryer_id=0
+            "select o.id,o.order_no,o.serial_no,o.status,o.building_name,o.floor,o.room,o.pickup_address,o.delivery_time,o.created_at,s.name as shop_name
+             from qd_order o left join qd_shop s on s.id=o.shop_id
+             where o.type in ('takeout','errand') and o.status=2 and o.deliveryer_id=0
              order by o.id limit 100"
         );
         $this->data->deliveryers = $this->db->rows(
             "select d.id,d.realname,d.mobile,d.work_status,d.takeout_limit,
-                (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=3) as wait_pick,
-                (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=4) as delivering,
-                (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=5 and o.finished_at>=current_date) as today_done
+                (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=2) as wait_pick,
+                (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=3) as delivering,
+                (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=4 and o.finished_at>=current_date) as today_done
              from qd_deliveryer d where d.deleted_at is null and d.is_audit=1 and d.perm_takeout=1
              order by d.work_status desc,d.sort desc,d.id"
         );
@@ -98,7 +101,7 @@ class clr_order extends controller
     }
 
     /**
-     * 商家接单：待接单 → 已确认
+     * 商家接单：待接单 → 已接单
      */
     public function accept()
     {
@@ -106,15 +109,7 @@ class clr_order extends controller
     }
 
     /**
-     * 通知配送：已确认 → 待配送
-     */
-    public function notify()
-    {
-        $this->changeStatus("status=2 and type in ('takeout','errand')",'status=3','已通知配送');
-    }
-
-    /**
-     * 指派/改派配送员(待配送或已确认的外卖单)，状态置为待配送(待取货)
+     * 指派/改派配送员(已接单、还没取货的外卖/跑腿单)，状态保持已接单，显示为"待取货"
      */
     public function assign()
     {
@@ -126,10 +121,10 @@ class clr_order extends controller
         if(!$d){
             $this->fail('配送员不存在或未审核');
         }
-        if((int)$d->takeout_limit > 0 && $this->db->select_count('order',"where deliveryer_id=$did and status in (3,4)") >= (int)$d->takeout_limit){
+        if((int)$d->takeout_limit > 0 && $this->db->select_count('order',"where deliveryer_id=$did and status in (2,3) and id<>$id") >= (int)$d->takeout_limit){
             $this->fail('该配送员已达同时配送上限');
         }
-        $n = $this->db->update('order',"where id=$id and type in ('takeout','errand') and status in (2,3)",['deliveryer_id'=>$did,'status'=>3,'dispatched_at'=>date('c')]);
+        $n = $this->db->update('order',"where id=$id and type in ('takeout','errand') and status=2",['deliveryer_id'=>$did,'dispatched_at'=>date('c')]);
         if(!$n){
             $this->fail('订单状态已变化，请刷新');
         }
@@ -138,11 +133,11 @@ class clr_order extends controller
     }
 
     /**
-     * 配送员已取货：待配送 → 配送中(需已指派)
+     * 配送员已取货：已接单(已指派) → 配送中
      */
     public function pickup()
     {
-        $this->changeStatus("status=3 and deliveryer_id>0",'status=4,picked_at=now()','配送员已取货，配送中');
+        $this->changeStatus("status=2 and deliveryer_id>0",'status=3,picked_at=now()','配送员已取货，配送中');
     }
 
     /**
@@ -157,7 +152,7 @@ class clr_order extends controller
     }
 
     /**
-     * 取消订单：未完成的才能取消；已支付的记为全额退款
+     * 取消订单：未完成且未分账的才能取消；已支付的记为全额退款
      * 注意：这里只改订单状态，原路退款需要对接支付渠道的退款接口(尚未接入)
      */
     public function cancel()
@@ -169,8 +164,9 @@ class clr_order extends controller
         if($reason === ''){
             $this->fail('请填写取消原因');
         }
-        $n = $this->db->update('order',"where id=$id and status in (1,2,3,4) and is_settled=0",
-            "status=6,is_remind=0,canceled_at=now(),refund_status=case when pay_status=1 then 2 else refund_status end,refund_amount=case when pay_status=1 then pay_amount else refund_amount end,refund_reason=".$this->db->quote($reason));
+        $n = $this->db->update('order',"where id=$id and status in (0,1,2,3) and is_settled=0",
+            "status=9,is_remind=0,canceled_at=now(),refund_status=case when paid_at is not null then 2 else refund_status end,"
+            ."refund_amount=case when paid_at is not null then pay_total else refund_amount end,refund_reason=".$this->db->quote($reason));
         if(!$n){
             $this->fail('订单状态已变化，请刷新');
         }
@@ -215,7 +211,7 @@ class clr_order extends controller
             return;
         }
         $n = $this->db->update('order',"where id=$id and refund_status=1 and is_settled=0",
-            'refund_status=2,status=case when refund_amount>=pay_amount then 6 else status end,canceled_at=case when refund_amount>=pay_amount then now() else canceled_at end');
+            'refund_status=2,status=case when refund_amount>=pay_total then 9 else status end,canceled_at=case when refund_amount>=pay_total then now() else canceled_at end');
         if(!$n){
             $this->fail('订单状态已变化，请刷新');
         }
@@ -241,62 +237,67 @@ class clr_order extends controller
     }
 
     /**
-     * 订单列表(外卖/店内共用视图 order/list)
+     * 订单列表(外卖/店内/跑腿共用视图 order/list)
      * 没传时间时默认近 $days 天，避免一次扫全表
      */
     private function orderList(string $type, string $preset, string $active, string $title, int $days = 7): void
     {
         $this->data->active = $active;
-        $f = $this->filters(['status','order_kind','take_type','delivery_type','pay_status','pay_type','channel','time_by','start','end','store_id','deliveryer_id','kw','errand_from']);
+        $f = $this->filters(['status','pay_status','pay_type','time_by','start','end','store_id','school_id','deliveryer_id','kw','errand_from']);
         $f['start'] = isset($f['start']) && $this->isDate($f['start']) ? $f['start'] : date('Y-m-d',strtotime('-'.$days.' days'));
         $f['end'] = isset($f['end']) && $this->isDate($f['end']) ? $f['end'] : date('Y-m-d');
         $timeCol = ($f['time_by'] ?? '') === 'finished' ? 'o.finished_at' : 'o.created_at';
         $where = 'where o.type='.$this->db->quote($type).$preset
             ." and $timeCol >= ".$this->db->quote($f['start'])." and $timeCol < ".$this->db->quote($f['end']).'::date + 1';
-        foreach (['status'=>$this->dict->status,'order_kind'=>$this->dict->kind,'take_type'=>$this->dict->takeType,'delivery_type'=>$this->dict->deliveryType,'pay_status'=>[0=>'',1=>''],'errand_from'=>$this->dict->errandFrom] as $k=>$allowed){
-            if(isset($f[$k]) && ctype_digit($f[$k]) && isset($allowed[(int)$f[$k]])){
-                $where .= " and o.$k=".(int)$f[$k];
-            }
+        if(isset($f['status']) && ctype_digit($f['status']) && isset($this->dict->status[(int)$f['status']])){
+            $where .= ' and o.status='.(int)$f['status'];
         }
-        foreach (['pay_type'=>$this->dict->payType,'channel'=>$this->dict->channel] as $k=>$allowed){
-            if(isset($f[$k]) && isset($allowed[$f[$k]])){
-                $where .= " and o.$k=".$this->db->quote($f[$k]);
-            }
+        if(isset($f['errand_from']) && ctype_digit($f['errand_from']) && isset($this->dict->errandFrom[(int)$f['errand_from']])){
+            $where .= ' and o.errand_from='.(int)$f['errand_from'];
         }
-        foreach (['store_id','deliveryer_id'] as $k){
+        $where .= match($f['pay_status'] ?? ''){
+            '1'=>' and o.paid_at is not null',
+            '0'=>' and o.paid_at is null',
+            default=>'',
+        };
+        if(isset($f['pay_type']) && isset($this->dict->payType[$f['pay_type']])){
+            $where .= ' and o.pay_type='.$this->db->quote($f['pay_type']);
+        }
+        foreach (['store_id'=>'shop_id','school_id'=>'school_id','deliveryer_id'=>'deliveryer_id'] as $k=>$col){
             if(!empty($f[$k]) && ctype_digit($f[$k])){
-                $where .= " and o.$k=".(int)$f[$k];
+                $where .= " and o.$col=".(int)$f[$k];
             }
         }
         if(isset($f['kw'])){
             $like = $this->db->like($f['kw']);
-            $where .= " and (o.order_sn ilike $like or o.contact_mobile ilike $like or o.contact_name ilike $like)";
+            $where .= " and (o.order_no ilike $like or o.contact_phone ilike $like or o.contact_name ilike $like)";
         }
-        $list = $this->db->select_page('qd_order o left join qd_store s on s.id=o.store_id left join qd_deliveryer d on d.id=o.deliveryer_id',$where,
-            'o.*,s.name as store_name,d.realname as deliveryer_name','order by o.id desc',15);
+        $list = $this->db->select_page('qd_order o left join qd_shop s on s.id=o.shop_id left join qd_deliveryer d on d.id=o.deliveryer_id',$where,
+            'o.*,s.name as shop_name,d.realname as deliveryer_name','order by o.id desc',15);
         //一次查出本页订单的商品
-        $goods = [];
+        $items = [];
         if($list){
             $ids = implode(',',array_map(fn($o)=>(int)$o->id,$list));
-            foreach ($this->db->select('order_goods',"where order_id in ($ids) order by id",'order_id,title,price,num') as $g){
-                $goods[$g->order_id][] = $g;
+            foreach ($this->db->select('order_item',"where order_id in ($ids) order by id",'order_id,name,price,count') as $g){
+                $items[$g->order_id][] = $g;
             }
         }
         $this->data->list = $list;
-        $this->data->goods = $goods;
+        $this->data->items = $items;
         $this->data->type = $type;
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
+        $this->data->schools = $this->db->select('school','order by sort,id','id,name');
         $this->data->formAction = '/'.$GLOBALS['route']->class.'/'.$GLOBALS['route']->method;
         $this->data->today = $this->db->rows(
-            'select count(*) filter (where status=5) as done, coalesce(sum(store_income) filter (where status=5),0) as income
+            'select count(*) filter (where status=4) as done, coalesce(sum(store_income) filter (where status=4),0) as income
              from qd_order where type='.$this->db->quote($type).' and created_at >= current_date'
         )[0] ?? null;
         $this->page_view($title,'order/list');
     }
 
     /**
-     * 按订单类型校验权限(外卖/店内)，订单不存在直接 fail
+     * 按订单类型校验权限(外卖/店内/跑腿)，订单不存在直接 fail
      */
     private function orderPerm(int $id): void
     {

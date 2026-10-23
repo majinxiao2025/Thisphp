@@ -1,7 +1,7 @@
 <?php
 /**
  * 数据统计：订单统计 / 支付方式统计 / 配送统计
- * 口径：营业额、收入类按"已完成(status=5)"订单统计，时间按下单时间
+ * 口径：营业额、收入类按"已完成(status=4)"订单统计，时间按下单时间；qd_order 金额单位分，SQL 里换算成元
  * 2026-10-22
  */
 class clr_stat extends controller
@@ -16,24 +16,25 @@ class clr_stat extends controller
         $this->need('stat/order');
         $this->data->active = 'stat/order';
         [$where,$f] = $this->range(['type','store_id']);
+        $y = fn($expr) => "round(coalesce($expr,0)/100.0,2)";
         if(in_array($f['type'] ?? '',['takeout','dinein'],true)){
             $where .= ' and type='.$this->db->quote($f['type']);
         }
         if(!empty($f['store_id']) && ctype_digit($f['store_id'])){
-            $where .= ' and store_id='.(int)$f['store_id'];
+            $where .= ' and shop_id='.(int)$f['store_id'];
         }
-        $done = 'filter (where status=5)';
-        $sum = "coalesce(sum(pay_amount) $done,0) as turnover,
-            coalesce(sum(store_income) $done,0) as store_income,
-            coalesce(sum(agent_fee) $done,0) as agent_fee,
-            coalesce(sum(agent_delivery_income) $done,0) as delivery_income,
-            coalesce(sum(deliveryer_fee) $done,0) as deliveryer_fee,
-            coalesce(sum(agent_subsidy) $done,0) as subsidy,
-            coalesce(sum(platform_fee) $done,0) as platform_fee,
-            coalesce(sum(agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee) $done,0) as agent_income,
-            coalesce(sum(refund_amount) filter (where refund_status=2 and status<>6),0) as part_refund,
+        $done = 'filter (where status=4)';
+        $sum = $y("sum(pay_total) $done")." as turnover,
+            ".$y("sum(store_income) $done")." as store_income,
+            ".$y("sum(agent_fee) $done")." as agent_fee,
+            ".$y("sum(agent_delivery_income) $done")." as delivery_income,
+            ".$y("sum(deliveryer_fee) $done")." as deliveryer_fee,
+            ".$y("sum(agent_subsidy) $done")." as subsidy,
+            ".$y("sum(platform_fee) $done")." as platform_fee,
+            ".$y("sum(agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee) $done")." as agent_income,
+            ".$y("sum(refund_amount) filter (where refund_status=2 and status<>9)")." as part_refund,
             count(*) $done as valid,
-            count(*) filter (where status=6) as invalid";
+            count(*) filter (where status=9) as invalid";
         $this->data->total = $this->db->rows("select $sum from qd_order $where")[0] ?? null;
         $this->data->days = $this->db->rows("select created_at::date as day,$sum from qd_order $where group by 1 order by 1");
         $this->data->f = $f;
@@ -45,8 +46,8 @@ class clr_stat extends controller
         $this->need('stat/pay');
         $this->data->active = 'stat/pay';
         [$where,$f] = $this->range([]);
-        $this->data->list = $this->db->rows("select pay_type,count(*) as num,coalesce(sum(pay_amount),0) as amount
-            from qd_order $where and status=5 group by pay_type order by amount desc");
+        $this->data->list = $this->db->rows("select pay_type,count(*) as num,round(coalesce(sum(pay_total),0)/100.0,2) as amount
+            from qd_order $where and status=4 group by pay_type order by amount desc");
         $this->data->dict = inClass('order');
         $this->data->f = $f;
         $this->page_view('支付方式统计');
@@ -61,7 +62,7 @@ class clr_stat extends controller
         $this->need('stat/delivery');
         $this->data->active = 'stat/delivery';
         [$where,$f] = $this->range(['deliveryer_id'],'o.created_at');
-        $where .= " and o.type='takeout' and o.deliveryer_id>0 and o.status=5";
+        $where .= " and o.type='takeout' and o.deliveryer_id>0 and o.status=4";
         if(!empty($f['deliveryer_id']) && ctype_digit($f['deliveryer_id'])){
             $where .= ' and o.deliveryer_id='.(int)$f['deliveryer_id'];
         }

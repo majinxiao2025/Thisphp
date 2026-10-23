@@ -7,7 +7,7 @@
  * 规则：
  *  - 外卖/店内分别读 takeout_auto_finish / dinein_auto_finish(分钟)，0 表示不自动完成
  *  - 只处理商家已接单(accepted_at 有值)、已支付、没有待处理退款申请的未完成订单，从接单时间起算
- *  - "未出餐是否自动完成"为否时，外卖单只完成已到待配送/配送中的(还停在"已确认"的不动)
+ *  - 状态按顾客端编号：2已接单 3配送中；"未出餐是否自动完成"为否时，外卖单只完成配送中(3)的
  *  - 完成走 cls_account::settleOrder()，与后台"完成"按钮同一套分账逻辑，is_settled 防重复入账
  * 2026-10-23
  */
@@ -31,15 +31,15 @@ $db = new cls_postgresql();
 $set = (new cls_setting())->get($db,'order');
 $account = new cls_account();
 $plans = [
-    'takeout'=>[(int)$set['takeout_auto_finish'], (string)$set['auto_finish_unmade'] === '1' ? '2,3,4' : '3,4'],
-    'dinein'=>[(int)$set['dinein_auto_finish'], '2,3,4'],
+    'takeout'=>[(int)$set['takeout_auto_finish'], (string)$set['auto_finish_unmade'] === '1' ? '2,3' : '3'],
+    'dinein'=>[(int)$set['dinein_auto_finish'], '2,3'],
 ];
 foreach ($plans as $type => [$minutes,$statuses]){
     if($minutes <= 0){
         continue;
     }
     //每轮最多 500 单，处理不完下一轮继续
-    $rows = $db->rows("select id,order_sn from qd_order where type='$type' and status in ($statuses) and pay_status=1 and refund_status<>1
+    $rows = $db->rows("select id,order_no from qd_order where type='$type' and status in ($statuses) and paid_at is not null and refund_status<>1
         and accepted_at is not null and accepted_at < now() - interval '$minutes minutes' order by id limit 500");
     $ok = 0;
     foreach ($rows as $o){
@@ -47,7 +47,7 @@ foreach ($plans as $type => [$minutes,$statuses]){
         if($err === ''){
             $ok++;
         }else{
-            echo date('Y-m-d H:i:s')." 订单 {$o->order_sn} 自动完成失败：$err\n";
+            echo date('Y-m-d H:i:s')." 订单 {$o->order_no} 自动完成失败：$err\n";
         }
     }
     if($rows){

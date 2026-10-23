@@ -43,7 +43,7 @@ class clr_comment extends controller
             $where .= ' and c.created_at < '.$this->db->quote($f['end']).'::date + 1';
         }
         $this->data->list = $this->db->select_page(
-            'qd_comment c left join qd_store s on s.id=c.store_id left join qd_deliveryer d on d.id=c.deliveryer_id',$where,
+            'qd_comment c left join qd_shop s on s.id=c.store_id left join qd_deliveryer d on d.id=c.deliveryer_id',$where,
             'c.*,s.name as store_name,d.realname as deliveryer_name','order by c.id desc'
         );
         $this->data->f = $f;

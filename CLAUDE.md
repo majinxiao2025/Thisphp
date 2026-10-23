@@ -96,3 +96,10 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 站点名称在 `config.php` 的 `info->sitename`（当前"亲点外卖系统管理总后台"），登录页、浏览器标题、左上角都读它。
 - 定时任务 `tools/cron_auto_finish.php`：按"订单相关设置"的自动完成分钟数完成订单并分账（走 `settleOrder()`），需在服务器 crontab 里每 5 分钟执行一次，带文件锁防重叠。
 
+## 与顾客端共用的数据（2026-10-23 起）
+
+- 商户以顾客端的 `qd_shop` 为准（店名、学校、食堂、营业时间、配送费、起送价、上下架，金额单位**分**）；`qd_store` 是后台扩展表，`id` 与 `qd_shop.id` 相同，存审核、资质、余额、提现、分账、回收站等。商户查询统一用 `clr_merchant::FROM`（`qd_shop s left join qd_store x ...`），没有扩展记录的店铺由 `syncExt()` 补上。
+- 订单直接用顾客端的 `qd_order` / `qd_order_item`（金额单位**分**，页面用 `cls_order::yuan()` 换算，表单用 `cls_order::cents()` 存）。状态编号与顾客端一致：0待支付 1待接单 2已接单（已指派配送员显示"待取货"）3配送中 4已完成 9已取消；是否支付看 `paid_at`。后台需要的列（配送员、退款、分账金额、各节点时间、订单类型等）由 `sql/batch7_shop_order.sql` 加在 `qd_order` 上。
+- 余额（`qd_store.balance` 等）单位是元；订单分账入账时把分换算成元（`cls_account::settleOrder()`）。
+- 改线上库前先备份到服务器 `/root/db_backup/`，SQL 以 `SET ROLE daemon` 在单个事务里执行（见各 `sql/batch*.sql` 文件头）。
+

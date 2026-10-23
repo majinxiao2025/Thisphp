@@ -171,11 +171,11 @@ class clr_plugin extends controller
     }
 
     /**
-     * ref 字段的查询条件：门店/配送员排除已删除；ref_top 只能选一级且不能选自己
+     * ref 字段的查询条件：配送员排除已删除(门店取 qd_shop 全部)；ref_top 只能选一级且不能选自己
      */
     private function refWhere(array $f, int $selfId): string
     {
-        $w = in_array($f['ref'],['store','deliveryer'],true) ? 'deleted_at is null' : '1=1';
+        $w = $f['ref'] === 'deliveryer' ? 'deleted_at is null' : '1=1';
         if(!empty($f['ref_top'])){
             $w .= " and parent_id=0 and id<>$selfId";
         }

@@ -1,20 +1,27 @@
 <?php
 /**
- * 商户：列表 / 编辑 / 账户 / 商圈 / 入驻审核 / 回收站 / 提现 / 账户明细
+ * 商户：列表 / 编辑 / 账户 / 商圈 / 入驻审核 / 回收站 / 提现 / 账户明细 / 资质巡检
+ * 数据：qd_shop(别名 s，顾客端看得到的店铺信息，金额单位分) + qd_store(别名 x，后台扩展表，id 与 qd_shop.id 相同)
  * 2026-10-22
+ * update 2026-10-23 改为 qd_shop + qd_store 扩展表
  */
 class clr_merchant extends controller
 {
-    //列表上可以直接开关的字段
-    private array $switches = ['is_open'=>'营业','is_show'=>'显示','show_sales'=>'销量显示','is_recommend'=>'推荐','is_top'=>'置顶','is_brand'=>'品牌商户','is_dinein'=>'堂食店'];
+    //所有商户查询共用的 FROM
+    private const FROM = 'qd_shop s left join qd_store x on x.id=s.id left join qd_circle c on c.id=x.circle_id left join qd_school sc on sc.id=s.school_id';
+    //列表上可以直接开关的字段：写 qd_shop 的(顾客端看得到)
+    private array $shopSwitches = ['is_open'=>'营业','shop_status'=>'上架'];
+    //写 qd_store 的(后台展示用)
+    private array $extSwitches = ['is_show'=>'显示','show_sales'=>'销量显示','is_recommend'=>'推荐','is_top'=>'置顶','is_brand'=>'品牌商户','is_dinein'=>'堂食店'];
     private array $tags = ['品牌','新店','好评','活动'];
-    //审核状态
+    //审核状态(qd_store.status)
     private array $statusText = [0=>'待审核',1=>'审核通过',2=>'审核未通过',3=>'已隐藏',4=>'已注销'];
 
     public function __construct()
     {
         parent::__construct();
-        $this->data->switches = $this->switches;
+        inClass('order'); //金额元/分换算用 cls_order::cents()
+        $this->data->switches = $this->shopSwitches + $this->extSwitches;
         $this->data->tags = $this->tags;
         $this->data->statusText = $this->statusText;
     }
@@ -26,15 +33,17 @@ class clr_merchant extends controller
     {
         $this->need('merchant/list');
         $this->data->active = 'merchant/list';
-        $f = $this->filters(['tag','is_open','circle_id','kw']);
-        $where = 'where s.status=1 and s.deleted_at is null'.$this->storeWhere($f);
-        $this->data->list = $this->db->select_page(
-            'qd_store s left join qd_circle c on c.id=s.circle_id',$where,
-            's.*,c.name as circle_name','order by s.sort desc,s.id desc'
-        );
+        $this->syncExt();
+        $f = $this->filters(['tag','is_open','circle_id','school_id','kw']);
+        $where = 'where x.status=1 and x.deleted_at is null'.$this->storeWhere($f);
+        $this->data->list = $this->db->select_page(self::FROM,$where,
+            's.id,s.name,s.logo,s.canteen,s.floor,s.monthly_sales,s.sort,s.status as shop_status,s.is_open::int as is_open,s.delivery_fee,s.min_order,
+             x.salesman,x.cate_main,x.cate_sub,x.tag,x.is_show,x.show_sales,x.is_recommend,x.is_top,x.is_brand,x.is_dinein,x.hot,
+             c.name as circle_name,sc.name as school_name','order by s.sort,s.id');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
         $this->data->circles = $this->circles();
+        $this->data->schools = $this->schools();
         $this->page_view('商户列表');
     }
 
@@ -43,12 +52,13 @@ class clr_merchant extends controller
         $this->need('merchant/list');
         $this->data->active = 'merchant/list';
         $id = (int)get('id');
-        $row = $id ? $this->db->select_one('store',"where id=$id and deleted_at is null") : null;
+        $row = $id ? $this->row($id) : null;
         if($id && !$row){
             $this->not404();
         }
         $this->data->row = $row;
         $this->data->circles = $this->circles();
+        $this->data->schools = $this->schools();
         $this->page_view($row ? '编辑商户' : '添加门店');
     }
 
@@ -57,12 +67,29 @@ class clr_merchant extends controller
         $this->need('merchant/list');
         $this->mustPost();
         $id = $this->int('id');
-        if($id && !$this->db->select_one('store',"where id=$id and deleted_at is null",'id')){
+        if($id && !$this->row($id)){
             $this->fail('商户不存在');
         }
-        $data = [
-            'name'=>$this->str('name',100),
+        //qd_shop：顾客端看得到的信息
+        $shop = [
+            'school_id'=>$this->int('school_id'),
+            'name'=>$this->str('name',50),
             'logo'=>$this->str('logo'),
+            'canteen'=>$this->str('canteen',50),
+            'floor'=>$this->str('floor',20),
+            'tags'=>array_slice(array_values(array_filter(array_map(fn($t)=>mb_substr(trim($t),0,10),preg_split('/[,，]/',$this->str('tags',200))),fn($t)=>$t!=='')),0,10),
+            'open_time'=>$this->str('open_time',5),
+            'close_time'=>$this->str('close_time',5),
+            'delivery_fee'=>cls_order::cents($this->money('delivery_fee')),
+            'min_order'=>cls_order::cents($this->money('min_order')),
+            'avg_price'=>cls_order::cents($this->money('avg_price')),
+            'monthly_sales'=>max(0,$this->int('monthly_sales')),
+            'sort'=>$this->int('sort'),
+            'is_open'=>$this->int('is_open') ? 'true' : 'false',
+            'status'=>$this->int('shop_status') ? 1 : 0,
+        ];
+        //qd_store：后台扩展信息
+        $ext = [
             'address'=>$this->str('address'),
             'phone'=>$this->str('phone',20),
             'circle_id'=>$this->int('circle_id'),
@@ -70,70 +97,98 @@ class clr_merchant extends controller
             'cate_main'=>$this->str('cate_main',50),
             'cate_sub'=>$this->str('cate_sub',50),
             'tag'=>in_array($this->str('tag'),$this->tags,true) ? $this->str('tag') : '',
-            'sales'=>max(0,$this->int('sales')),
             'hot'=>max(0,$this->int('hot')),
-            'sort'=>$this->int('sort'),
             'business_name'=>$this->str('business_name',100),
             'license_img'=>$this->str('license_img'),
             'food_license_img'=>$this->str('food_license_img'),
             'health_cert_img'=>$this->str('health_cert_img'),
         ];
-        foreach ($this->switches as $k=>$v){
-            $data[$k] = $this->int($k) ? 1 : 0;
+        foreach ($this->extSwitches as $k=>$v){
+            $ext[$k] = $this->int($k) ? 1 : 0;
         }
-        if($data['name'] === ''){
+        if($shop['name'] === ''){
             $this->fail('请填写门店名称');
         }
-        foreach (['logo','license_img','food_license_img','health_cert_img'] as $k){
-            if($data[$k] !== '' && !preg_match('#^(https?://|/)#',$data[$k])){
+        if(!$this->db->select_one('school',['id'=>$shop['school_id']],'id')){
+            $this->fail('请选择所属学校');
+        }
+        foreach (['open_time'=>'营业开始时间','close_time'=>'营业结束时间'] as $k=>$label){
+            if(!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$shop[$k])){
+                $this->fail("{$label}应为 时:分，如 10:00");
+            }
+        }
+        if($shop['logo'] !== '' && !preg_match('#^(https?://|/)#',$shop['logo'])){
+            $this->fail('logo 地址需以 http(s):// 或 / 开头');
+        }
+        foreach (['license_img','food_license_img','health_cert_img'] as $k){
+            if($ext[$k] !== '' && !preg_match('#^(https?://|/)#',$ext[$k])){
                 $this->fail('图片地址需以 http(s):// 或 / 开头');
             }
         }
-        $end = $this->str('food_license_end',10);
-        if($end !== '' && !$this->isDate($end)){
-            $this->fail('餐饮许可到期日格式应为 2026-01-31');
-        }
-        $data['food_license_end'] = $end !== '' ? $end : null;
-        $healthEnd = $this->str('health_cert_end',10);
-        if($healthEnd !== '' && !$this->isDate($healthEnd)){
-            $this->fail('健康证到期日格式应为 2026-01-31');
-        }
-        $data['health_cert_end'] = $healthEnd !== '' ? $healthEnd : null;
-        if($id){
-            $this->db->update('store',['id'=>$id],$data);
-        }else{
-            $data['status'] = 1; //后台直接添加的门店视为已审核
-            if($this->db->insert('store',$data)){
-                inClass('setting')->applyStoreDefault($this->db,(int)$this->db->getInsertId);
+        foreach (['food_license_end'=>'餐饮许可到期日','health_cert_end'=>'健康证到期日'] as $k=>$label){
+            $d = $this->str($k,10);
+            if($d !== '' && !$this->isDate($d)){
+                $this->fail("{$label}格式应为 2026-01-31");
             }
+            $ext[$k] = $d !== '' ? $d : null;
+        }
+        $db = $this->db;
+        $db->query('BEGIN');
+        if($id){
+            $ok = $db->update('shop',['id'=>$id],$shop) && $this->saveExt($id,$ext);
+        }else{
+            $ok = $db->insert('shop',$shop) && ($id = (int)$db->getInsertId) && $db->insert('store',['id'=>$id,'status'=>1] + $ext);
+        }
+        if(!$ok){
+            $db->query('ROLLBACK');
+            $this->fail('保存失败');
+        }
+        $db->query('COMMIT');
+        if(!$this->int('id')){
+            inClass('setting')->applyStoreDefault($db,$id);
         }
         $this->echo_json(['url'=>'/merchant'],'已保存');
     }
 
     /**
-     * 列表上的开关即时保存
+     * 列表上的开关即时保存：营业/上架写 qd_shop，其余写 qd_store
      */
     public function toggle()
     {
         $this->need('merchant/list');
         $this->mustPost();
         $field = $this->str('field');
-        if(!isset($this->switches[$field])){
+        $id = $this->int('id');
+        $on = $this->int('value') ? 1 : 0;
+        if(!$this->row($id)){
+            $this->fail('商户不存在');
+        }
+        if($field === 'is_open'){
+            $n = $this->db->update('shop',['id'=>$id],['is_open'=>$on ? 'true' : 'false']);
+        }elseif($field === 'shop_status'){
+            $n = $this->db->update('shop',['id'=>$id],['status'=>$on]);
+        }elseif(isset($this->extSwitches[$field])){
+            $n = $this->saveExt($id,[$field=>$on]);
+        }else{
             $this->fail('字段错误');
         }
-        $n = $this->db->update('store',"where id={$this->int('id')} and deleted_at is null",[$field=>$this->int('value') ? 1 : 0]);
-        $n ? $this->echo_json([],'已保存') : $this->fail('商户不存在');
+        $n ? $this->echo_json([],'已保存') : $this->fail('保存失败');
     }
 
     /**
-     * 删除 = 移入回收站
+     * 删除 = 移入回收站，同时在顾客端下架
      */
     public function del()
     {
         $this->need('merchant/list');
         $this->mustPost();
-        $n = $this->db->update('store',"where id={$this->int('id')} and deleted_at is null",['deleted_at'=>date('c')]);
-        $n ? $this->echo_json([],'已移入回收站') : $this->fail('商户不存在');
+        $id = $this->int('id');
+        if(!$this->row($id)){
+            $this->fail('商户不存在');
+        }
+        $this->saveExt($id,['deleted_at'=>date('c')]);
+        $this->db->update('shop',['id'=>$id],['status'=>0]);
+        $this->echo_json([],'已移入回收站，并已在顾客端下架');
     }
 
     public function storage()
@@ -141,23 +196,26 @@ class clr_merchant extends controller
         $this->need('merchant/storage');
         $this->data->active = 'merchant/storage';
         $f = $this->filters(['tag','kw']);
-        $this->data->list = $this->db->select_page('qd_store s','where s.deleted_at is not null'.$this->storeWhere($f),
-            's.id,s.name,s.logo,s.address,s.phone,s.tag,s.deleted_at','order by s.deleted_at desc');
+        $this->data->list = $this->db->select_page(self::FROM,'where x.deleted_at is not null'.$this->storeWhere($f),
+            's.id,s.name,s.logo,x.address,x.phone,x.tag,x.deleted_at','order by x.deleted_at desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
         $this->page_view('商家回收站');
     }
 
+    /**
+     * 恢复：移出回收站；顾客端保持下架，需要到商户列表里重新上架
+     */
     public function restore()
     {
         $this->need('merchant/storage');
         $this->mustPost();
-        $this->db->update('store',"where id={$this->int('id')} and deleted_at is not null",['deleted_at'=>null]);
-        $this->echo_json([],'已恢复');
+        $n = $this->db->update('store',"where id={$this->int('id')} and deleted_at is not null",['deleted_at'=>null]);
+        $n ? $this->echo_json([],'已恢复，请到商户列表重新上架') : $this->fail('商户不在回收站');
     }
 
     /**
-     * 彻底删除：有余额或有提现/明细记录的不允许删，避免账目对不上
+     * 彻底删除：店铺下还有菜品/分类/推荐/订单，或有余额/账户记录的，都不允许删
      */
     public function destroy()
     {
@@ -168,11 +226,19 @@ class clr_merchant extends controller
         if(!$row){
             $this->fail('商户不在回收站');
         }
+        foreach (['dish'=>'菜品','category'=>'分类','recommend'=>'推荐位','order'=>'订单'] as $t=>$label){
+            if($this->db->select_one($t,['shop_id'=>$id],'id')){
+                $this->fail("该店铺下还有{$label}，不能彻底删除");
+            }
+        }
         if((float)$row->balance != 0 || $this->db->select_one('cash',"where owner_type='store' and owner_id=$id",'id')
             || $this->db->select_one('account_log',"where owner_type='store' and owner_id=$id",'id')){
             $this->fail('该商户有余额或账户记录，不能彻底删除');
         }
+        $this->db->query('BEGIN');
         $this->db->delete('store',['id'=>$id]);
+        $this->db->delete('shop',['id'=>$id]);
+        $this->db->query('COMMIT');
         $this->echo_json([],'已彻底删除');
     }
 
@@ -183,9 +249,10 @@ class clr_merchant extends controller
     {
         $this->need('merchant/account');
         $this->data->active = 'merchant/account';
-        $f = $this->filters(['circle_id','is_split','kw']);
-        $this->data->list = $this->db->select_page('qd_store s','where s.status=1 and s.deleted_at is null'.$this->storeWhere($f),
-            's.id,s.name,s.balance,s.delivery_mode,s.delivery_fee,s.cash_fee_rate,s.cash_cycle_days,s.cash_min,s.deposit,s.is_split,s.split_account','order by s.id desc');
+        $this->syncExt();
+        $f = $this->filters(['circle_id','school_id','is_split','kw']);
+        $this->data->list = $this->db->select_page(self::FROM,'where x.status=1 and x.deleted_at is null'.$this->storeWhere($f),
+            's.id,s.name,round(s.delivery_fee/100.0,2) as delivery_fee,x.balance,x.delivery_mode,x.cash_fee_rate,x.cash_cycle_days,x.cash_min,x.deposit,x.is_split,x.split_account','order by s.id');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
         $this->data->circles = $this->circles();
@@ -197,8 +264,9 @@ class clr_merchant extends controller
         $this->need('merchant/account');
         $this->data->active = 'merchant/account';
         $id = (int)get('id');
-        $row = $this->db->select_one('store',"where id=$id and deleted_at is null",
-            'id,name,balance,delivery_mode,delivery_fee,cash_fee_rate,cash_cycle_days,cash_min,deposit,is_split,split_account');
+        $this->syncExt();
+        $row = $this->db->rows('select s.id,s.name,round(s.delivery_fee/100.0,2) as delivery_fee,x.balance,x.delivery_mode,x.cash_fee_rate,x.cash_cycle_days,x.cash_min,x.deposit,x.is_split,x.split_account
+            from '.self::FROM." where s.id=$id and x.deleted_at is null")[0] ?? null;
         if(!$row){
             $this->not404();
         }
@@ -210,22 +278,25 @@ class clr_merchant extends controller
     {
         $this->need('merchant/account');
         $this->mustPost();
+        $id = $this->int('id');
+        if(!$this->row($id)){
+            $this->fail('商户不存在');
+        }
         $rate = $this->money('cash_fee_rate');
         if((float)$rate > 100){
             $this->fail('提现费率不能超过 100%');
         }
-        $data = [
+        $this->db->update('shop',['id'=>$id],['delivery_fee'=>cls_order::cents($this->money('delivery_fee'))]);
+        $this->saveExt($id,[
             'delivery_mode'=>$this->int('delivery_mode') === 2 ? 2 : 1,
-            'delivery_fee'=>$this->money('delivery_fee'),
             'cash_fee_rate'=>$rate,
             'cash_cycle_days'=>max(0,$this->int('cash_cycle_days')),
             'cash_min'=>$this->money('cash_min'),
             'deposit'=>$this->money('deposit'),
             'is_split'=>$this->int('is_split') ? 1 : 0,
             'split_account'=>$this->str('split_account',50),
-        ];
-        $n = $this->db->update('store',"where id={$this->int('id')} and deleted_at is null",$data);
-        $n ? $this->echo_json(['url'=>'/merchant/account'],'已保存') : $this->fail('商户不存在');
+        ]);
+        $this->echo_json(['url'=>'/merchant/account'],'已保存');
     }
 
     /**
@@ -249,7 +320,7 @@ class clr_merchant extends controller
         $this->need('merchant/circle');
         $this->data->active = 'merchant/circle';
         $this->data->list = $this->db->select_page('qd_circle c','',
-            'c.id,c.name,c.sort,(select count(*) from qd_store s where s.circle_id=c.id and s.deleted_at is null) as store_num','order by c.sort desc,c.id');
+            'c.id,c.name,c.sort,(select count(*) from qd_store x where x.circle_id=c.id and x.deleted_at is null) as store_num','order by c.sort desc,c.id');
         $this->data->query = '';
         $this->page_view('商户商圈');
     }
@@ -286,33 +357,35 @@ class clr_merchant extends controller
     {
         $this->need('merchant/join');
         $this->data->active = 'merchant/join';
+        $this->syncExt();
         $f = $this->filters(['status','license','kw']);
-        $where = 'where s.deleted_at is null'.$this->storeWhere($f);
+        $where = 'where x.deleted_at is null'.$this->storeWhere($f);
         if(isset($f['status']) && ctype_digit($f['status']) && isset($this->statusText[(int)$f['status']])){
-            $where .= ' and s.status='.(int)$f['status'];
+            $where .= ' and x.status='.(int)$f['status'];
         }
         $where .= match($f['license'] ?? ''){
-            'ok'=>" and s.food_license_end >= current_date + 30",
-            'soon'=>" and s.food_license_end >= current_date and s.food_license_end < current_date + 30",
-            'expired'=>" and s.food_license_end < current_date",
-            'none'=>" and s.food_license_end is null",
+            'ok'=>" and x.food_license_end >= current_date + 30",
+            'soon'=>" and x.food_license_end >= current_date and x.food_license_end < current_date + 30",
+            'expired'=>" and x.food_license_end < current_date",
+            'none'=>" and x.food_license_end is null",
             default=>'',
         };
-        $this->data->list = $this->db->select_page('qd_store s',$where,
-            's.id,s.name,s.address,s.applicant,s.applicant_mobile,s.status,s.created_at,s.food_license_end,s.business_name,s.license_img,s.food_license_img,s.audit_remark',
-            'order by s.status=0 desc,s.id desc');
+        $this->data->list = $this->db->select_page(self::FROM,$where,
+            's.id,s.name,x.address,x.applicant,x.applicant_mobile,x.status,x.created_at,x.food_license_end,x.business_name,x.license_img,x.food_license_img,x.audit_remark',
+            'order by x.status=0 desc,s.id desc');
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
         $this->page_view('入驻列表');
     }
 
     /**
-     * 审核：status 1通过 2不通过 3隐藏 4注销
+     * 审核：status 1通过(顾客端上架) 2不通过 3隐藏 4注销(2/3/4 顾客端下架)
      */
     public function audit()
     {
         $this->need('merchant/join');
         $this->mustPost();
+        $id = $this->int('id');
         $status = $this->int('status');
         if(!in_array($status,[1,2,3,4],true)){
             $this->fail('状态错误');
@@ -321,15 +394,19 @@ class clr_merchant extends controller
         if($status === 2 && $remark === ''){
             $this->fail('请填写不通过的原因');
         }
-        $n = $this->db->update('store',"where id={$this->int('id')} and deleted_at is null",['status'=>$status,'audit_remark'=>$remark]);
-        $n ? $this->echo_json([],'已更新') : $this->fail('商户不存在');
+        if(!$this->row($id)){
+            $this->fail('商户不存在');
+        }
+        $this->saveExt($id,['status'=>$status,'audit_remark'=>$remark]);
+        $this->db->update('shop',['id'=>$id],['status'=>$status === 1 ? 1 : 0]);
+        $this->echo_json([],'已更新');
     }
 
     public function cash()
     {
         $this->need('merchant/cash');
         $this->data->active = 'merchant/cash';
-        $this->cashList('store','qd_store','s.name');
+        $this->cashList('store','qd_shop','s.name');
         $this->page_view('商户提现申请','common/cash');
     }
 
@@ -345,7 +422,7 @@ class clr_merchant extends controller
     {
         $this->need('merchant/log');
         $this->data->active = 'merchant/log';
-        $this->logList('store','qd_store','s.name');
+        $this->logList('store','qd_shop','s.name');
         $this->page_view('商户账户明细','common/account_log');
     }
 
@@ -356,11 +433,12 @@ class clr_merchant extends controller
     {
         $this->need('plugin/qualify');
         $this->data->active = 'plugin/qualify';
+        $this->syncExt();
         [$where,$f] = $this->inspectWhere();
-        $this->data->list = $this->db->select_page('qd_store s left join qd_circle c on c.id=s.circle_id',$where,
-            's.id,s.name,s.address,s.is_open,s.is_show,s.license_img,s.business_name,s.food_license_img,s.food_license_end,s.health_cert_img,s.health_cert_end,c.name as circle_name',
+        $this->data->list = $this->db->select_page(self::FROM,$where,
+            's.id,s.name,x.address,s.is_open::int as is_open,x.is_show,x.license_img,x.business_name,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end,c.name as circle_name',
             'order by s.id desc');
-        $this->data->count = $this->db->select_count('store s',$where);
+        $this->data->count = $GLOBALS['total'] ?? 0;
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
         $this->data->circles = $this->circles();
@@ -369,22 +447,56 @@ class clr_merchant extends controller
     }
 
     /**
-     * 对当前筛选结果一键关闭营业(close) / 一键隐藏(hide)
+     * 对当前筛选结果一键关闭营业(close，写 qd_shop) / 一键隐藏(hide，写 qd_store)
      */
     public function inspect_bulk()
     {
         $this->need('plugin/qualify');
         $this->mustPost();
         $act = $this->str('act',10);
-        $set = ['close'=>['is_open'=>0],'hide'=>['is_show'=>0]][$act] ?? null;
-        if(!$set){
+        if(!in_array($act,['close','hide'],true)){
             $this->fail('操作错误');
         }
         //筛选条件从表单里带过来，跟列表页同一套校验
         $_GET = array_intersect_key($_POST,array_flip(['circle_id','kw','scope','qual']));
         [$where] = $this->inspectWhere();
-        $n = $this->db->update('store',$where,$set);
+        $ids = 'select s.id from '.self::FROM." $where";
+        $n = $act === 'close'
+            ? $this->db->update('shop',"where id in ($ids)",['is_open'=>'false'])
+            : $this->db->update('store',"where id in ($ids)",['is_show'=>0]);
         $this->echo_json([],"已处理 $n 个商户");
+    }
+
+    /**
+     * 一个商户(未删除)的完整信息：qd_shop + qd_store，不存在返回 null
+     */
+    private function row(int $id): ?object
+    {
+        $this->syncExt($id);
+        return $this->db->rows('select s.id,s.school_id,s.name,s.logo,s.monthly_sales,s.canteen,s.floor,s.tags,
+                to_char(s.open_time,\'HH24:MI\') as open_time,to_char(s.close_time,\'HH24:MI\') as close_time,
+                round(s.delivery_fee/100.0,2) as delivery_fee,round(s.min_order/100.0,2) as min_order,round(s.avg_price/100.0,2) as avg_price,
+                s.is_open::int as is_open,s.sort,s.status as shop_status,
+                x.address,x.phone,x.circle_id,x.salesman,x.cate_main,x.cate_sub,x.tag,x.is_show,x.show_sales,x.is_recommend,x.is_top,x.is_brand,x.is_dinein,x.hot,
+                x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
+            from '.self::FROM." where s.id=$id and x.deleted_at is null")[0] ?? null;
+    }
+
+    /**
+     * 给还没有扩展记录的店铺补一行 qd_store(视为已审核)；顾客端/商家端新建的店铺也能被后台管理
+     */
+    private function syncExt(int $id = 0): void
+    {
+        $this->db->query('insert into qd_store (id,status) select id,1 from qd_shop'.($id ? " where id=$id" : '').' on conflict (id) do nothing');
+    }
+
+    /**
+     * 更新扩展表(先确保有记录)
+     */
+    private function saveExt(int $id, array $data): int
+    {
+        $this->syncExt($id);
+        return $this->db->update('store',['id'=>$id],$data);
     }
 
     /**
@@ -393,9 +505,9 @@ class clr_merchant extends controller
     private function inspectWhere(): array
     {
         $f = $this->filters(['circle_id','kw','scope','qual']);
-        $where = 'where s.deleted_at is null';
+        $where = 'where x.deleted_at is null';
         if(($f['scope'] ?? 'open') !== 'all'){
-            $where .= ' and s.status=1';   //默认只看审核通过的
+            $where .= ' and x.status=1';   //默认只看审核通过的
         }
         $where .= $this->storeWhere($f);
         $where .= $this->quals()[$f['qual'] ?? ''][1] ?? '';
@@ -409,40 +521,42 @@ class clr_merchant extends controller
     {
         return [
             ''=>['不限',''],
-            'incomplete'=>['资质不全'," and (s.license_img='' or s.food_license_img='' or s.health_cert_img='')"],
-            'no_license'=>['缺营业执照'," and s.license_img=''"],
-            'no_food'=>['缺餐饮许可证'," and s.food_license_img=''"],
-            'no_health'=>['缺健康证'," and s.health_cert_img=''"],
-            'complete'=>['资质齐全'," and s.license_img<>'' and s.food_license_img<>'' and s.health_cert_img<>''"],
-            'soon'=>['许可30天内到期',' and s.food_license_end >= current_date and s.food_license_end < current_date + 30'],
-            'expired'=>['许可已过期',' and s.food_license_end < current_date'],
-            'no_end'=>['到期时间未设置',' and s.food_license_end is null'],
+            'incomplete'=>['资质不全'," and (x.license_img='' or x.food_license_img='' or x.health_cert_img='')"],
+            'no_license'=>['缺营业执照'," and x.license_img=''"],
+            'no_food'=>['缺餐饮许可证'," and x.food_license_img=''"],
+            'no_health'=>['缺健康证'," and x.health_cert_img=''"],
+            'complete'=>['资质齐全'," and x.license_img<>'' and x.food_license_img<>'' and x.health_cert_img<>''"],
+            'soon'=>['许可30天内到期',' and x.food_license_end >= current_date and x.food_license_end < current_date + 30'],
+            'expired'=>['许可已过期',' and x.food_license_end < current_date'],
+            'no_end'=>['到期时间未设置',' and x.food_license_end is null'],
         ];
     }
 
     /**
-     * 商户表(别名 s)的公共筛选条件
+     * 商户查询(FROM 常量)的公共筛选条件
      */
     private function storeWhere(array $f): string
     {
         $w = '';
         if(isset($f['tag']) && in_array($f['tag'],$this->tags,true)){
-            $w .= ' and s.tag='.$this->db->quote($f['tag']);
+            $w .= ' and x.tag='.$this->db->quote($f['tag']);
         }
         if(isset($f['is_open']) && in_array($f['is_open'],['0','1'],true)){
-            $w .= ' and s.is_open='.(int)$f['is_open'];
+            $w .= ' and s.is_open='.($f['is_open'] === '1' ? 'true' : 'false');
         }
         if(isset($f['is_split']) && in_array($f['is_split'],['0','1'],true)){
-            $w .= ' and s.is_split='.(int)$f['is_split'];
+            $w .= ' and x.is_split='.(int)$f['is_split'];
         }
-        if(!empty($f['circle_id'])){
-            $w .= ' and s.circle_id='.(int)$f['circle_id'];
+        foreach (['circle_id'=>'x.circle_id','school_id'=>'s.school_id'] as $k=>$col){
+            if(!empty($f[$k]) && ctype_digit($f[$k])){
+                $w .= " and $col=".(int)$f[$k];
+            }
         }
         if(isset($f['kw'])){
             $like = $this->db->like($f['kw']);
             $w .= ctype_digit($f['kw']) && strlen($f['kw']) < 10
-                ? ' and (s.id='.(int)$f['kw']." or s.name ilike $like or s.phone ilike $like)"
-                : " and (s.name ilike $like or s.phone ilike $like or s.applicant_mobile ilike $like)";
+                ? ' and (s.id='.(int)$f['kw']." or s.name ilike $like or x.phone ilike $like)"
+                : " and (s.name ilike $like or x.phone ilike $like or x.applicant_mobile ilike $like or s.canteen ilike $like)";
         }
         return $w;
     }
@@ -450,5 +564,10 @@ class clr_merchant extends controller
     private function circles(): array
     {
         return $this->db->select('circle','order by sort desc,id','id,name');
+    }
+
+    private function schools(): array
+    {
+        return $this->db->select('school','order by sort,id','id,name');
     }
 }

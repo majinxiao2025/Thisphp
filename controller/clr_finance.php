@@ -24,10 +24,10 @@ class clr_finance extends controller
         $f = $this->filters(['state','pay_type','start','end','kw']);
         $f['start'] = isset($f['start']) && $this->isDate($f['start']) ? $f['start'] : date('Y-m-d',strtotime('-30 days'));
         $f['end'] = isset($f['end']) && $this->isDate($f['end']) ? $f['end'] : date('Y-m-d');
-        $where = 'where o.pay_status=1 and o.created_at >= '.$this->db->quote($f['start']).' and o.created_at < '.$this->db->quote($f['end']).'::date + 1';
+        $where = 'where o.paid_at is not null and o.created_at >= '.$this->db->quote($f['start']).' and o.created_at < '.$this->db->quote($f['end']).'::date + 1';
         $where .= match($f['state'] ?? ''){
-            'done'=>' and o.status=5',
-            'canceled'=>' and o.status=6',
+            'done'=>' and o.status=4',
+            'canceled'=>' and o.status=9',
             'doing'=>' and o.status in (1,2,3,4)',
             default=>'',
         };
@@ -35,11 +35,14 @@ class clr_finance extends controller
             $where .= ' and o.pay_type='.$this->db->quote($f['pay_type']);
         }
         if(isset($f['kw'])){
-            $where .= ' and o.order_sn ilike '.$this->db->like($f['kw']);
+            $where .= ' and o.order_no ilike '.$this->db->like($f['kw']);
         }
+        //qd_order 金额单位分，换算成元给视图
         $this->data->list = $this->db->select_page('qd_order o',$where,
-            'o.id,o.order_sn,o.serial_no,o.type,o.status,o.pay_type,o.created_at,o.is_settled,o.agent_fee,o.agent_delivery_income,o.agent_subsidy,o.platform_fee,o.deliveryer_fee,
-             o.agent_fee+o.agent_delivery_income-o.agent_subsidy-o.platform_fee-o.deliveryer_fee as agent_income','order by o.id desc');
+            'o.id,o.order_no,o.serial_no,o.type,o.status,o.pay_type,o.created_at,o.is_settled,
+             round(o.agent_fee/100.0,2) as agent_fee,round(o.agent_delivery_income/100.0,2) as agent_delivery_income,round(o.agent_subsidy/100.0,2) as agent_subsidy,
+             round(o.platform_fee/100.0,2) as platform_fee,round(o.deliveryer_fee/100.0,2) as deliveryer_fee,
+             round((o.agent_fee+o.agent_delivery_income-o.agent_subsidy-o.platform_fee-o.deliveryer_fee)/100.0,2) as agent_income','order by o.id desc');
         $this->data->dict = $dict;
         $this->data->f = $f;
         $this->data->query = http_build_query($f);

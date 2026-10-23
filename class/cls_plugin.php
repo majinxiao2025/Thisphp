@@ -59,7 +59,7 @@ class cls_plugin
             'auto_order'=>[
                 'title'=>'骑手自动接单','table'=>'auto_order','order'=>'order by id desc',
                 'fields'=>[
-                    ['key'=>'store_id','label'=>'商户','type'=>'ref','ref'=>'store','required'=>true],
+                    ['key'=>'store_id','label'=>'商户','type'=>'ref','ref'=>'shop','required'=>true],
                     ['key'=>'deliveryer_id','label'=>'骑手','type'=>'ref','ref'=>'deliveryer','required'=>true],
                     ['key'=>'pickup_interval','label'=>'取货时间间隔','type'=>'number','min'=>0,'max'=>1440,'unit'=>'分钟','default'=>'0'],
                     ['key'=>'finish_interval','label'=>'完成时间间隔','type'=>'number','min'=>0,'max'=>1440,'unit'=>'分钟','default'=>'0'],
@@ -69,7 +69,7 @@ class cls_plugin
             'multi_fee'=>[
                 'title'=>'一单多餐费','table'=>'multi_fee','order'=>'order by id desc','unique'=>['store_id'],'filters'=>['status'],
                 'fields'=>[
-                    ['key'=>'store_id','label'=>'门店','type'=>'ref','ref'=>'store','required'=>true,'help'=>'每个门店最多一个活动'],
+                    ['key'=>'store_id','label'=>'门店','type'=>'ref','ref'=>'shop','required'=>true,'help'=>'每个门店最多一个活动'],
                     ['key'=>'base_fee','label'=>'基础','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0'],
                     ['key'=>'extra_fee','label'=>'叠加','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0'],
                     ['key'=>'status','label'=>'状态','type'=>'radio','options'=>self::STATUS,'default'=>'1'],
@@ -79,7 +79,7 @@ class cls_plugin
             'discount'=>[
                 'title'=>'全场打折','table'=>'discount','order'=>'order by id desc','unique'=>['store_id'],
                 'fields'=>[
-                    ['key'=>'store_id','label'=>'店铺','type'=>'ref','ref'=>'store','required'=>true],
+                    ['key'=>'store_id','label'=>'店铺','type'=>'ref','ref'=>'shop','required'=>true],
                     ['key'=>'discount','label'=>'折扣','type'=>'number','min'=>0.1,'max'=>10,'step'=>'0.01','unit'=>'折','default'=>'10','help'=>'8.5 表示 8.5 折，10 表示不打折'],
                     ['key'=>'start_at','label'=>'开始时间','type'=>'datetime'],
                     ['key'=>'end_at','label'=>'结束时间','type'=>'datetime'],
@@ -138,7 +138,7 @@ class cls_plugin
                 'fields'=>[
                     ['key'=>'brand','label'=>'品牌','type'=>'text','max_len'=>50,'required'=>true],
                     ['key'=>'logo','label'=>'logo','type'=>'url'],
-                    ['key'=>'store_id','label'=>'门店','type'=>'ref','ref'=>'store','required'=>true],
+                    ['key'=>'store_id','label'=>'门店','type'=>'ref','ref'=>'shop','required'=>true],
                     ['key'=>'douyin_id','label'=>'抖音商户id','type'=>'text','max_len'=>64],
                 ],
                 'list'=>['id'=>'ID','logo'=>'logo','brand'=>'品牌','store_id'=>'商户名称','douyin_id'=>'抖音商户id'],
@@ -146,7 +146,7 @@ class cls_plugin
             'business_time'=>[
                 'title'=>'营业时间设置','table'=>'business_time','order'=>'order by store_id,start_time',
                 'fields'=>[
-                    ['key'=>'store_id','label'=>'门店','type'=>'ref','ref'=>'store','required'=>true],
+                    ['key'=>'store_id','label'=>'门店','type'=>'ref','ref'=>'shop','required'=>true],
                     ['key'=>'start_time','label'=>'开始时间','type'=>'time'],
                     ['key'=>'end_time','label'=>'结束时间','type'=>'time'],
                 ],
@@ -279,7 +279,7 @@ class cls_plugin
             'jielong'=>[
                 'title'=>'接龙活动','table'=>'jielong','search'=>['name'],'filters'=>['status'],
                 'fields'=>[
-                    ['key'=>'store_id','label'=>'商户','type'=>'ref','ref'=>'store','required'=>true],
+                    ['key'=>'store_id','label'=>'商户','type'=>'ref','ref'=>'shop','required'=>true],
                     ['key'=>'name','label'=>'活动名称','type'=>'text','max_len'=>50,'required'=>true],
                     ['key'=>'start_at','label'=>'开始时间','type'=>'datetime'],
                     ['key'=>'end_at','label'=>'结束时间','type'=>'datetime'],
@@ -309,7 +309,7 @@ class cls_plugin
             'store_reward'=>[
                 'title'=>'商户额外奖励','table'=>'store_reward','filters'=>['status'],
                 'fields'=>[
-                    ['key'=>'store_id','label'=>'商户','type'=>'ref','ref'=>'store','required'=>true],
+                    ['key'=>'store_id','label'=>'商户','type'=>'ref','ref'=>'shop','required'=>true],
                     ['key'=>'reward_type','label'=>'奖励类型','type'=>'radio','options'=>['per_order'=>'每单奖励','target'=>'达标奖励'],'default'=>'per_order'],
                     ['key'=>'deliveryer_id','label'=>'骑手','type'=>'ref','ref'=>'deliveryer','help'=>'不选表示所有骑手'],
                     ['key'=>'start_date','label'=>'开始日期','type'=>'date'],
@@ -388,7 +388,7 @@ class cls_plugin
             'purchase_price'=>[
                 'title'=>'采购价分账','table'=>'purchase_price','search'=>['split_mch'],
                 'fields'=>[
-                    ['key'=>'store_id','label'=>'商户','type'=>'ref','ref'=>'store','required'=>true],
+                    ['key'=>'store_id','label'=>'商户','type'=>'ref','ref'=>'shop','required'=>true],
                     ['key'=>'goods_id','label'=>'商品','type'=>'ref','ref'=>'goods','ref_label'=>'title','required'=>true],
                     ['key'=>'base_price','label'=>'基础采购价格','type'=>'number','min'=>0,'max'=>100000,'step'=>'0.01','unit'=>'元','default'=>'0'],
                     ['key'=>'rebate_rate','label'=>'返点比例','type'=>'number','min'=>0,'max'=>100,'step'=>'0.01','unit'=>'%','default'=>'0'],
@@ -436,7 +436,7 @@ class cls_plugin
                 'fields'=>[
                     ['key'=>'sn','label'=>'机器号','type'=>'text','max_len'=>64,'required'=>true],
                     ['key'=>'brand','label'=>'打印机品牌','type'=>'radio','options'=>['xinye'=>'芯烨云打印机','feie'=>'飞鹅云打印机','cloud'=>'云打印机'],'default'=>'xinye'],
-                    ['key'=>'store_id','label'=>'所属商户','type'=>'ref','ref'=>'store','required'=>true],
+                    ['key'=>'store_id','label'=>'所属商户','type'=>'ref','ref'=>'shop','required'=>true],
                     ['key'=>'name','label'=>'打印机名称','type'=>'text','max_len'=>50],
                     ['key'=>'copies','label'=>'打印联数','type'=>'number','min'=>1,'max'=>9,'default'=>'1'],
                     ['key'=>'printer_key','label'=>'打印机密钥','type'=>'text','max_len'=>128],
@@ -490,7 +490,7 @@ class cls_plugin
             'tray'=>[
                 'title'=>'餐盘列表','table'=>'tray','search'=>['tray_no'],'filters'=>['status'],
                 'fields'=>[
-                    ['key'=>'store_id','label'=>'餐厅','type'=>'ref','ref'=>'store','required'=>true],
+                    ['key'=>'store_id','label'=>'餐厅','type'=>'ref','ref'=>'shop','required'=>true],
                     ['key'=>'tray_no','label'=>'托盘号','type'=>'text','max_len'=>20,'required'=>true],
                     ['key'=>'status','label'=>'状态','type'=>'radio','options'=>['1'=>'启用','0'=>'停用'],'default'=>'1'],
                 ],

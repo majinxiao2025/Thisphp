@@ -6,7 +6,8 @@
  *   type：radio 单选 | checks 多选 | number 数字 | text 文本 | url 图片/链接地址 | lines 每行一个地址
  *         time 时:分 | date 日期 | datetime 日期时间(空为 null) | ids 逗号分隔的 ID 列表 | ref 关联记录 ID('ref'=>表名，控制器填 options 渲染成下拉)
  *         secret 密钥(页面不回显，留空提交表示不修改) | textarea 多行文本 | ranges 每行一个时间段 HH:MM-HH:MM
- *   col ：只用于批量设置，表示直接写商户/配送员表的这一列；没有 col 的写进 settings(jsonb)
+ *   col ：只用于批量设置，表示直接写商户扩展表 qd_store / 配送员表的这一列；没有 col/shop_col 的写进 settings(jsonb)
+ *   shop_col：只用于商户批量设置，表示写顾客端 qd_shop 的这一列(按元填写，存为分)
  * 2026-10-22
  */
 class cls_setting
@@ -253,7 +254,7 @@ class cls_setting
                 ]],
                 'delivery_fee'=>['配送模式设置',[
                     ['key'=>'delivery_mode','label'=>'配送模式','type'=>'radio','options'=>['1'=>'平台配送员','2'=>'店内配送员'],'default'=>'1','col'=>'delivery_mode'],
-                    ['key'=>'delivery_fee','label'=>'每单配送费(固定金额)','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0','col'=>'delivery_fee'],
+                    ['key'=>'delivery_fee','label'=>'每单配送费(固定金额)','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0','shop_col'=>'delivery_fee'],
                     ['key'=>'min_price','label'=>'起送价','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0'],
                     ['key'=>'free_over','label'=>'满多少免配送费','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0','help'=>'0为不免'],
                     ['key'=>'free_bearer','label'=>'满金额免配送费由谁承担','type'=>'radio','options'=>['platform'=>'平台','store'=>'商家'],'default'=>'platform'],
@@ -562,11 +563,19 @@ class cls_setting
         if(!$table){
             return 0;
         }
+        if($target === 'store'){
+            //qd_store 是 qd_shop 的扩展表(同 id)，先给还没有扩展记录的店铺补上，保证"同步到所有商户"覆盖全部店铺
+            $db->query('insert into qd_store (id,status) select id,1 from qd_shop on conflict (id) do nothing');
+        }
         $set = [];
+        $shopSet = [];
         $json = [];
         foreach ($fields as $f){
             $v = $values[$f['key']];
-            if(isset($f['col'])){
+            if(isset($f['shop_col']) && $target === 'store'){
+                //写顾客端 qd_shop：金额按分存
+                $shopSet[] = $f['shop_col'].'='.(int)round((float)$v * 100);
+            }elseif(isset($f['col'])){
                 //col 是代码里声明的列名，值都已经过 clean() 校验
                 $set[] = $f['col'].'='.$db->quote((string)$v);
             }else{
@@ -576,10 +585,16 @@ class cls_setting
         if($json){
             $set[] = 'settings=settings || '.$db->quote(json_encode($json,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)).'::jsonb';
         }
-        if(!$set){
-            return 0;
+        $n = 0;
+        if($set){
+            $q = $db->query("update $table set ".implode(',',$set)." $where");
+            $n = $q ? pg_affected_rows($q) : 0;
         }
-        $q = $db->query("update $table set ".implode(',',$set)." $where");
-        return $q ? pg_affected_rows($q) : 0;
+        if($shopSet){
+            //$where 是扩展表上的条件，用子查询换成 qd_shop 的 id
+            $q = $db->query('update qd_shop set '.implode(',',$shopSet)." where id in (select id from qd_store $where)");
+            $n = max($n,$q ? pg_affected_rows($q) : 0);
+        }
+        return $n;
     }
 }

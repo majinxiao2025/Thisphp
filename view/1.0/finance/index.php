@@ -27,7 +27,7 @@
             <?php foreach ($this->data->list as $o): $s = (int)$o->status; ?>
                 <tr>
                     <td><?=h($o->serial_no)?></td>
-                    <td><?=h($o->order_sn)?></td>
+                    <td><?=h($o->order_no)?></td>
                     <td><?=h(substr($o->created_at,0,19))?></td>
                     <td><span class="tag <?=$d->statusTag[$s] ?? ''?>"><?=h($d->status[$s] ?? '')?></span></td>
                     <td><?=h($d->type[$o->type] ?? $o->type)?></td>
