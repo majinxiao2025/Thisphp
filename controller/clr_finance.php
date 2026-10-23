@@ -119,7 +119,7 @@ class clr_finance extends controller
         $this->need('finance/cash');
         $this->mustPost();
         if((int)$this->admin()->is_super !== 1){
-            $this->fail('代理提现由平台处理');
+            $this->fail('提现需由超级管理员处理');
         }
         $err = inClass('account')->handleCash($this->db,'agent',$this->int('id'),$this->str('act') === 'pass',$this->str('remark'));
         $err === '' ? $this->echo_json([],'已处理') : $this->fail($err);
@@ -137,7 +137,7 @@ class clr_finance extends controller
     {
         $agent = $this->db->select_one('agent',['id'=>1]);
         if(!$agent){
-            exit('代理账户未初始化，请先执行 sql/batch2.sql');
+            exit('平台账户未初始化，请先执行 sql/batch2.sql');
         }
         return $agent;
     }

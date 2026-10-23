@@ -560,7 +560,7 @@ class cls_plugin
                 ['key'=>'plugin/inventory','title'=>'商品库存','url'=>'/inventory'],
                 ['key'=>'plugin/stock_log','title'=>'库存变动','url'=>'/inventory/log'],
             ],
-            '余额代理连锁'=>[
+            '余额平台连锁'=>[
                 $s('recharge_config'),$r('recharge_rule'),$r('chain_balance'),
             ],
             '同城'=>[

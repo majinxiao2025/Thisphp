@@ -109,7 +109,7 @@ class cls_account
                 $err = $this->change($db,$type,$id,(string)$amount,$remark);
                 if($err !== ''){
                     $db->query('ROLLBACK');
-                    return ['store'=>'商户','agent'=>'代理','deliveryer'=>'配送员'][$type].'入账失败：'.$err;
+                    return ['store'=>'商户','agent'=>'平台','deliveryer'=>'配送员'][$type].'入账失败：'.$err;
                 }
             }
         }

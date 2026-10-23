@@ -79,7 +79,7 @@ $radio = function(string $name, array $opts) use ($f){
             <?php if(in_array($s,[2,3],true) && $delivery && $this->can('order/dispatch')): ?><a href="/order/detail?id=<?=h($o->id)?>#assign">指派配送员</a><?php endif; ?>
             <?php if($s===3 && (int)$o->deliveryer_id): ?><button class="link" data-post="/order/pickup" data-id="<?=h($o->id)?>">已取货</button><?php endif; ?>
             <?php if(in_array($s,[1,2,3,4],true)): ?>
-                <button class="link" data-post="/order/complete" data-id="<?=h($o->id)?>" data-confirm="确定完成订单？完成后按金额给商户/代理/配送员入账">完成</button>
+                <button class="link" data-post="/order/complete" data-id="<?=h($o->id)?>" data-confirm="确定完成订单？完成后按金额给商户/平台/配送员入账">完成</button>
                 <button class="link danger" data-post="/order/cancel" data-id="<?=h($o->id)?>" data-prompt="取消原因(已支付订单记为全额退款)">取消</button>
             <?php endif; ?>
             <?php if((int)$o->is_remind && $this->can('order/remind')): ?><button class="link" data-post="/order/remind_reply" data-id="<?=h($o->id)?>" data-prompt="回复顾客(可留空)">处理催单</button><?php endif; ?>

@@ -23,7 +23,7 @@
     <div class="table-wrap">
         <table>
             <tr><th>订单序号</th><th>订单编号</th><th>下单时间</th><th>订单状态</th><th>订单类型</th><th>付款方式</th>
-                <th>代理抽取服务费</th><th>代理配送费</th><th>补贴(代理)</th><th>平台服务费</th><th>付给配送员配送费</th><th>代理实际到账</th><th>操作</th></tr>
+                <th>平台抽取服务费</th><th>平台配送费</th><th>补贴(平台)</th><th>技术服务费</th><th>付给配送员配送费</th><th>平台实际到账</th><th>操作</th></tr>
             <?php foreach ($this->data->list as $o): $s = (int)$o->status; ?>
                 <tr>
                     <td><?=h($o->serial_no)?></td>

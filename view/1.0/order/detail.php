@@ -30,10 +30,10 @@
         <div><span>优惠</span>-¥<?=h($o->discount)?></div>
         <div><span>顾客实际支付</span><b>¥<?=h($o->pay_amount)?></b></div>
         <div><span>商户预计收入</span>¥<?=h($o->store_income)?></div>
-        <div><span>代理抽佣 / 配送费</span>¥<?=h($o->agent_fee)?> / ¥<?=h($o->agent_delivery_income)?></div>
-        <div><span>代理补贴 / 平台服务费</span>-¥<?=h($o->agent_subsidy)?> / -¥<?=h($o->platform_fee)?></div>
+        <div><span>平台抽佣 / 配送费</span>¥<?=h($o->agent_fee)?> / ¥<?=h($o->agent_delivery_income)?></div>
+        <div><span>平台补贴 / 技术服务费</span>-¥<?=h($o->agent_subsidy)?> / -¥<?=h($o->platform_fee)?></div>
         <div><span>配送员配送费</span>-¥<?=h($o->deliveryer_fee)?></div>
-        <div><span>代理实际到账</span>¥<?=h(number_format($o->agent_fee+$o->agent_delivery_income-$o->agent_subsidy-$o->platform_fee-$o->deliveryer_fee,2,'.',''))?> <?=(int)$o->is_settled?'<span class="tag ok">已入账</span>':''?></div>
+        <div><span>平台实际到账</span>¥<?=h(number_format($o->agent_fee+$o->agent_delivery_income-$o->agent_subsidy-$o->platform_fee-$o->deliveryer_fee,2,'.',''))?> <?=(int)$o->is_settled?'<span class="tag ok">已入账</span>':''?></div>
     </div>
 </div>
 <?php if($takeout && in_array($s,[2,3],true) && $this->can('order/dispatch')): ?>

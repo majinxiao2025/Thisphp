@@ -28,7 +28,7 @@ class clr_index extends controller
             '今日完成'=>$today->done ?? 0,
             '今日营业额(元)'=>$today->turnover ?? '0.00',
             '今日商户收入(元)'=>$today->store_income ?? '0.00',
-            '今日代理收入(元)'=>$today->agent_income ?? '0.00',
+            '今日平台收入(元)'=>$today->agent_income ?? '0.00',
             '待接单'=>$db->select_count('order','where status=1'),
             '待配送'=>$db->select_count('order','where status in (2,3)'),
             '商户总数'=>$db->select_count('store','where status=1 and deleted_at is null'),

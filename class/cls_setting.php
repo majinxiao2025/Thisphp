@@ -151,7 +151,7 @@ class cls_setting
                     ['key'=>'nav_icons','label'=>'圈子导航图标','type'=>'lines','default'=>[],'help'=>'每行一个图标地址'],
                 ],
             ]],
-            'recharge_config'=>['余额代理连锁 - 充值设置',[
+            'recharge_config'=>['余额平台连锁 - 充值设置',[
                 '充值'=>[
                     ['key'=>'mode','label'=>'是否开启','type'=>'radio','options'=>['0'=>'关闭','agent'=>'平台模式','store'=>'商户模式'],'default'=>'0'],
                     ['key'=>'custom_amount','label'=>'是否开启自定义充值金额','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
