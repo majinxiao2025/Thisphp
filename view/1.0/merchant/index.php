@@ -53,6 +53,7 @@
                     <td><?=h($r->monthly_sales)?> / <?=h($r->hot ?? 0)?> / <?=h($r->sort)?></td>
                     <td><div class="ops">
                         <a href="/merchant/edit?id=<?=h($r->id)?>">编辑</a>
+                        <?php if($this->can('merchant/dish')): ?><a href="/dish?shop_id=<?=h($r->id)?>">菜品</a><?php endif; ?>
                         <?php if($this->can('merchant/account')): ?><a href="/merchant/account_edit?id=<?=h($r->id)?>">账户</a><?php endif; ?>
                         <button class="link danger" data-post="/merchant/del" data-id="<?=h($r->id)?>" data-confirm="确定删除？删除后会在顾客端下架，可在商家回收站恢复">删除</button>
                     </div></td>

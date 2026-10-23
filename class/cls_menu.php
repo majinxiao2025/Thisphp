@@ -43,6 +43,7 @@ class cls_menu
             ]],
             ['title'=>'商户','items'=>[
                 ['key'=>'merchant/list','title'=>'商户列表','url'=>'/merchant'],
+                ['key'=>'merchant/dish','title'=>'菜品管理','url'=>'/dish'],
                 ['key'=>'merchant/account','title'=>'商户账户','url'=>'/merchant/account'],
                 ['key'=>'merchant/circle','title'=>'商户商圈','url'=>'/merchant/circle'],
                 ['key'=>'merchant/join','title'=>'入驻列表','url'=>'/merchant/join'],

@@ -1,0 +1,196 @@
+<?php
+/**
+ * 商户 - 菜品管理：按店铺管理顾客端的 qd_category / qd_dish
+ * 金额单位分(页面按元填写/显示)；status 1上架/启用 0下架/停用；字段长度按顾客端表结构校验
+ * 2026-10-23
+ */
+class clr_dish extends controller
+{
+    public function __construct()
+    {
+        parent::__construct();
+        $this->need('merchant/dish');
+        $this->data->active = 'merchant/dish';
+        inClass('order'); //cls_order::yuan()/cents() 元分换算
+    }
+
+    /**
+     * 菜品列表：?shop_id= 选店铺，再按分类/上下架/关键词筛选
+     */
+    public function index()
+    {
+        $f = $this->filters(['shop_id','category_id','status','kw']);
+        $shop = $this->shop((int)($f['shop_id'] ?? 0));
+        $this->data->shops = $this->db->rows('select s.id,s.name,(select count(*) from qd_dish d where d.shop_id=s.id) as dish_num
+            from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null order by s.sort,s.id');
+        $this->data->shop = $shop;
+        $this->data->f = $f;
+        $this->data->list = [];
+        $this->data->categories = [];
+        if($shop){
+            $sid = (int)$shop->id;
+            $where = "where d.shop_id=$sid";
+            if(!empty($f['category_id']) && ctype_digit($f['category_id'])){
+                $where .= ' and d.category_id='.(int)$f['category_id'];
+            }
+            if(isset($f['status']) && in_array($f['status'],['0','1'],true)){
+                $where .= ' and d.status='.(int)$f['status'];
+            }
+            if(isset($f['kw'])){
+                $where .= ' and d.name ilike '.$this->db->like($f['kw']);
+            }
+            $this->data->list = $this->db->select_page('qd_dish d left join qd_category c on c.id=d.category_id',$where,
+                'd.*,c.name as category_name','order by c.sort,d.category_id,d.sort,d.id',20);
+            $this->data->categories = $this->categories($sid);
+        }
+        $this->data->query = http_build_query($f);
+        $this->page_view($shop ? '菜品管理 - '.$shop->name : '菜品管理');
+    }
+
+    public function edit()
+    {
+        $id = (int)get('id');
+        $row = $id ? $this->db->select_one('dish',['id'=>$id]) : null;
+        if($id && !$row){
+            $this->not404();
+        }
+        $shop = $this->shop($row ? (int)$row->shop_id : (int)get('shop_id'));
+        if(!$shop){
+            $this->not404();
+        }
+        $this->data->row = $row;
+        $this->data->shop = $shop;
+        $this->data->categories = $this->categories((int)$shop->id);
+        $this->page_view(($row ? '编辑菜品' : '添加菜品').' - '.$shop->name);
+    }
+
+    public function save()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        $old = $id ? $this->db->select_one('dish',['id'=>$id],'id,shop_id') : null;
+        if($id && !$old){
+            $this->fail('菜品不存在');
+        }
+        $shopId = $old ? (int)$old->shop_id : $this->int('shop_id');
+        if(!$this->shop($shopId)){
+            $this->fail('店铺不存在');
+        }
+        $data = [
+            'category_id'=>$this->int('category_id'),
+            'name'=>$this->str('name',50),
+            'description'=>$this->str('description',100),
+            'image'=>$this->str('image',255),
+            'price'=>cls_order::cents($this->money('price')),
+            'monthly_sales'=>max(0,$this->int('monthly_sales')),
+            'sort'=>$this->int('sort'),
+            'status'=>$this->int('status') ? 1 : 0,
+        ];
+        if($data['name'] === ''){
+            $this->fail('请填写菜品名称');
+        }
+        if(!$this->db->select_one('category',"where id={$data['category_id']} and shop_id=$shopId",'id')){
+            $this->fail('请选择这家店的分类');
+        }
+        if($data['image'] !== '' && !preg_match('#^(https?://|/)[^\s"<>]*$#',$data['image'])){
+            $this->fail('图片地址需以 http(s):// 或 / 开头');
+        }
+        if($id){
+            $this->db->update('dish',['id'=>$id],$data);
+        }else{
+            $this->db->insert('dish',['shop_id'=>$shopId] + $data);
+        }
+        $this->echo_json(['url'=>'/dish?shop_id='.$shopId],'已保存');
+    }
+
+    /**
+     * 列表上的上下架开关
+     */
+    public function toggle()
+    {
+        $this->mustPost();
+        if($this->str('field') !== 'status'){
+            $this->fail('字段错误');
+        }
+        $n = $this->db->update('dish',['id'=>$this->int('id')],['status'=>$this->int('value') ? 1 : 0]);
+        $n ? $this->echo_json([],'已保存') : $this->fail('菜品不存在');
+    }
+
+    /**
+     * 删除菜品：已经出现在订单明细里的不删，改为下架，避免历史订单对不上
+     */
+    public function del()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        if(!$this->db->select_one('dish',['id'=>$id],'id')){
+            $this->fail('菜品不存在');
+        }
+        if($this->db->select_one('order_item',['dish_id'=>$id],'id')){
+            $this->db->update('dish',['id'=>$id],['status'=>0]);
+            $this->fail('该菜品已有订单记录，不能删除，已改为下架');
+        }
+        $this->db->delete('dish',['id'=>$id]);
+        $this->echo_json([],'已删除');
+    }
+
+    /**
+     * 分类：新增/修改(名称、排序、启停)
+     */
+    public function category_save()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        $shopId = $this->int('shop_id');
+        if(!$this->shop($shopId)){
+            $this->fail('店铺不存在');
+        }
+        $data = ['name'=>$this->str('name',20),'sort'=>$this->int('sort'),'status'=>$this->int('status') ? 1 : 0];
+        if($data['name'] === ''){
+            $this->fail('请填写分类名称');
+        }
+        if($id){
+            $n = $this->db->update('category',"where id=$id and shop_id=$shopId",$data);
+            if(!$n){
+                $this->fail('分类不存在');
+            }
+        }else{
+            $this->db->insert('category',['shop_id'=>$shopId] + $data);
+        }
+        $this->echo_json([],'已保存');
+    }
+
+    /**
+     * 删除分类：分类下还有菜品的不能删
+     */
+    public function category_del()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        if($this->db->select_one('dish',['category_id'=>$id],'id')){
+            $this->fail('分类下还有菜品，请先移走或删除菜品');
+        }
+        $n = $this->db->delete('category',['id'=>$id]);
+        $n ? $this->echo_json([],'已删除') : $this->fail('分类不存在');
+    }
+
+    /**
+     * 店铺(未进回收站)，不存在返回 null
+     */
+    private function shop(int $id): ?object
+    {
+        if($id <= 0){
+            return null;
+        }
+        return $this->db->rows("select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where s.id=$id and x.deleted_at is null")[0] ?? null;
+    }
+
+    /**
+     * 店铺的分类(含菜品数)
+     */
+    private function categories(int $shopId): array
+    {
+        return $this->db->rows("select c.id,c.name,c.sort,c.status,(select count(*) from qd_dish d where d.category_id=c.id) as dish_num
+            from qd_category c where c.shop_id=$shopId order by c.sort,c.id");
+    }
+}
