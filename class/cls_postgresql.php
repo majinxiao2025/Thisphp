@@ -14,7 +14,7 @@ class cls_postgresql
     public \PgSql\Connection|false $conn;
     public string $nin_field='';
     public string $nin=''; //供not in 所使用的值
-    public string $tablePre = 'bt_';
+    public string $tablePre = 'qd_';
     public int $limit = 0;
     public int $zpage = 30; //默认最大页数
     public int $getInsertId = 0;
@@ -26,7 +26,7 @@ class cls_postgresql
     //数据库连接参数
     private string $host = 'localhost';
     private int $port = 5432;
-    private string $dbname = 'btba';          //主库，master() 切回
+    private string $dbname = 'qindian';       //主库，master() 切回
     private string $userDbname = 'btba_user'; //用户库，user() 切换
     private string $user = 'daemon';
     private string $password = 'makin123.';
