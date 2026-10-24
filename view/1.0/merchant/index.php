@@ -41,7 +41,7 @@
                 <tr>
                     <td><?=h($r->id)?></td>
                     <td><?php if($r->logo): ?><img class="logo" src="<?=h($r->logo)?>" alt="" loading="lazy"><?php else: ?><div class="logo"></div><?php endif; ?></td>
-                    <td><?=h($r->name)?><?php if($r->tag): ?> <span class="tag"><?=h($r->tag)?></span><?php endif; ?></td>
+                    <td><a href="/merchant/edit?id=<?=h($r->id)?>"><?=h($r->name)?></a><?php if($r->tag): ?> <span class="tag"><?=h($r->tag)?></span><?php endif; ?></td>
                     <td><?=h($r->school_name ?: '-')?><br><span class="muted"><?=h(trim($r->canteen.' '.$r->floor) ?: '-')?></span></td>
                     <td><?=h($r->circle_name ?: '未设置')?></td>
                     <td><?=h($r->salesman ?: '未设置')?></td>
