@@ -125,6 +125,43 @@
         picker.click();
     });
 
+    /**
+     * 图片预览：<input data-preview> 下方显示缩略图，地址改了自动刷新，点缩略图全屏看大图(点任意处或 Esc 关闭)
+     */
+    function isImgUrl(v) { return /^(https?:)?\/\//i.test(v) || /^\/[^\/]/.test(v); }
+
+    document.querySelectorAll('input[data-preview]').forEach(function (input) {
+        var img = document.createElement('img');
+        img.className = 'preview';
+        img.alt = '';
+        img.title = '点击查看大图';
+        (input.closest('.upload-row') || input).after(img);
+        function sync() {
+            var v = input.value.trim();
+            img.hidden = !isImgUrl(v);
+            if (!img.hidden && img.getAttribute('src') !== v) img.src = v;
+        }
+        img.onerror = function () { img.hidden = true; };
+        input.addEventListener('input', sync);
+        sync();
+    });
+
+    document.addEventListener('click', function (e) {
+        var img = e.target.closest('img.preview');
+        if (!img) return;
+        var box = document.createElement('div');
+        box.className = 'lightbox';
+        var big = document.createElement('img');
+        big.src = img.src;
+        big.alt = '';
+        box.appendChild(big);
+        function close() { box.remove(); document.removeEventListener('keydown', esc); }
+        function esc(ev) { if (ev.key === 'Escape') close(); }
+        box.addEventListener('click', close);
+        document.addEventListener('keydown', esc);
+        document.body.appendChild(box);
+    });
+
     document.addEventListener('change', function (e) {
         var el = e.target;
         if (!el.dataset || !el.dataset.toggle) return;

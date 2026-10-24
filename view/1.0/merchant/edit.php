@@ -17,7 +17,7 @@ $extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=
             </select>
         </label>
         <label class="row"><span>门店名称</span><input name="name" value="<?=h($r->name ?? '')?>" required maxlength="50"></label>
-        <div class="row"><span>门店logo</span><div class="upload-row"><input name="logo" id="m-logo" value="<?=h($r->logo ?? '')?>" placeholder="https://... 或点右边上传" aria-label="门店logo地址"><button type="button" class="btn sm" data-upload="shop" data-target="m-logo">上传图片</button></div></div>
+        <div class="row"><span>门店logo</span><div class="upload-row"><input name="logo" id="m-logo" data-preview value="<?=h($r->logo ?? '')?>" placeholder="https://... 或点右边上传" aria-label="门店logo地址"><button type="button" class="btn sm" data-upload="shop" data-target="m-logo">上传图片</button></div></div>
         <label class="row"><span>食堂</span><input name="canteen" value="<?=h($r->canteen ?? '')?>" maxlength="50" placeholder="如 第一食堂"></label>
         <label class="row"><span>楼层</span><input name="floor" value="<?=h($r->floor ?? '')?>" maxlength="20" placeholder="如 一楼"></label>
         <label class="row"><span>标签</span><input name="tags" value="<?=h(implode(',',(array)($r->tags ?? [])))?>" maxlength="200" placeholder="逗号分隔，最多 10 个"></label>
@@ -63,10 +63,10 @@ $extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=
         </div>
         <label class="row"><span>热度</span><input name="hot" type="number" min="0" value="<?=h($r->hot ?? 0)?>"></label>
         <label class="row"><span>营业执照名</span><input name="business_name" value="<?=h($r->business_name ?? '')?>" maxlength="100"></label>
-        <div class="row"><span>营业执照图片</span><div class="upload-row"><input name="license_img" id="m-license_img" value="<?=h($r->license_img ?? '')?>" placeholder="https://... 或点右边上传" aria-label="营业执照图片"><button type="button" class="btn sm" data-upload="shop" data-target="m-license_img">上传图片</button></div></div>
-        <div class="row"><span>餐饮许可证图片</span><div class="upload-row"><input name="food_license_img" id="m-food_license_img" value="<?=h($r->food_license_img ?? '')?>" placeholder="https://... 或点右边上传" aria-label="餐饮许可证图片"><button type="button" class="btn sm" data-upload="shop" data-target="m-food_license_img">上传图片</button></div></div>
+        <div class="row"><span>营业执照图片</span><div class="upload-row"><input name="license_img" id="m-license_img" data-preview value="<?=h($r->license_img ?? '')?>" placeholder="https://... 或点右边上传" aria-label="营业执照图片"><button type="button" class="btn sm" data-upload="shop" data-target="m-license_img">上传图片</button></div></div>
+        <div class="row"><span>餐饮许可证图片</span><div class="upload-row"><input name="food_license_img" id="m-food_license_img" data-preview value="<?=h($r->food_license_img ?? '')?>" placeholder="https://... 或点右边上传" aria-label="餐饮许可证图片"><button type="button" class="btn sm" data-upload="shop" data-target="m-food_license_img">上传图片</button></div></div>
         <label class="row"><span>餐饮许可到期日</span><input name="food_license_end" type="date" value="<?=h($r->food_license_end ?? '')?>"></label>
-        <div class="row"><span>健康证图片</span><div class="upload-row"><input name="health_cert_img" id="m-health_cert_img" value="<?=h($r->health_cert_img ?? '')?>" placeholder="https://... 或点右边上传" aria-label="健康证图片"><button type="button" class="btn sm" data-upload="shop" data-target="m-health_cert_img">上传图片</button></div></div>
+        <div class="row"><span>健康证图片</span><div class="upload-row"><input name="health_cert_img" id="m-health_cert_img" data-preview value="<?=h($r->health_cert_img ?? '')?>" placeholder="https://... 或点右边上传" aria-label="健康证图片"><button type="button" class="btn sm" data-upload="shop" data-target="m-health_cert_img">上传图片</button></div></div>
         <label class="row"><span>健康证到期日</span><input name="health_cert_end" type="date" value="<?=h($r->health_cert_end ?? '')?>"></label>
         <div class="actions"><button class="btn primary" type="submit">保存</button> <a class="btn" href="/merchant">返回</a></div>
     </div>
