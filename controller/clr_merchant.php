@@ -470,6 +470,106 @@ class clr_merchant extends controller
     }
 
     /**
+     * 商户后台(shop_admin)登录账号列表，?shop_id= 只看一家店
+     */
+    public function user()
+    {
+        $this->need('merchant/user');
+        $this->data->active = 'merchant/user';
+        $f = $this->filters(['shop_id','kw']);
+        $where = 'where x.deleted_at is null';
+        if(!empty($f['shop_id']) && ctype_digit($f['shop_id'])){
+            $where .= ' and u.shop_id='.(int)$f['shop_id'];
+        }
+        if(isset($f['kw'])){
+            $like = $this->db->like($f['kw']);
+            $where .= " and (u.phone ilike $like or u.name ilike $like or s.name ilike $like)";
+        }
+        $this->data->list = $this->db->select_page('qd_shop_user u join qd_shop s on s.id=u.shop_id left join qd_store x on x.id=s.id',$where,
+            'u.id,u.shop_id,u.phone,u.name,u.status,u.last_login_at,u.created_at,s.name as shop_name','order by u.shop_id,u.id');
+        $this->data->f = $f;
+        $this->data->query = http_build_query($f);
+        $this->data->shops = $this->shopOptions();
+        $this->page_view('商户后台账号');
+    }
+
+    public function user_edit()
+    {
+        $this->need('merchant/user');
+        $this->data->active = 'merchant/user';
+        $id = (int)get('id');
+        $row = $id ? $this->db->select_one('shop_user',['id'=>$id],'id,shop_id,phone,name,status') : null;
+        if($id && !$row){
+            $this->not404();
+        }
+        $this->data->row = $row;
+        $this->data->shopId = $row ? (int)$row->shop_id : (int)get('shop_id');
+        $this->data->shops = $this->shopOptions();
+        $this->page_view($row ? '编辑商户后台账号' : '开通商户后台账号');
+    }
+
+    /**
+     * 开通/修改账号：新开必须设密码；修改时密码留空表示不改，改了密码该账号已登录的会话会失效
+     */
+    public function user_save()
+    {
+        $this->need('merchant/user');
+        $this->mustPost();
+        $id = $this->int('id');
+        if($id && !$this->db->select_one('shop_user',['id'=>$id],'id')){
+            $this->fail('账号不存在');
+        }
+        $data = [
+            'shop_id'=>$this->int('shop_id'),
+            'phone'=>$this->str('phone',11),
+            'name'=>$this->str('name',20),
+            'status'=>$this->int('status') ? 1 : 0,
+            'updated_at'=>date('c'),
+        ];
+        if(!$this->row($data['shop_id'])){
+            $this->fail('请选择店铺');
+        }
+        if(!preg_match('/^1\d{10}$/',$data['phone'])){
+            $this->fail('请填写 11 位手机号');
+        }
+        if($this->db->select_one('shop_user','where phone='.$this->db->quote($data['phone'])." and id<>$id",'id')){
+            $this->fail('这个手机号已经开通过账号');
+        }
+        $password = $_POST['password'] ?? '';
+        $password = is_string($password) ? $password : '';
+        if($password !== '' || !$id){
+            if(strlen($password) < 6 || strlen($password) > 72){
+                $this->fail('密码 6~72 位');
+            }
+            $data['password'] = password_hash($password,PASSWORD_DEFAULT);
+        }
+        $ok = $id ? $this->db->update('shop_user',['id'=>$id],$data) : $this->db->insert('shop_user',$data);
+        $ok ? $this->echo_json(['url'=>'/merchant/user?shop_id='.$data['shop_id']],'已保存') : $this->fail('保存失败');
+    }
+
+    /**
+     * 账号启用/停用，停用后该账号已登录的会话下次请求即失效
+     */
+    public function user_toggle()
+    {
+        $this->need('merchant/user');
+        $this->mustPost();
+        if($this->str('field') !== 'status'){
+            $this->fail('字段错误');
+        }
+        $n = $this->db->update('shop_user',['id'=>$this->int('id')],['status'=>$this->int('value') ? 1 : 0,'updated_at'=>date('c')]);
+        $n ? $this->echo_json([],'已保存') : $this->fail('账号不存在');
+    }
+
+    /**
+     * 未进回收站的店铺(下拉框用)
+     */
+    private function shopOptions(): array
+    {
+        return $this->db->rows('select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null order by s.sort,s.id');
+    }
+
+    /**
      * 一个商户(未删除)的完整信息：qd_shop + qd_store，不存在返回 null
      */
     private function row(int $id): ?object

@@ -44,7 +44,10 @@ class cls_menu
             ['title'=>'商户','items'=>[
                 ['key'=>'merchant/list','title'=>'商户列表','url'=>'/merchant'],
                 ['key'=>'merchant/dish','title'=>'菜品管理','url'=>'/dish'],
+                //与「应用 → 打印机」是同一个页面，用同一个权限 key
+                ['key'=>'plugin/printer','title'=>'打印机','url'=>'/plugin/items?r=printer'],
                 ['key'=>'merchant/account','title'=>'商户账户','url'=>'/merchant/account'],
+                ['key'=>'merchant/user','title'=>'商户后台账号','url'=>'/merchant/user'],
                 ['key'=>'merchant/circle','title'=>'商户商圈','url'=>'/merchant/circle'],
                 ['key'=>'merchant/join','title'=>'入驻列表','url'=>'/merchant/join'],
                 ['key'=>'merchant/storage','title'=>'商家回收站','url'=>'/merchant/storage'],
