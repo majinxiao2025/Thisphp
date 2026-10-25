@@ -84,7 +84,7 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 余额只能通过 `cls_account`（事务 + 行锁，同时写 `qd_account_log`）修改；提现申请在申请时已扣余额，驳回时退回。
 - 删除商户/配送员是软删除（`deleted_at`），回收站里有余额或账户记录的不能彻底删除。
 - 订单状态：1待接单 2已确认 3待配送(已指派即待取货) 4配送中 5已完成 6已取消；状态变更一律用带当前状态条件的 update（见 `clr_order::changeStatus()`），字典在 `class/cls_order.php`。
-- 订单完成时由 `cls_account::settleOrder()` 在一个事务里给商户、代理(`qd_agent` id=1)、配送员入账，`is_settled` 防重复；代理到账 = `agent_fee + agent_delivery_income - agent_subsidy - platform_fee - deliveryer_fee`。已分账订单的退款还未实现（会提示线下处理），取消/退款只改订单状态，尚未对接支付渠道的原路退款。
+- 订单完成时由 `cls_account::settleOrder()` 在一个事务里给商户、代理(`qd_agent` id=1)、配送员入账，`is_settled` 防重复；代理到账 = `agent_fee + agent_delivery_income - agent_subsidy - platform_fee - deliveryer_fee`。已分账订单退款由商户或平台承担（`cls_account::refundSettled()`）。取消订单、同意退款都会用 `cls_wxpay::refund()` 微信原路退款（退款单号「订单号R」，与 api、商户后台同号，微信只退一次）：取消时先记为退款申请中、微信受理后改为已退款；同意退款先退钱再改状态，已分账的扣款和退款在同一事务里，微信没受理就回滚；非微信支付的订单只改状态、提示线下退款。微信支付配置同 api，APIv3 密钥在服务器的 `config.local.php`（`config.php` 末尾加载，不进 git）。
 - 完整 SQL 用 `$this->db->rows($sql)`（失败返回 `[]`），不要直接把 `query()` 的结果传给 `fetch_object()`。
 - 设置类页面全部由 `class/cls_setting.php` 声明字段（`pages()` 普通设置页，`batch()` 商户/配送员批量设置分组），控制器用 `renderSetting()`/`saveSetting()`，视图用 `$this->field()` 渲染；新增设置项只改 `cls_setting`。设置值存 `qd_setting`（每页一行 JSON），读取必须用 `cls_setting::get()`。
 - 批量设置里带 `col` 的字段写商户/配送员表的列，其余合并进 `settings`（jsonb）。新增门店会套用"商户默认配置"（`cls_setting::applyStoreDefault()`）。

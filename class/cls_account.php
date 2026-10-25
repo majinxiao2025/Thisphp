@@ -129,21 +129,23 @@ class cls_account
     /**
      * 已完成分账订单的退款：退款金额由商户或平台承担，从承担方余额扣回
      * 配送员已完成配送，配送费不扣回；承担方余额不足时整笔不执行
-     * 只改账和订单状态，原路退给顾客要对接支付渠道的退款接口(尚未接入)
+     * $refund 在扣款之后、提交之前调用(原路退给顾客)，返回 false 时整笔回滚，承担方余额不会白扣
      * @param cls_postgresql $db
      * @param int $orderId
      * @param string $bearer store 商户承担 | agent 平台承担
      * @param string $operator
+     * @param callable|null $refund fn(object $order): bool，order 含 order_no/pay_total/refund_amount/pay_type/transaction_id
      * @return string 空串成功，否则是错误信息
      * 2026-10-23
+     * update 2026-10-25 加 $refund，接入微信原路退款
      */
-    public function refundSettled(cls_postgresql $db, int $orderId, string $bearer, string $operator): string
+    public function refundSettled(cls_postgresql $db, int $orderId, string $bearer, string $operator, ?callable $refund = null): string
     {
         if(!in_array($bearer,['store','agent'],true)){
             return '请选择退款承担方';
         }
         $db->query('BEGIN');
-        $q = $db->query("select id,order_no,shop_id,pay_total,refund_amount,refund_status,is_settled from qd_order where id=$orderId for update");
+        $q = $db->query("select id,order_no,shop_id,pay_total,refund_amount,refund_status,is_settled,pay_type,transaction_id from qd_order where id=$orderId for update");
         $o = $q ? pg_fetch_object($q) : null;
         if(!$o || (int)$o->refund_status !== 1 || (int)$o->is_settled !== 1){
             $db->query('ROLLBACK');
@@ -168,6 +170,10 @@ class cls_account
         if(!$db->query("update qd_order set refund_status=2 where id=$orderId")){
             $db->query('ROLLBACK');
             return '保存失败';
+        }
+        if($refund && !$refund($o)){
+            $db->query('ROLLBACK');
+            return '微信退款没有受理，余额没有扣，请稍后重试';
         }
         $db->query("insert into qd_order_log (order_id,content,operator) values ($orderId,".$db->quote('同意退款 ¥'.$amount.'，由'.$who.'承担，已从'.$who.'余额扣回').','.$db->quote($operator).')');
         $db->query('COMMIT');

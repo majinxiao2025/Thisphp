@@ -17,7 +17,7 @@ foreach ($siteRoots as $r) {
 }
 $siteWww = 'https://www.'.$siteRoot.'/';
 
-return (object)[
+$config = (object)[
     'version'=>'1.0',
     //视图文件扩展名
     'view_ext'=>'',//.min.php
@@ -73,4 +73,22 @@ return (object)[
         'url'=>'https://super.qindian.link/external/static/uploads/',
         'max_bytes'=>5*1024*1024,
     ],
+    //微信支付(与 ../api 同一个商户号)：取消订单、同意退款时原路退款，见 cls_wxpay；APIv3 密钥在 config.local.php 中设置
+    'wxpay'=>(object)[
+        'mchid'=>'1751933169',
+        'serial'=>'128992BC35D99FF9920223B6488ABEABFB6493B6',
+        'api_v3_key'=>'',
+        'key_path'=>'/etc/qindian/wxpay/apiclient_key.pem',
+        'pub_key_path'=>'/etc/qindian/wxpay/pub_key.pem',
+        'pub_key_id'=>'PUB_KEY_ID_0117519331692026102500381666001203',
+    ],
 ];
+
+/* 密钥等不能进 git 的配置放在 config.local.php(只存在于服务器上，已加入 .gitignore)，在这里覆盖上面的值，例如：
+   <?php
+   $config->wxpay->api_v3_key = '...';
+   .htaccess 禁止直接访问 index.php 以外的 .php */
+if (is_file(__DIR__.'/config.local.php')) {
+    require __DIR__.'/config.local.php';
+}
+return $config;
