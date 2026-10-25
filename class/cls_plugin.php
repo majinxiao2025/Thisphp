@@ -432,7 +432,7 @@ class cls_plugin
             ],
             //---- 硬件 ----
             'printer'=>[
-                'title'=>'MQTT打印机','table'=>'printer','search'=>['sn','name'],'filters'=>['brand','status'],
+                'title'=>'MQTT打印机','table'=>'printer','search'=>['sn','name'],'filters'=>['store_id','brand','status'],
                 'fields'=>[
                     ['key'=>'sn','label'=>'机器号','type'=>'text','max_len'=>64,'required'=>true],
                     ['key'=>'brand','label'=>'打印机品牌','type'=>'radio','options'=>['xinye'=>'芯烨云打印机','feie'=>'飞鹅云打印机','cloud'=>'云打印机'],'default'=>'xinye'],

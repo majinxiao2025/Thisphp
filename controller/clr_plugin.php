@@ -34,6 +34,12 @@ class clr_plugin extends controller
         $f = $this->filters(array_merge(['kw'],$res['filters'] ?? []));
         $where = 'where 1=1';
         $fields = array_column($res['fields'],null,'key');
+        //ref 字段做筛选时(如打印机按所属商户)，下拉选项和合法值都取关联表
+        foreach ($res['filters'] ?? [] as $k){
+            if($fields[$k]['type'] === 'ref'){
+                $fields[$k]['options'] = $this->refOptions($fields[$k],0);
+            }
+        }
         foreach ($res['filters'] ?? [] as $k){
             if(isset($f[$k]) && array_key_exists($f[$k],$fields[$k]['options'])){
                 $where .= " and $k=".$this->db->quote($f[$k]);
@@ -69,6 +75,16 @@ class clr_plugin extends controller
         $this->data->r = $r;
         $this->data->row = $row;
         $this->data->fields = $this->withOptions($res['fields'],$id);
+        //新增时可用 ?字段=值 预填关联字段(如从某商户的打印机列表点「添加」)
+        if(!$row){
+            foreach ($this->data->fields as &$f){
+                $v = get($f['key']);
+                if($f['type'] === 'ref' && is_string($v) && isset($f['options'][$v])){
+                    $f['default'] = $v;
+                }
+            }
+            unset($f);
+        }
         $this->page_view(($row ? '编辑' : '添加').$res['title'],'plugin/edit');
     }
 

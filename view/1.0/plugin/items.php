@@ -38,7 +38,7 @@ $cell = function(string $key, object $row) use ($fields){
 </div>
 <?php endif; ?>
 <div class="card">
-    <?php if(empty($res['readonly'])): ?><div class="toolbar"><a class="btn primary" href="/plugin/edit?r=<?=h($r)?>">添加<?=h($res['title'])?></a></div><?php endif; ?>
+    <?php if(empty($res['readonly'])): ?><div class="toolbar"><a class="btn primary" href="/plugin/edit?<?=h(http_build_query(['r'=>$r] + array_filter($f,fn($v,$k)=>($fields[$k]['type'] ?? '')==='ref',ARRAY_FILTER_USE_BOTH)))?>">添加<?=h($res['title'])?></a></div><?php endif; ?>
     <div class="table-wrap">
         <table>
             <tr><?php foreach ($res['list'] as $label): ?><th><?=h($label)?></th><?php endforeach; ?><?php if(empty($res['readonly'])): ?><th>操作</th><?php endif; ?></tr>

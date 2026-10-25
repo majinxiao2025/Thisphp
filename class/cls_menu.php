@@ -44,8 +44,6 @@ class cls_menu
             ['title'=>'商户','items'=>[
                 ['key'=>'merchant/list','title'=>'商户列表','url'=>'/merchant'],
                 ['key'=>'merchant/dish','title'=>'菜品管理','url'=>'/dish'],
-                //与「应用 → 打印机」是同一个页面，用同一个权限 key
-                ['key'=>'plugin/printer','title'=>'打印机','url'=>'/plugin/items?r=printer'],
                 ['key'=>'merchant/account','title'=>'商户账户','url'=>'/merchant/account'],
                 ['key'=>'merchant/user','title'=>'商户后台账号','url'=>'/merchant/user'],
                 ['key'=>'merchant/circle','title'=>'商户商圈','url'=>'/merchant/circle'],
@@ -53,6 +51,10 @@ class cls_menu
                 ['key'=>'merchant/storage','title'=>'商家回收站','url'=>'/merchant/storage'],
                 ['key'=>'merchant/cash','title'=>'提现申请','url'=>'/merchant/cash'],
                 ['key'=>'merchant/log','title'=>'账户明细','url'=>'/merchant/log'],
+            ]],
+            //与「应用 → 硬件 → MQTT打印机」是同一个页面，用同一个权限 key；商户列表每行的「打印机」只看该店的
+            ['title'=>'打印机','items'=>[
+                ['key'=>'plugin/printer','title'=>'打印机列表','url'=>'/plugin/items?r=printer'],
             ]],
             ['title'=>'配送员','items'=>[
                 ['key'=>'deliveryer/list','title'=>'配送员列表','url'=>'/deliveryer'],
