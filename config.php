@@ -63,6 +63,13 @@ $config = (object)[
         //下单后多少分钟内未支付自动取消，微信那边同时不再接受支付
         'unpaid_minutes'=>15,
     ],
+    //芯烨云打印：付款成功后给商户的打印机打后厨联、骑手联（cls_printer）；UserKEY 只放 config.local.php
+    'xpyun'=>(object)[
+        //芯烨云开放平台的开发者账号（原站用的是 3349855400@qq.com，打印机要添加到本账号下才能打印）
+        'user'=>'790709592@qq.com',
+        //开发者 UserKEY，在 config.local.php 中设置
+        'user_key'=>'',
+    ],
     //Meilisearch 前台检索：key 请使用只有 search 权限的 key，不要用 master key
     'meilisearch'=>(object)[
         'url'=>'http://127.0.0.1:7700',

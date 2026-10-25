@@ -57,6 +57,7 @@ class clr_pay extends controller
             $order = $this->findOrder();
         }
         $this->echo_json(['paid'=>$order->paid === 't']);
+        $this->printAfterResponse();
     }
 
     /**
@@ -76,6 +77,7 @@ class clr_pay extends controller
             $this->notifyFail(500,'处理失败');
         }
         http_response_code(204);
+        $this->printAfterResponse();
     }
 
     /**
@@ -91,7 +93,7 @@ class clr_pay extends controller
             error_log('[wxpay] 订单号异常: '.json_encode($tx,JSON_UNESCAPED_UNICODE));
             return true;
         }
-        $order = $this->db->select_one('order',['order_no'=>$orderNo],'id,status,pay_total');
+        $order = $this->db->select_one('order',['order_no'=>$orderNo],'id,shop_id,status,pay_total');
         if(!$order){
             error_log("[wxpay] 收到付款但订单不存在: $orderNo");
             return true;
@@ -112,6 +114,7 @@ class clr_pay extends controller
                 'transaction_id'=>(string)($tx['transaction_id'] ?? ''),
             ]);
             if($n === 1){
+                $this->afterPaid((int)$order->id,(int)$order->shop_id);
                 return true;
             }
             //没改到：可能刚被另一个请求改掉了，重新看一下状态
@@ -125,6 +128,44 @@ class clr_pay extends controller
             error_log("[wxpay] 已取消的订单收到付款，需要退款: $orderNo transaction_id=".($tx['transaction_id'] ?? ''));
         }
         return true;
+    }
+
+    /**
+     * 订单刚付款成功（每单只会执行一次）：编当日流水号，生成小票打印任务
+     * 打印要等应答发出后再做（printAfterResponse），不让微信回调和小程序等着
+     * @param int $orderId
+     * @param int $shopId
+     */
+    private function afterPaid(int $orderId, int $shopId): void
+    {
+        $order = $this->db->tablePre.'order';
+        //流水号：每家店每天（北京时间）从 1 开始；按商户加事务锁，同时付款的两单不会拿到同一个号
+        $this->db->query('BEGIN');
+        $this->db->query("select pg_advisory_xact_lock(hashtext('qd_serial_no'),$shopId)");
+        $this->db->query("update $order set serial_no=(select coalesce(max(serial_no),0)+1 from $order where shop_id=$shopId and id<>$orderId "
+            ."and paid_at at time zone 'Asia/Shanghai' >= date_trunc('day',now() at time zone 'Asia/Shanghai')) where id=$orderId");
+        $this->db->query('COMMIT');
+        if(inClass('printer')->enqueue($this->db,$orderId)){
+            $this->printOrderId = $orderId;
+        }
+    }
+
+    //本次请求里刚付款、有打印任务的订单
+    private int $printOrderId = 0;
+
+    /**
+     * 应答发出去之后再打印小票：先把响应交给 php-fpm 结束请求，再调用芯烨云
+     * 打印失败的由 tools/cron_print.php 重试
+     */
+    private function printAfterResponse(): void
+    {
+        if(!$this->printOrderId){
+            return;
+        }
+        if(function_exists('fastcgi_finish_request')){
+            fastcgi_finish_request();
+        }
+        inClass('printer')->printOrder($this->db,$this->printOrderId);
     }
 
     /**
