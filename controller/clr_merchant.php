@@ -120,6 +120,8 @@ class clr_merchant extends controller
         if($shop['logo'] !== '' && !preg_match('#^(https?://|/)#',$shop['logo'])){
             $this->fail('logo 地址需以 http(s):// 或 / 开头');
         }
+        //小程序商家列表用的 logo 缩略图，外链图片没有缩略图(空字符串)，顾客端会用原图
+        $shop['logo_thumb'] = $shop['logo'] !== '' ? inClass('thumb')->forUrl($shop['logo']) : '';
         foreach (['license_img','food_license_img','health_cert_img'] as $k){
             if($ext[$k] !== '' && !preg_match('#^(https?://|/)#',$ext[$k])){
                 $this->fail('图片地址需以 http(s):// 或 / 开头');

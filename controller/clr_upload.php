@@ -54,6 +54,11 @@ class clr_upload extends controller
             $this->fail('服务器无法保存图片，请联系管理员');
         }
         @chmod("$abs/$name",0644);
-        $this->echo_json(['url'=>rtrim($cfg->url,'/')."/$sub/$name"],'上传成功');
+        $url = rtrim($cfg->url,'/')."/$sub/$name";
+        //菜品图和商户 logo 顺便生成小程序用的缩略图，保存表单时就不用再等；失败不影响上传
+        if($dir === 'dish' || $dir === 'shop'){
+            inClass('thumb')->forUrl($url);
+        }
+        $this->echo_json(['url'=>$url],'上传成功');
     }
 }
