@@ -14,20 +14,25 @@ class cls_postgresql
     public \PgSql\Connection|false $conn;
     public string $nin_field='';
     public string $nin=''; //供not in 所使用的值
-    public string $tablePre = 'bt_';
+    public string $tablePre = 'qd_';
     public int $limit = 0;
     public int $zpage = 30; //默认最大页数
     public int $getInsertId = 0;
     public string $queryString = ''; //供外部调用查看的SQL串
     //当前连的是哪个库(master()/user()/switchDb() 会更新它)，被别处调用的共用逻辑可以先记下原来的库，用完再切回去
-    public string $currentDb = 'btba';
+    public string $currentDb = 'qindian';
     //创建它的 controller 实例(controller::__construct() 回填)，翻页超出范围时借它调 not404()
     public mixed $owner = null;
+    //数据库连接参数
+    private string $host = 'localhost';
+    private int $port = 5432;
+    private string $dbname = 'qindian';       //主库，master() 切回
+    private string $userDbname = 'btba_user'; //用户库，user() 切换
     private string $user = 'daemon';
-    private string $password = '';
+    private string $password = 'makin123.';
     public function __construct()
     {
-        $this->connect('btba');
+        $this->connect($this->dbname);
     }
 
     /**
@@ -40,7 +45,8 @@ class cls_postgresql
      */
     private function connect(string $db): bool
     {
-        $this->conn = pg_pconnect("host=localhost port=5432 dbname=$db user=$this->user password=$this->password");
+        $q = fn($v) => "'".addcslashes((string)$v,"'\\")."'";
+        $this->conn = pg_pconnect('host='.$q($this->host).' port='.$this->port.' dbname='.$q($db).' user='.$q($this->user).' password='.$q($this->password));
         if($this->conn){
             pg_query($this->conn,"ROLLBACK");
         }
@@ -130,7 +136,16 @@ class cls_postgresql
             $arr = [];
             foreach ($row as $field => $val) {
                 #如果遇到输出{}开头和结尾的数据强制解析成数组
+                #null/空串不能取 $val[0]，会报 Warning 2026-10-22
+                if (!is_string($val) || strlen($val) < 2) {
+                    $arr[$field] = $val;
+                    continue;
+                }
                 if ($val[0] == '{' && $val[-1] == '}') {
+                    if ($val === '{}') {
+                        $arr[$field] = [];
+                        continue;
+                    }
                     $val = trim($val, '{}');
                     $val = explode(',', $val);
                 } else if ($val[0] == '[' && $val[-1] == ']') {
@@ -212,8 +227,31 @@ class cls_postgresql
     private function literal(mixed $val): string
     {
         if(is_int($val))return (string)$val;
+        if($val === null)return 'NULL'; //用于 update 把字段置空 2026-10-22
         $this->checkConn();
         return pg_escape_literal($this->conn,(string)$val);
+    }
+
+    /**
+     * 对外的值转义，拼字符串形式的 $where 时必须用它包住用户输入
+     * @param mixed $val
+     * @return string 已加引号的 SQL 字面量(int 原样)
+     * 2026-10-22
+     */
+    public function quote(mixed $val): string
+    {
+        return $this->literal($val);
+    }
+
+    /**
+     * LIKE 模糊匹配的值：转义 % _ \ 后前后加 %，再转成 SQL 字面量
+     * @param string $val
+     * @return string
+     * 2026-10-22
+     */
+    public function like(string $val): string
+    {
+        return $this->literal('%'.addcslashes($val,'%_\\').'%');
     }
 
     /**
@@ -257,6 +295,42 @@ class cls_postgresql
         }
         $query = $this->query("select $field from $this->tablePre$table $where_from $limit");
         return $this->fetch_object($query);
+    }
+
+    /**
+     * 执行一条完整的 select 并返回对象数组，查询失败返回 []
+     * SQL 原样执行：里面的用户输入必须先经过 quote()/like()
+     * @param string $sql
+     * @return array
+     * 2026-10-22
+     */
+    public function rows(string $sql): array
+    {
+        $query = $this->query($sql);
+        return $query ? $this->fetch_object($query) : [];
+    }
+
+    /**
+     * 原生 FROM(可带 JOIN) 的分页查询：先 count 写入 $GLOBALS['total']/$GLOBALS['limit']，页码越界 404
+     * $from/$field/$order 原样拼接，只能是代码里的常量；$where 里的用户输入必须先经过 quote()/like()
+     * @param string $from  如 'qd_admin a left join qd_role r on r.id=a.role_id'(要自己写表前缀)
+     * @param string $where 如 'where a.status=1'
+     * @param string $field
+     * @param string $order 如 'order by a.id desc'
+     * @param int $limitNum 每页条数
+     * @return array
+     * 2026-10-22
+     */
+    public function select_page(string $from, string $where, string $field, string $order, int $limitNum = 20): array
+    {
+        $query = $this->query("select count(*) from $from $where");
+        $GLOBALS['total'] = $query ? (int)pg_fetch_object($query)->count : 0;
+        $GLOBALS['limit'] = $limitNum;
+        $this->limit = 0;
+        $page = $this->checkPage($limitNum);
+        $skip = ($page - 1) * $limitNum;
+        $query = $this->query("select $field from $from $where $order limit $limitNum offset $skip");
+        return $query ? $this->fetch_object($query) : [];
     }
 
     /**
@@ -435,7 +509,7 @@ class cls_postgresql
      */
     public function master(): bool
     {
-        return $this->connect('btba');
+        return $this->connect($this->dbname);
     }
     /**
      * @return bool
@@ -444,7 +518,7 @@ class cls_postgresql
      */
     public function user(): bool
     {
-        return $this->connect('btba_user');
+        return $this->connect($this->userDbname);
     }
 
     /**
@@ -459,6 +533,6 @@ class cls_postgresql
         if($this->currentDb === $db){
             return (bool)$this->conn;
         }
-        return $db === 'btba_user' ? $this->user() : $this->master();
+        return $db === $this->userDbname ? $this->user() : $this->master();
     }
 }

@@ -1,19 +1,29 @@
 <?php
 /**
- * Copyright © 2017-2021 Braveten Technology Co., Ltd.
- * Engineer: Makin
- * Date: 2021/11/21
- * Time: 09:36
+ * 首页：本店概况(营业开关、菜品数、资质是否齐全)和常用入口
+ * 2026-10-25
  */
 class clr_index extends controller
 {
     public function __construct()
     {
         parent::__construct();
-    }
-    public function index()
-    {
-        $this->view();
+        $this->user();
+        $this->data->tab = 'index';
     }
 
+    public function index()
+    {
+        $sid = $this->data->user->shop->id;
+        $this->data->stat = $this->db->rows("select
+                (select count(*) from qd_dish where shop_id=$sid and status=1) as dish_on,
+                (select count(*) from qd_dish where shop_id=$sid and status<>1) as dish_off,
+                (select count(*) from qd_category where shop_id=$sid) as cate_num,
+                (select count(*) from qd_dish where shop_id=$sid and status=1 and image='') as no_image")[0];
+        $this->data->shop = $this->db->rows("select to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,
+                coalesce(x.license_img,'') as license_img,coalesce(x.food_license_img,'') as food_license_img,coalesce(x.health_cert_img,'') as health_cert_img,
+                x.food_license_end,x.health_cert_end
+            from qd_shop s left join qd_store x on x.id=s.id where s.id=$sid")[0];
+        $this->page_view($this->data->user->shop->name);
+    }
 }

@@ -1,0 +1,48 @@
+<?php
+/**
+ * 店铺资料：上面是顾客看得到的信息，下面是资质；配送费、起送价等由平台设置，只显示
+ * 2026-10-25
+ */
+$r = $this->data->row;
+$img = function(string $key, string $label, string $dir) use ($r){
+    $id = 'f-'.$key;
+    return '<div class="row"><span>'.h($label).'</span><div class="upload-row"><input name="'.h($key).'" id="'.h($id).'" data-preview value="'.h($r->$key ?? '').'" placeholder="点右边上传图片" aria-label="'.h($label).'"><button type="button" class="btn sm" data-upload="'.h($dir).'" data-target="'.h($id).'">上传</button></div></div>';
+};
+?>
+<form class="form" method="post" action="/shop/save" data-ajax>
+    <div class="card">
+        <h2>店铺信息 <span class="muted">顾客在小程序里看得到</span></h2>
+        <label class="row"><span>店名</span><input name="name" value="<?=h($r->name)?>" required maxlength="50"></label>
+        <?=$img('logo','门店 logo','shop')?>
+        <label class="row"><span>标签 <span class="muted">逗号分隔，最多 10 个</span></span><input name="tags" value="<?=h(implode(',',(array)$r->tags))?>" maxlength="200" placeholder="如 招牌炒饭,量大"></label>
+        <div class="row"><span>营业时间</span><div class="two">
+            <input type="time" name="open_time" value="<?=h($r->open_time)?>" required aria-label="开始">
+            <input type="time" name="close_time" value="<?=h($r->close_time)?>" required aria-label="结束">
+        </div></div>
+        <div class="row"><span>营业状态</span><div class="checks">
+            <label><input type="checkbox" name="is_open" value="1" <?=(int)$r->is_open===1?'checked':''?>> 营业中</label>
+        </div></div>
+        <label class="row"><span>联系电话</span><input name="phone" type="tel" value="<?=h($r->phone ?? '')?>" maxlength="20"></label>
+        <label class="row"><span>门店地址</span><input name="address" value="<?=h($r->address ?? '')?>" maxlength="255"></label>
+    </div>
+    <div class="card" id="quals">
+        <h2>营业资质 <span class="muted">点缩略图看大图</span></h2>
+        <label class="row"><span>营业执照名称</span><input name="business_name" value="<?=h($r->business_name ?? '')?>" maxlength="100"></label>
+        <?=$img('license_img','营业执照','shop')?>
+        <?=$img('food_license_img','餐饮服务许可证','shop')?>
+        <label class="row"><span>餐饮许可到期日</span><input type="date" name="food_license_end" value="<?=h($r->food_license_end ?? '')?>"></label>
+        <?=$img('health_cert_img','健康证','shop')?>
+        <label class="row"><span>健康证到期日</span><input type="date" name="health_cert_end" value="<?=h($r->health_cert_end ?? '')?>"></label>
+    </div>
+    <div class="card">
+        <h2>平台设置 <span class="muted">需要修改请联系平台</span></h2>
+        <div class="cells" style="margin:0">
+            <div class="cell"><span class="grow">学校</span><span class="muted"><?=h($r->school_name ?: '-')?></span></div>
+            <div class="cell"><span class="grow">食堂 / 楼层</span><span class="muted"><?=h(trim($r->canteen.' '.$r->floor) ?: '-')?></span></div>
+            <div class="cell"><span class="grow">配送费</span><span class="muted">¥<?=h($this->yuan($r->delivery_fee))?></span></div>
+            <div class="cell"><span class="grow">起送价</span><span class="muted">¥<?=h($this->yuan($r->min_order))?></span></div>
+            <div class="cell"><span class="grow">顾客端展示</span><span class="<?=(int)$r->shop_status===1?'ok':'danger'?>"><?=(int)$r->shop_status===1?'已上架':'已下架'?></span></div>
+        </div>
+    </div>
+    <button class="btn primary block" type="submit">保存</button>
+</form>

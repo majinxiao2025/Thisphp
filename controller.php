@@ -45,6 +45,10 @@ class controller extends core
     public function page(string $param = '' ,int $pageNum = 6, int $pageMax = 30): string
     {
         $echo = '';
+        //已经查过总数且只有一页(或没有数据)时不输出分页 2026-10-22
+        if(isset($GLOBALS['total'],$GLOBALS['limit']) && (int)$GLOBALS['limit'] > 0 && (int)$GLOBALS['total'] <= (int)$GLOBALS['limit']){
+            return '';
+        }
         $page = max(1,(int)get('page'));
         $zPage = !empty($GLOBALS['total'])?ceil($GLOBALS['total']/$GLOBALS['limit']):$pageMax;
         $zPage = min($zPage, $pageMax);
@@ -379,5 +383,206 @@ class controller extends core
             if (filter_var($forwarded, FILTER_VALIDATE_IP)) $ip = $forwarded;
         }
         return filter_var($ip, FILTER_VALIDATE_IP) ?: '未获取到IP';
+    }
+
+    /**
+     * 开启商户后台会话：cookie 只走 HTTP(防 JS 读取)、SameSite=Lax、HTTPS 下加 Secure
+     * 2026-10-22
+     */
+    protected function startSession(): void
+    {
+        if(session_status() === PHP_SESSION_ACTIVE){
+            return;
+        }
+        session_name('SADMIN');
+        session_set_cookie_params([
+            'lifetime'=>0,
+            'path'=>'/',
+            'secure'=>!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+            'httponly'=>true,
+            'samesite'=>'Lax',
+        ]);
+        session_start();
+    }
+
+    /**
+     * 当前登录的商户账号(qd_shop_user)和它的店铺，未登录跳登录页(AJAX 返回 401 JSON)
+     * 每次请求都回库核对：账号停用、店铺进回收站、密码被改(会话里存的密码指纹对不上)都立即失效
+     * @return object 账号，->shop 是店铺(id,name,logo,is_open)
+     * 2026-10-25
+     */
+    protected function user(): object
+    {
+        static $user = null;
+        if($user){
+            return $user;
+        }
+        $this->startSession();
+        $id = (int)($_SESSION['shop_user_id'] ?? 0);
+        $row = $id ? $this->db->rows("select u.id,u.shop_id,u.phone,u.name,u.status,u.password,s.name as shop_name,s.logo,s.is_open::int as is_open
+            from qd_shop_user u join qd_shop s on s.id=u.shop_id left join qd_store x on x.id=s.id
+            where u.id=$id and x.deleted_at is null")[0] ?? null : null;
+        if(!$row || (int)$row->status !== 1 || !hash_equals($this->pwdMark($row->password),(string)($_SESSION['pwd_mark'] ?? ''))){
+            unset($_SESSION['shop_user_id'],$_SESSION['pwd_mark']);
+            if($this->isAjax()){
+                http_response_code(401);
+                $this->fail('请先登录');
+            }
+            $this->location('/login');
+        }
+        unset($row->password);
+        $row->shop = (object)['id'=>(int)$row->shop_id,'name'=>$row->shop_name,'logo'=>$row->logo,'is_open'=>(int)$row->is_open];
+        $this->data->user = $user = $row;
+        return $user;
+    }
+
+    /**
+     * 密码指纹：登录时存进会话，密码一改就对不上，旧会话失效
+     * @param string $hash 库里的密码哈希
+     * @return string
+     * 2026-10-25
+     */
+    protected function pwdMark(string $hash): string
+    {
+        return substr(hash('sha256',$hash),0,16);
+    }
+
+    /**
+     * 本会话的 CSRF token，表单里放 <input type="hidden" name="_csrf">
+     * @return string
+     * 2026-10-22
+     */
+    protected function csrf(): string
+    {
+        $this->startSession();
+        if(empty($_SESSION['_csrf'])){
+            $_SESSION['_csrf'] = bin2hex(random_bytes(16));
+        }
+        return $_SESSION['_csrf'];
+    }
+
+    /**
+     * 所有改数据的请求：必须是 POST 且带正确的 CSRF token
+     * 2026-10-22
+     */
+    protected function mustPost(): void
+    {
+        $token = $_POST['_csrf'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        if(($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($token) || !hash_equals($this->csrf(),$token)){
+            http_response_code(400);
+            $this->fail('请求已失效，请刷新页面重试');
+        }
+    }
+
+    /**
+     * @return bool
+     * 2026-10-22
+     */
+    protected function isAjax(): bool
+    {
+        return ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest';
+    }
+
+    /**
+     * 失败时输出 JSON 并结束
+     * @param string $msg
+     * 2026-10-22
+     */
+    #[NoReturn]
+    protected function fail(string $msg): void
+    {
+        if(!headers_sent())header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['result'=>'fail','msg'=>$msg,'data'=>[]],JSON_UNESCAPED_UNICODE);exit;
+    }
+
+    /**
+     * 商户后台页面：带公共头尾(view/<version>/common/header|footer，手机布局、底部导航)渲染当前路由视图
+     * @param string $title
+     * @param bool|string $filename
+     * 2026-10-22
+     */
+    protected function page_view(string $title, bool|string $filename = false): void
+    {
+        $this->data->title = $title;
+        $this->data->csrf = $this->csrf();
+        $this->view('common/header');
+        $this->view($filename);
+        $this->view('common/footer');
+    }
+
+    /**
+     * 取 POST 字符串(去首尾空白)，传来的是数组等非字符串时当空串，避免 Array to string 警告
+     * @param string $name
+     * @param int $max 最大长度(按字符)，超出截断
+     * @return string
+     * 2026-10-22
+     */
+    protected function str(string $name, int $max = 255): string
+    {
+        $val = $_POST[$name] ?? '';
+        return is_string($val) ? mb_substr(trim($val),0,$max) : '';
+    }
+
+    /**
+     * 取 POST 整数，非数字当 0
+     * @param string $name
+     * @return int
+     * 2026-10-22
+     */
+    protected function int(string $name): int
+    {
+        $val = $_POST[$name] ?? 0;
+        return is_scalar($val) && preg_match('/^-?\d{1,10}$/',(string)$val) ? (int)$val : 0;
+    }
+
+    /**
+     * 取 POST 金额，保留两位小数，非数字当 0
+     * @param string $name
+     * @return string
+     * 2026-10-22
+     */
+    protected function money(string $name): string
+    {
+        $val = $_POST[$name] ?? 0;
+        return is_scalar($val) && is_numeric($val) ? number_format(max(0,(float)$val),2,'.','') : '0.00';
+    }
+
+    /**
+     * 从 GET 取筛选参数：只要字符串、去空白、丢掉空值
+     */
+    protected function filters(array $names): array
+    {
+        $f = [];
+        foreach ($names as $n){
+            $v = $_GET[$n] ?? '';
+            if(is_string($v) && ($v = trim($v)) !== ''){
+                $f[$n] = mb_substr($v,0,50);
+            }
+        }
+        return $f;
+    }
+
+    protected function isDate(string $d): bool
+    {
+        $t = DateTime::createFromFormat('!Y-m-d',$d);
+        return $t && $t->format('Y-m-d') === $d;
+    }
+
+    /**
+     * 分 → 元(两位小数)，页面显示金额用
+     * 2026-10-25
+     */
+    public static function yuan(mixed $cents): string
+    {
+        return number_format((int)$cents / 100,2,'.','');
+    }
+
+    /**
+     * 元 → 分，表单金额存库用
+     * 2026-10-25
+     */
+    protected static function cents(mixed $yuan): int
+    {
+        return (int)round((float)$yuan * 100);
     }
 }

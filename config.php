@@ -65,6 +65,13 @@ return (object)[
         'cdn'=>'/external/static/',
     ],
     'info'=>(object)array(
-        'sitename'=>'站点名称'
-    )
+        'sitename'=>'亲点商户后台'
+    ),
+    //图片上传(clr_upload)：和代理后台共用一个图片目录和访问地址，缩略图规则也一致(cls_thumb)
+    //两个站点在服务器上是 /www/qindian/ 下的兄弟目录
+    'upload'=>(object)[
+        'dir'=>__DIR__.'/../global_admin/external/static/uploads/',
+        'url'=>'https://super.qindian.link/external/static/uploads/',
+        'max_bytes'=>5*1024*1024,
+    ],
 ];

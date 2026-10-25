@@ -1,0 +1,36 @@
+<?php
+/**
+ * 添加/编辑菜品
+ * 2026-10-25
+ */
+$r = $this->data->row; $cat = $r ? (int)$r->category_id : $this->data->cat;
+?>
+<form class="form" method="post" action="/dish/save" data-ajax>
+    <input type="hidden" name="id" value="<?=h($r->id ?? 0)?>">
+    <div class="card">
+        <label class="row"><span>菜品名称</span><input name="name" value="<?=h($r->name ?? '')?>" required maxlength="50"></label>
+        <label class="row"><span>分类</span>
+            <select name="category_id" required>
+                <option value="">请选择</option>
+                <?php foreach ($this->data->categories as $c): ?><option value="<?=h($c->id)?>" <?=$cat===(int)$c->id?'selected':''?>><?=h($c->name)?><?=(int)$c->status===1?'':'（已停用）'?></option><?php endforeach; ?>
+            </select>
+        </label>
+        <div class="two">
+            <label class="row"><span>价格(元)</span><input name="price" type="number" inputmode="decimal" step="0.01" min="0" required value="<?=h(isset($r->price) ? $this->yuan($r->price) : '')?>"></label>
+            <label class="row"><span>排序 <span class="muted">小的在前</span></span><input name="sort" type="number" inputmode="numeric" value="<?=h($r->sort ?? 0)?>"></label>
+        </div>
+        <div class="row"><span>图片</span><div class="upload-row">
+            <input name="image" id="dish-image" data-preview value="<?=h($r->image ?? '')?>" maxlength="255" placeholder="点右边上传图片" aria-label="图片地址">
+            <button type="button" class="btn sm" data-upload="dish" data-target="dish-image">上传</button>
+        </div></div>
+        <label class="row"><span>描述</span><input name="description" value="<?=h($r->description ?? '')?>" maxlength="100" placeholder="如 微辣、份量大"></label>
+        <div class="row"><span>状态</span><div class="checks">
+            <label><input type="checkbox" name="status" value="1" <?=(int)($r->status ?? 1)===1?'checked':''?>> 上架在售</label>
+        </div></div>
+        <?php if((int)($r->free_delivery ?? 0)===1): ?><p class="muted small">此菜品由平台设为「免配送费」</p><?php endif; ?>
+    </div>
+    <button class="btn primary block" type="submit">保存</button>
+</form>
+<?php if($r): ?>
+    <div class="actions"><button class="btn danger" data-post="/dish/del" data-id="<?=h($r->id)?>" data-confirm="确定删除「<?=h($r->name)?>」？">删除菜品</button></div>
+<?php endif; ?>

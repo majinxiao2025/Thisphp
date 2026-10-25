@@ -1,0 +1,102 @@
+<?php
+/**
+ * 店铺资料：商户自己能改 店名、logo、标签、营业时间/状态、电话、地址、资质
+ * 学校、食堂楼层、配送费、起送价、上下架等由平台在代理后台设置，这里只显示
+ * 数据：qd_shop(顾客端看得到，金额单位分) + qd_store(后台扩展表，id 与 qd_shop.id 相同)
+ * 2026-10-25
+ */
+class clr_shop extends controller
+{
+    public function __construct()
+    {
+        parent::__construct();
+        $this->user();
+        $this->data->tab = 'shop';
+    }
+
+    public function index()
+    {
+        $sid = $this->data->user->shop->id;
+        $this->syncExt($sid);
+        $this->data->row = $this->db->rows("select s.id,s.name,s.logo,s.tags,s.canteen,s.floor,
+                to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,
+                s.delivery_fee,s.min_order,s.is_open::int as is_open,s.status as shop_status,sc.name as school_name,
+                x.phone,x.address,x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
+            from qd_shop s left join qd_store x on x.id=s.id left join qd_school sc on sc.id=s.school_id where s.id=$sid")[0];
+        $this->page_view('店铺资料');
+    }
+
+    public function save()
+    {
+        $this->mustPost();
+        $sid = $this->data->user->shop->id;
+        $shop = [
+            'name'=>$this->str('name',50),
+            'logo'=>$this->str('logo'),
+            'tags'=>array_slice(array_values(array_filter(array_map(fn($t)=>mb_substr(trim($t),0,10),preg_split('/[,，]/',$this->str('tags',200))),fn($t)=>$t!=='')),0,10),
+            'open_time'=>$this->str('open_time',5),
+            'close_time'=>$this->str('close_time',5),
+            'is_open'=>$this->int('is_open') ? 'true' : 'false',
+        ];
+        $ext = [
+            'phone'=>$this->str('phone',20),
+            'address'=>$this->str('address'),
+            'business_name'=>$this->str('business_name',100),
+            'license_img'=>$this->str('license_img'),
+            'food_license_img'=>$this->str('food_license_img'),
+            'health_cert_img'=>$this->str('health_cert_img'),
+        ];
+        if($shop['name'] === ''){
+            $this->fail('请填写店名');
+        }
+        foreach (['open_time'=>'营业开始时间','close_time'=>'营业结束时间'] as $k=>$label){
+            if(!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$shop[$k])){
+                $this->fail("{$label}应为 时:分，如 10:00");
+            }
+        }
+        foreach (['logo'=>$shop['logo'],'license_img'=>$ext['license_img'],'food_license_img'=>$ext['food_license_img'],'health_cert_img'=>$ext['health_cert_img']] as $v){
+            if($v !== '' && !preg_match('#^(https?://|/)[^\s"<>]*$#',$v)){
+                $this->fail('图片地址需以 http(s):// 或 / 开头');
+            }
+        }
+        foreach (['food_license_end'=>'餐饮许可到期日','health_cert_end'=>'健康证到期日'] as $k=>$label){
+            $d = $this->str($k,10);
+            if($d !== '' && !$this->isDate($d)){
+                $this->fail("{$label}格式应为 2026-01-31");
+            }
+            $ext[$k] = $d !== '' ? $d : null;
+        }
+        //小程序商家列表用的 logo 缩略图，外链图片没有缩略图(空字符串)，顾客端会用原图
+        $shop['logo_thumb'] = $shop['logo'] !== '' ? inClass('thumb')->forUrl($shop['logo']) : '';
+        $this->syncExt($sid);
+        $db = $this->db;
+        $db->query('BEGIN');
+        if(!$db->update('shop',['id'=>$sid],$shop) || !$db->update('store',['id'=>$sid],$ext)){
+            $db->query('ROLLBACK');
+            $this->fail('保存失败');
+        }
+        $db->query('COMMIT');
+        $this->echo_json(['url'=>'/shop'],'已保存');
+    }
+
+    /**
+     * 营业中/休息 开关
+     */
+    public function toggle()
+    {
+        $this->mustPost();
+        if($this->str('field') !== 'is_open'){
+            $this->fail('字段错误');
+        }
+        $on = $this->int('value') ? 'true' : 'false';
+        $this->db->update('shop',['id'=>$this->data->user->shop->id],['is_open'=>$on]) ? $this->echo_json([],$on === 'true' ? '已开始营业' : '已暂停营业') : $this->fail('保存失败');
+    }
+
+    /**
+     * 还没有扩展记录的店铺补一行 qd_store(与代理后台一致，视为已审核)
+     */
+    private function syncExt(int $sid): void
+    {
+        $this->db->query("insert into qd_store (id,status) values ($sid,1) on conflict (id) do nothing");
+    }
+}

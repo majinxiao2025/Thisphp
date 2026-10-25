@@ -1,23 +1,40 @@
 <?php
 /**
- * Copyright © 2017-2025 Braveten Technology Co., Ltd.
- * Engineer: Makin
- * Date: 2025/10/9
- * Time: 11:55
- */ ?>
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="renderer" content="webkit"/>
-    <meta http-equiv="X-UA-Compatible" content="IE=Edge,chrome=1"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <title></title>
-</head>
-<body>
-hello world!
-<?php
-    print_r($this->data)
+ * 首页：本店概况
+ * 2026-10-25
+ */
+$u = $this->data->user; $s = $this->data->shop; $st = $this->data->stat;
+$missing = array_keys(array_filter(['营业执照'=>$s->license_img,'餐饮许可证'=>$s->food_license_img,'健康证'=>$s->health_cert_img],fn($v)=>$v===''));
+$expired = array_keys(array_filter(['餐饮许可证'=>$s->food_license_end,'健康证'=>$s->health_cert_end],fn($d)=>$d && $d < date('Y-m-d', strtotime('+30 days'))));
 ?>
-</body>
-</html>
+<div class="card">
+    <div class="shop-head">
+        <?php if($u->shop->logo): ?><img src="<?=h($u->shop->logo)?>" alt=""><?php else: ?><div class="ph"></div><?php endif; ?>
+        <div class="grow" style="flex:1;min-width:0">
+            <div class="name"><?=h($u->shop->name)?></div>
+            <div class="muted small">营业时间 <?=h($s->open_time)?> - <?=h($s->close_time)?></div>
+        </div>
+    </div>
+</div>
+<div class="cells">
+    <label class="cell">
+        <span class="grow"><b>营业状态</b><br><span class="muted small">关闭后顾客只能预约营业时段内送达</span></span>
+        <input class="switch" type="checkbox" data-toggle="/shop/toggle" data-id="0" data-field="is_open" <?=$u->shop->is_open===1?'checked':''?> aria-label="营业中">
+    </label>
+</div>
+<?php if($missing): ?><div class="notice">资质还没上传：<?=h(implode('、',$missing))?>，<a href="/shop#quals">去上传</a></div><?php endif; ?>
+<?php if($expired): ?><div class="notice"><?=h(implode('、',$expired))?> 已过期或 30 天内到期，请及时更新，<a href="/shop#quals">去更新</a></div><?php endif; ?>
+<div class="card">
+    <h2>菜品</h2>
+    <div class="stats">
+        <a href="/dish?status=1"><b><?=h($st->dish_on)?></b><span>在售</span></a>
+        <a href="/dish?status=0"><b><?=h($st->dish_off)?></b><span>已下架</span></a>
+        <a href="/dish/category"><b><?=h($st->cate_num)?></b><span>分类</span></a>
+    </div>
+    <?php if((int)$st->no_image > 0): ?><p class="muted small" style="margin:10px 0 0">有 <?=h($st->no_image)?> 个在售菜品还没有图片，有图的菜品更容易被点</p><?php endif; ?>
+</div>
+<div class="cells">
+    <a class="cell" href="/dish/edit"><span class="grow">添加菜品</span><span class="arrow">›</span></a>
+    <a class="cell" href="/dish/category"><span class="grow">分类管理</span><span class="arrow">›</span></a>
+    <a class="cell" href="/shop"><span class="grow">店铺资料</span><span class="arrow">›</span></a>
+</div>
