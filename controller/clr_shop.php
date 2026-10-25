@@ -23,8 +23,7 @@ class clr_shop extends controller
         if(!$schoolId){
             $this->echo_error('参数错误');
         }
-        $shops = $this->db->select('shop',"where school_id=$schoolId and status=1 order by sort,id",cls_qindian::SHOP_FIELDS);
-        $this->echo_json(array_map(fn($shop)=>$this->qindian->formatShop($shop),$shops));
+        $this->echo_json($this->qindian->shops($this->db,"and s.school_id=$schoolId"));
     }
 
     /**
@@ -33,7 +32,7 @@ class clr_shop extends controller
      */
     public function detail(): void
     {
-        $this->echo_json($this->qindian->formatShop($this->findShop()));
+        $this->echo_json($this->findShop());
     }
 
     /**
@@ -42,9 +41,11 @@ class clr_shop extends controller
      */
     public function menu(): void
     {
-        $shopId = (int)$this->findShop()->id;
+        $shopId = $this->findShop()['id'];
         $categories = $this->db->select('category',"where shop_id=$shopId and status=1 order by sort,id",'id,name');
-        $dishes = $this->db->select('dish',"where shop_id=$shopId and status=1 order by sort,id",'id,category_id,name,description,image,price,monthly_sales');
+        //菜品图优先用总后台生成的缩略图(thumb)，没有时用原图
+        $dishes = $this->db->select('dish',"where shop_id=$shopId and status=1 order by sort,id",
+            "id,category_id,name,description,coalesce(nullif(thumb,''),image) as image,price,monthly_sales,free_delivery");
 
         $dishGroup = [];
         foreach ($dishes as $dish){
@@ -55,6 +56,7 @@ class clr_shop extends controller
                 'image'=>$dish->image ?? '',
                 'price'=>(int)$dish->price,
                 'sales'=>(int)$dish->monthly_sales,
+                'freeDelivery'=>(int)$dish->free_delivery === 1, //购物车全是免配送费菜品时不收配送费
             ];
         }
         $data = [];
@@ -71,13 +73,13 @@ class clr_shop extends controller
     }
 
     /**
-     * 按 ?id= 查找平台状态正常的商家，找不到直接输出错误
-     * @return object
+     * 按 ?id= 查找顾客端可见的商家，找不到直接输出错误
+     * @return array cls_qindian::shop() 的结果
      */
-    private function findShop(): object
+    private function findShop(): array
     {
         $id = cls_qindian::toId(get('id'));
-        $shop = $id ? $this->db->select_one('shop',"where id=$id and status=1",cls_qindian::SHOP_FIELDS) : null;
+        $shop = $id ? $this->qindian->shop($this->db,$id) : null;
         if(!$shop){
             $this->echo_error('商家不存在',404);
         }

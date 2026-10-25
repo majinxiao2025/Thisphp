@@ -54,4 +54,21 @@ class clr_user extends controller
         }
         $this->echo_json(['token'=>$this->signUid($uid)]);
     }
+
+    /**
+     * 当前用户的个人资料
+     * GET /user/profile  请求头 X-Token
+     * 返回 {"taste": 口味偏好（上次下单的备注，确认订单页默认填入）}
+     * 2026-10-24
+     */
+    public function profile(): void
+    {
+        $uid = $this->tokenUid();
+        if(!$uid){
+            $this->echo_error('请先登录',401);
+        }
+        $this->echo_json([
+            'taste'=>(string)$this->db->select_one('user',['id'=>$uid],'taste'),
+        ]);
+    }
 }

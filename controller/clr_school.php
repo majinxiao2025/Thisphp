@@ -7,10 +7,12 @@ class clr_school extends controller
 {
     private const FIELDS = 'id,name,delivery_minutes,slot_minutes';
 
+    private cls_qindian $qindian;
+
     public function __construct()
     {
         parent::__construct();
-        inClass('qindian'); //加载 cls_qindian，下面用到它的静态方法
+        $this->qindian = inClass('qindian');
     }
 
     /**
@@ -63,21 +65,19 @@ class clr_school extends controller
     }
 
     /**
-     * 推荐商家，按学校 id 分组；只包含平台状态正常的商家
+     * 首页推荐商家，按学校 id 分组：总后台打开了「推荐」开关的可见商家，图片用商家 logo
      * @param int $schoolId 为 0 时查全部学校
      * @return array
      */
     private function recommendsBySchool(int $schoolId = 0): array
     {
-        $shopTable = $this->db->tablePre.'shop';
-        $where = "where shop_id in (select id from $shopTable where status=1)".($schoolId ? " and school_id=$schoolId" : '');
-        $rows = $this->db->select('recommend',"$where order by sort,id",'school_id,shop_id,title,image');
+        $where = 'and x.is_recommend=1'.($schoolId ? " and s.school_id=$schoolId" : '');
         $group = [];
-        foreach ($rows as $row){
-            $group[$row->school_id][] = [
-                'shopId'=>(int)$row->shop_id,
-                'title'=>$row->title,
-                'image'=>$row->image ?? '',
+        foreach ($this->qindian->shops($this->db,$where) as $shop){
+            $group[$shop['schoolId']][] = [
+                'shopId'=>$shop['id'],
+                'title'=>$shop['name'],
+                'image'=>$shop['logo'],
             ];
         }
         return $group;

@@ -5,9 +5,32 @@
  */
 class clr_order extends controller
 {
+    //每页订单数
+    private const PAGE_SIZE = 10;
+    //每个订单最多催单次数
+    private const MAX_REMIND = 3;
+    //订单列表的状态筛选：全部、待支付、进行中、已完成、已取消
+    private const STATUS_FILTER = [
+        'all'=>'',
+        'unpaid'=>'and o.status=0',
+        'doing'=>'and o.status in (1,2,3)',
+        'done'=>'and o.status=4',
+        'canceled'=>'and o.status=9',
+    ];
+    //状态编号与总后台一致：0待支付 1待接单 2已接单 3配送中 4已完成 9已取消
+    private const STATUS_TEXT = [0=>'待支付',1=>'待接单',2=>'已接单',3=>'配送中',4=>'已完成',9=>'已取消'];
+    //退款状态：0无 1申请中 2已退款 3已拒绝
+    private const REFUND_TEXT = [1=>'退款申请中',2=>'已退款',3=>'退款被拒绝'];
+
+    private cls_wxpay $wxpay;
+
     public function __construct()
     {
         parent::__construct();
+        inClass('qindian'); //加载 cls_qindian，下面用到它的静态方法
+        $this->wxpay = inClass('wxpay');
+        //先把超时未支付的订单取消，列表、详情、角标看到的都是最新状态
+        $this->wxpay->expireUnpaid($this->db);
     }
 
     /**
@@ -17,21 +40,18 @@ class clr_order extends controller
      *   "shopId": 1,
      *   "items": [{"id": 101, "count": 2}],
      *   "address": {"buildingId": 1, "floor": 3, "room": "302", "name": "张同学", "phone": "13800000000"},
-     *   "deliveryTime": "now",   // 或 "18:30"
+     *   "deliveryTime": "now",   // 或 "18:30"：预约下单后最近的这个时间，商家休息中时只能预约
      *   "remark": ""
      * }
      * 返回 {"orderId": 订单号, "payTotal": 应付金额(分)}
-     * TODO: 接入微信支付，目前订单创建后为待支付状态
+     * 订单创建后为待支付，小程序接着调 /pay/prepay 发起微信支付
      */
     public function create(): void
     {
         if($_SERVER['REQUEST_METHOD'] !== 'POST'){
             $this->echo_error('请求方式错误',405);
         }
-        $uid = $this->tokenUid();
-        if(!$uid){
-            $this->echo_error('请先登录',401);
-        }
+        $uid = $this->requireUid();
         $input = json();
         if(!is_object($input)){
             $this->echo_error('参数错误');
@@ -40,12 +60,9 @@ class clr_order extends controller
 
         //商家
         $shopId = cls_qindian::toId($input->shopId ?? null);
-        $shop = $shopId ? $this->db->select_one('shop',"where id=$shopId and status=1",cls_qindian::SHOP_FIELDS) : null;
+        $shop = $shopId ? $qindian->shop($this->db,$shopId) : null;
         if(!$shop){
             $this->echo_error('商家不存在',404);
-        }
-        if(!$qindian->isOpenNow($shop)){
-            $this->echo_error('商家休息中，暂不接单');
         }
 
         //菜品：同一菜品合并数量，每种 1~99 份
@@ -63,14 +80,18 @@ class clr_order extends controller
             $counts[$dishId] = ($counts[$dishId] ?? 0) + $count;
         }
         $dishIds = implode(',',array_keys($counts)); //都是 toId() 校验过的整数
-        $dishes = $this->db->select('dish',"where shop_id=$shopId and status=1 and id in ($dishIds)",'id,name,price');
+        $dishes = $this->db->select('dish',"where shop_id=$shopId and status=1 and id in ($dishIds)",'id,name,price,free_delivery');
         if(count($dishes) !== count($counts)){
             $this->echo_error('部分菜品已下架，请返回重新选择');
         }
         $itemsTotal = 0;
         $orderItems = [];
+        $allFreeDelivery = true; //全部是免配送费菜品才免配送费
         foreach ($dishes as $dish){
             $count = $counts[(int)$dish->id];
+            if((int)$dish->free_delivery !== 1){
+                $allFreeDelivery = false;
+            }
             $itemsTotal += (int)$dish->price * $count;
             $orderItems[] = [
                 'dish_id'=>(int)$dish->id,
@@ -79,7 +100,7 @@ class clr_order extends controller
                 'count'=>$count,
             ];
         }
-        if($itemsTotal < (int)$shop->min_order){
+        if($itemsTotal < $shop['minOrder']){
             $this->echo_error('未达到起送价');
         }
 
@@ -89,7 +110,7 @@ class clr_order extends controller
             $this->echo_error('请填写收货信息');
         }
         $buildingId = cls_qindian::toId($address->buildingId ?? null);
-        $schoolId = (int)$shop->school_id;
+        $schoolId = $shop['schoolId'];
         $building = $buildingId ? $this->db->select_one('building',"where id=$buildingId and school_id=$schoolId and status=1",'id,name,floors') : null;
         if(!$building){
             $this->echo_error('请选择宿舍楼');
@@ -110,9 +131,16 @@ class clr_order extends controller
         if(!is_string($phone) || !preg_match('/^1\d{10}$/',$phone)){
             $this->echo_error('请填写正确的手机号');
         }
+        //商家休息中也可以下单，但只能预约营业时段内的送达时间
         $deliveryTime = $input->deliveryTime ?? 'now';
         if(!is_string($deliveryTime) || !preg_match('/^(now|([01]\d|2[0-3]):[0-5]\d)$/',$deliveryTime)){
             $this->echo_error('送达时间错误');
+        }
+        if($deliveryTime === 'now' && !$shop['isOpen']){
+            $this->echo_error('商家休息中，请选择预约送达时间');
+        }
+        if($deliveryTime !== 'now' && !$qindian->inDeliveryPeriods($shop['businessPeriods'],$deliveryTime)){
+            $this->echo_error('请选择营业时间内的送达时间');
         }
         $remark = cls_qindian::text($input->remark ?? '',50);
         if($remark === null){
@@ -120,7 +148,7 @@ class clr_order extends controller
         }
 
         //订单和明细在同一个事务里写入
-        $deliveryFee = (int)$shop->delivery_fee;
+        $deliveryFee = $allFreeDelivery ? 0 : $shop['deliveryFee'];
         $payTotal = $itemsTotal + $deliveryFee;
         $orderNo = date('YmdHis').$this->RandInt(6);
         $this->db->query('BEGIN');
@@ -150,10 +178,277 @@ class clr_order extends controller
             $this->echo_error('下单失败，请重试',500);
         }
         $this->db->query('COMMIT');
+        //备注即口味偏好，保存到用户资料，下次下单默认填入；清空了也照样保存
+        $this->db->update('user',['id'=>$uid],['taste'=>$remark]);
 
         $this->echo_json([
             'orderId'=>$orderNo,
             'payTotal'=>$payTotal,
         ]);
+    }
+
+    /**
+     * 我的订单列表，按下单时间倒序
+     * GET /order/list?status=all|unpaid|doing|done|canceled&page=1
+     * 返回 {"list": [...], "hasMore": true}
+     */
+    public function list(): void
+    {
+        $uid = $this->requireUid();
+        $filter = self::STATUS_FILTER[get('status') ?? 'all'] ?? null;
+        if($filter === null){
+            $this->echo_error('参数错误');
+        }
+        $page = cls_qindian::toId(get('page') ?? '1') ?? 1;
+        $offset = ($page - 1) * self::PAGE_SIZE;
+        //多取一条判断是否还有下一页
+        $limit = self::PAGE_SIZE + 1;
+        $rows = $this->db->fetch_object($this->db->query('select '.self::ORDER_FIELDS.' from '.$this->orderFrom()
+            ." where o.user_id=$uid and o.type='takeout' $filter order by o.created_at desc,o.id desc limit $limit offset $offset"));
+        $hasMore = count($rows) > self::PAGE_SIZE;
+        $rows = array_slice($rows,0,self::PAGE_SIZE);
+        $items = $this->itemsByOrder(array_map(fn($row)=>(int)$row->id,$rows));
+        $this->echo_json([
+            'list'=>array_map(fn($row)=>$this->formatOrder($row,$items[(int)$row->id] ?? []),$rows),
+            'hasMore'=>$hasMore,
+        ]);
+    }
+
+    /**
+     * 订单详情
+     * GET /order/detail?orderNo=订单号
+     */
+    public function detail(): void
+    {
+        $order = $this->findOrder(get('orderNo'));
+        $this->echo_json($this->formatOrder($order,$this->itemsByOrder([(int)$order->id])[(int)$order->id] ?? [],true));
+    }
+
+    /**
+     * 各状态订单数，会员中心的订单入口显示角标用
+     * GET /order/summary
+     * 返回 {"unpaid": 待支付数, "doing": 进行中数}
+     */
+    public function summary(): void
+    {
+        $uid = $this->requireUid();
+        $row = $this->db->fetch_object($this->db->query('select count(*) filter (where status=0) as unpaid,count(*) filter (where status in (1,2,3)) as doing from '
+            .$this->db->tablePre."order where user_id=$uid and type='takeout'"))[0] ?? null;
+        $this->echo_json([
+            'unpaid'=>(int)($row->unpaid ?? 0),
+            'doing'=>(int)($row->doing ?? 0),
+        ]);
+    }
+
+    /**
+     * 首页的订单状态条：最近 24 小时内下的、还没结束的订单（待支付到配送中），最新的在前，最多 3 个
+     * 还没接入支付，待支付的订单会一直留着，所以只看 24 小时内的
+     * GET /order/active
+     * 返回 {"list": [...列表格式], "count": 进行中的订单数}
+     */
+    public function active(): void
+    {
+        $uid = $this->requireUid();
+        $where = "o.user_id=$uid and o.type='takeout' and o.status in (0,1,2,3) and o.created_at > now() - interval '24 hours'";
+        $rows = $this->db->fetch_object($this->db->query('select '.self::ORDER_FIELDS.' from '.$this->orderFrom()
+            ." where $where order by o.created_at desc,o.id desc limit 3"));
+        $count = (int)$this->db->fetch_object($this->db->query('select count(*) as n from '.$this->orderFrom()." where $where"))[0]->n;
+        $items = $this->itemsByOrder(array_map(fn($row)=>(int)$row->id,$rows));
+        $this->echo_json([
+            'list'=>array_map(fn($row)=>$this->formatOrder($row,$items[(int)$row->id] ?? []),$rows),
+            'count'=>$count,
+        ]);
+    }
+
+    /**
+     * 取消订单：只能取消还没付款的订单（待支付，或待接单但没有付款记录）；已付款的需要联系商家退款
+     * POST /order/cancel  {"orderNo": "订单号"}
+     */
+    public function cancel(): void
+    {
+        $order = $this->findOrder(json()->orderNo ?? null,true);
+        $n = $this->db->update('order',"where id=$order->id and (status=0 or (status=1 and paid_at is null))",
+            ['status'=>9,'canceled_at'=>date('c')]);
+        if($n !== 1){
+            $this->echo_error('订单当前状态不能取消，请联系商家');
+        }
+        //微信那边也关单，取消后就付不了款了
+        if($this->wxpay->enabled()){
+            $this->wxpay->close($order->order_no);
+        }
+        $this->echo_json(null);
+    }
+
+    /**
+     * 催单：商家接单前后、配送中都可以催，每单最多 MAX_REMIND 次；总后台按 is_remind 提醒
+     * POST /order/remind  {"orderNo": "订单号"}
+     */
+    public function remind(): void
+    {
+        $order = $this->findOrder(json()->orderNo ?? null,true);
+        if(!in_array((int)$order->status,[1,2,3],true)){
+            $this->echo_error('订单当前状态不能催单');
+        }
+        if((int)$order->remind_count >= self::MAX_REMIND){
+            $this->echo_error('已经催过了，商家正在加急处理');
+        }
+        $this->db->query('update '.$this->db->tablePre."order set is_remind=1,remind_count=remind_count+1 where id=$order->id and status in (1,2,3)");
+        $this->echo_json(null);
+    }
+
+    //订单查询字段（o=qd_order、s=qd_shop、x=qd_store）
+    private const ORDER_FIELDS = "o.id,o.order_no,o.shop_id,s.name as shop_name,coalesce(nullif(s.logo_thumb,''),s.logo) as shop_logo,x.phone as shop_phone,"
+        ."o.items_total,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,o.contact_name,o.contact_phone,o.delivery_time,o.remark,"
+        ."o.status,o.deliveryer_id,o.refund_status,o.refund_amount,o.remind_count,o.paid_at is not null as paid,"
+        ."extract(epoch from o.created_at)::bigint as created_ts,"
+        ."to_char(o.created_at,'YYYY-MM-DD HH24:MI') as created_at,to_char(o.paid_at,'YYYY-MM-DD HH24:MI') as paid_at,"
+        ."to_char(o.accepted_at,'YYYY-MM-DD HH24:MI') as accepted_at,to_char(o.picked_at,'YYYY-MM-DD HH24:MI') as picked_at,"
+        ."to_char(o.finished_at,'YYYY-MM-DD HH24:MI') as finished_at,to_char(o.canceled_at,'YYYY-MM-DD HH24:MI') as canceled_at";
+
+    private function orderFrom(): string
+    {
+        $pre = $this->db->tablePre;
+        return "{$pre}order o join {$pre}shop s on s.id=o.shop_id left join {$pre}store x on x.id=o.shop_id";
+    }
+
+    /**
+     * 当前用户的订单，找不到直接输出错误
+     * @param mixed $orderNo
+     * @param bool $post 是否要求 POST（改订单状态的操作）
+     * @return object ORDER_FIELDS 查询结果
+     */
+    private function findOrder(mixed $orderNo, bool $post = false): object
+    {
+        if($post && $_SERVER['REQUEST_METHOD'] !== 'POST'){
+            $this->echo_error('请求方式错误',405);
+        }
+        $uid = $this->requireUid();
+        if(!is_string($orderNo) || !preg_match('/^\d{1,32}$/',$orderNo)){
+            $this->echo_error('参数错误');
+        }
+        //order_no 已校验为纯数字
+        $order = $this->db->fetch_object($this->db->query('select '.self::ORDER_FIELDS.' from '.$this->orderFrom()
+            ." where o.order_no='$orderNo' and o.user_id=$uid"))[0] ?? null;
+        if(!$order){
+            $this->echo_error('订单不存在',404);
+        }
+        return $order;
+    }
+
+    /**
+     * 订单明细，按订单 id 分组
+     * @param int[] $orderIds
+     * @return array
+     */
+    private function itemsByOrder(array $orderIds): array
+    {
+        if(!$orderIds){
+            return [];
+        }
+        $ids = implode(',',$orderIds); //都是整数
+        $group = [];
+        foreach ($this->db->select('order_item',"where order_id in ($ids) order by id",'order_id,dish_id,name,price,count') as $row){
+            $group[(int)$row->order_id][] = [
+                'dishId'=>(int)$row->dish_id,
+                'name'=>$row->name,
+                'price'=>(int)$row->price,
+                'count'=>(int)$row->count,
+            ];
+        }
+        return $group;
+    }
+
+    /**
+     * 订单输出格式，金额单位为分
+     * @param object $order ORDER_FIELDS 查询结果
+     * @param array $items 订单明细
+     * @param bool $detail 是否输出详情页才用到的字段
+     * @return array
+     */
+    private function formatOrder(object $order, array $items, bool $detail = false): array
+    {
+        $status = (int)$order->status;
+        $paid = $order->paid === 't';
+        $data = [
+            'orderNo'=>$order->order_no,
+            'shopId'=>(int)$order->shop_id,
+            'shopName'=>$order->shop_name,
+            'shopLogo'=>$order->shop_logo ?? '',
+            'items'=>$items,
+            'itemCount'=>array_sum(array_column($items,'count')),
+            'payTotal'=>(int)$order->pay_total,
+            'status'=>$status,
+            'statusText'=>self::STATUS_TEXT[$status] ?? '处理中',
+            'refundText'=>self::REFUND_TEXT[(int)$order->refund_status] ?? '',
+            'createdAt'=>$order->created_at,
+            'deliveryTime'=>$order->delivery_time,
+            //可以进行的操作
+            'canPay'=>$status === 0 && $this->wxpay->enabled(),
+            'canCancel'=>$status === 0 || ($status === 1 && !$paid),
+            'canRemind'=>in_array($status,[1,2,3],true) && (int)$order->remind_count < self::MAX_REMIND,
+        ];
+        if($detail){
+            $data += [
+                'statusHint'=>$this->statusHint($status,(int)$order->deliveryer_id > 0,(int)$order->created_ts),
+                'itemsTotal'=>(int)$order->items_total,
+                'deliveryFee'=>(int)$order->delivery_fee,
+                'refundAmount'=>(int)$order->refund_amount,
+                'shopPhone'=>$order->shop_phone ?? '',
+                'address'=>[
+                    'buildingName'=>$order->building_name,
+                    'floor'=>(int)$order->floor,
+                    'room'=>$order->room,
+                    'name'=>$order->contact_name,
+                    'phone'=>$order->contact_phone,
+                ],
+                'remark'=>$order->remark ?? '',
+                'remindCount'=>(int)$order->remind_count,
+                //订单进度，没有发生的节点为 null
+                'times'=>[
+                    'created'=>$order->created_at,
+                    'paid'=>$order->paid_at,
+                    'accepted'=>$order->accepted_at,
+                    'picked'=>$order->picked_at,
+                    'finished'=>$order->finished_at,
+                    'canceled'=>$order->canceled_at,
+                ],
+            ];
+        }
+        return $data;
+    }
+
+    /**
+     * 订单详情页状态下方的说明文字
+     * @param int $status
+     * @param bool $hasDeliveryer 是否已指派配送员
+     * @param int $createdTs 下单时间戳，用来算支付截止时间
+     * @return string
+     */
+    private function statusHint(int $status, bool $hasDeliveryer, int $createdTs): string
+    {
+        return match($status){
+            0=>$this->wxpay->enabled()
+                ? '请在 '.date('H:i',$createdTs + $this->wxpay->unpaidMinutes() * 60).' 前完成支付，超时订单将自动取消'
+                : '订单已提交，在线支付即将开通，请留意商家确认',
+            1=>'等待商家接单',
+            2=>$hasDeliveryer ? '骑手正在赶往商家取餐' : '商家已接单，正在备餐',
+            3=>'骑手正在送餐，请保持电话畅通',
+            4=>'订单已送达，祝您用餐愉快',
+            9=>'订单已取消',
+            default=>'',
+        };
+    }
+
+    /**
+     * 当前登录用户 id，没登录直接输出 401
+     * @return int
+     */
+    private function requireUid(): int
+    {
+        $uid = $this->tokenUid();
+        if(!$uid){
+            $this->echo_error('请先登录',401);
+        }
+        return $uid;
     }
 }

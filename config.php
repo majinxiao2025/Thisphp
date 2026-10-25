@@ -47,6 +47,22 @@ $config = (object)[
         'appid'=>'wxce0b2ea36a6e6efd',
         'secret'=>'',
     ],
+    //微信支付（小程序支付，APIv3）：凭证没配齐时支付功能整体关闭，见 cls_wxpay::enabled()
+    //APIv3 密钥只放 config.local.php；私钥和公钥文件放服务器 /etc/qindian/wxpay/（root:daemon 640，不在网站目录）
+    'wxpay'=>(object)[
+        'mchid'=>'1751933169',
+        //商户 API 证书序列号：商户平台 → 账户中心 → API 安全 → 管理证书
+        'serial'=>'128992BC35D99FF9920223B6488ABEABFB6493B6',
+        //APIv3 密钥（32 位），在 config.local.php 中设置
+        'api_v3_key'=>'',
+        'key_path'=>'/etc/qindian/wxpay/apiclient_key.pem',
+        //微信支付公钥和公钥 ID，用来验证微信支付的响应和回调签名
+        'pub_key_path'=>'/etc/qindian/wxpay/pub_key.pem',
+        'pub_key_id'=>'PUB_KEY_ID_0117519331692026102500381666001203',
+        'notify_url'=>'https://api.qindian.link/pay/notify',
+        //下单后多少分钟内未支付自动取消，微信那边同时不再接受支付
+        'unpaid_minutes'=>15,
+    ],
     //Meilisearch 前台检索：key 请使用只有 search 权限的 key，不要用 master key
     'meilisearch'=>(object)[
         'url'=>'http://127.0.0.1:7700',

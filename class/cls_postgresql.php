@@ -14,20 +14,20 @@ class cls_postgresql
     public \PgSql\Connection|false $conn;
     public string $nin_field='';
     public string $nin=''; //供not in 所使用的值
-    public string $tablePre = 'bt_';
+    public string $tablePre = 'qd_';
     public int $limit = 0;
     public int $zpage = 30; //默认最大页数
     public int $getInsertId = 0;
     public string $queryString = ''; //供外部调用查看的SQL串
     //当前连的是哪个库(master()/user()/switchDb() 会更新它)，被别处调用的共用逻辑可以先记下原来的库，用完再切回去
-    public string $currentDb = 'btba';
+    public string $currentDb = 'qindian';
     //创建它的 controller 实例(controller::__construct() 回填)，翻页超出范围时借它调 not404()
     public mixed $owner = null;
     private string $host = 'localhost';
     private int $port = 5432;
-    private string $masterDb = 'btba';
+    private string $masterDb = 'qindian';
     private string $user = 'daemon';
-    private string $password = '';
+    private string $password = 'makin123.';
     public function __construct()
     {
         //优先使用 config.php 中的 db 配置，没有配置时沿用上面的默认值

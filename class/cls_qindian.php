@@ -1,14 +1,95 @@
 <?php
 /**
- * 亲点外卖公用逻辑：参数校验、商家数据格式化
+ * 亲点外卖公用逻辑：参数校验、商家查询和格式化
  * 接口输出字段与小程序 services/api.js 约定的格式保持一致（驼峰命名，金额单位为分）
+ * 商家数据以 qd_shop 为准，总后台的扩展信息在 qd_store（id 与 qd_shop.id 相同，可能还没有记录）
  * 2026-10-22
  */
 class cls_qindian
 {
-    //商家查询字段：tags 转成 JSON 才能被 fetch_object 正确解析成数组
-    public const SHOP_FIELDS = "id,school_id,name,logo,rating,monthly_sales,avg_price,canteen,floor,to_json(tags) as tags,"
-        ."to_char(open_time,'HH24:MI') as open_time,to_char(close_time,'HH24:MI') as close_time,delivery_fee,min_order,is_open";
+    //商家查询字段（表别名 s=qd_shop、x=qd_store）：tags 转成 JSON 才能被 fetch_object 正确解析成数组
+    //logo 优先用总后台生成的缩略图(logo_thumb)，没有时用原图
+    public const SHOP_FIELDS = "s.id,s.school_id,s.name,coalesce(nullif(s.logo_thumb,''),s.logo) as logo,s.rating,s.monthly_sales,s.avg_price,s.canteen,s.floor,to_json(s.tags) as tags,"
+        ."to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,s.delivery_fee,s.min_order,s.is_open,"
+        ."coalesce(x.show_sales,1) as show_sales";
+
+    //顾客端可见的商家：上架（总后台审核不通过、隐藏、注销、删除时会同步下架），并且没有被总后台审核拦下或删除
+    //总后台的「显示」开关(x.is_show)暂不使用：导入的数据大多是关闭状态，等后台核对后再启用 2026-10-23
+    public const SHOP_VISIBLE = 's.status=1 and (x.id is null or (x.status=1 and x.deleted_at is null))';
+
+    //排序：总后台置顶的在前，然后按排序号、热度
+    public const SHOP_ORDER = 'order by coalesce(x.is_top,0) desc,s.sort,coalesce(x.hot,0) desc,s.id';
+
+    /**
+     * 商家查询的 from 部分，配合 cls_postgresql::select() 使用（它会在前面加表前缀）
+     * @param cls_postgresql $db
+     * @return string
+     */
+    public static function shopFrom(cls_postgresql $db): string
+    {
+        return 'shop s left join '.$db->tablePre.'store x on x.id=s.id';
+    }
+
+    /**
+     * 查询可见的商家并格式化
+     * @param cls_postgresql $db
+     * @param string $where 额外条件（and 开头，只能拼校验过的整数）
+     * @return array formatShop() 的结果列表
+     */
+    public function shops(cls_postgresql $db, string $where = ''): array
+    {
+        $rows = $db->select(self::shopFrom($db),'where '.self::SHOP_VISIBLE." $where ".self::SHOP_ORDER,self::SHOP_FIELDS);
+        $periods = $this->periodsByShop($db,array_map(fn($row)=>(int)$row->id,$rows));
+        return array_map(fn($row)=>$this->formatShop($row,$periods[(int)$row->id] ?? null),$rows);
+    }
+
+    /**
+     * 单个可见的商家，找不到返回 null
+     * @param cls_postgresql $db
+     * @param int $id
+     * @return array|null
+     */
+    public function shop(cls_postgresql $db, int $id): ?array
+    {
+        return $this->shops($db,"and s.id=$id")[0] ?? null;
+    }
+
+    /**
+     * 营业时段：总后台「营业时间设置」(qd_business_time) 里配了的按配置的时段，否则用 qd_shop 的开始/结束时间
+     * @param cls_postgresql $db
+     * @param int[] $shopIds
+     * @return array 商家 id => [['start'=>'10:00','end'=>'13:00'], ...]，没有配置的商家不在结果里
+     */
+    private function periodsByShop(cls_postgresql $db, array $shopIds): array
+    {
+        if(!$shopIds){
+            return [];
+        }
+        $ids = implode(',',$shopIds); //都是整数
+        $rows = $db->select('business_time',"where store_id in ($ids) order by store_id,start_time",'store_id,start_time,end_time');
+        $group = [];
+        foreach ($rows as $row){
+            $start = self::clock($row->start_time);
+            $end = self::clock($row->end_time);
+            if($start !== null && $end !== null){
+                $group[(int)$row->store_id][] = ['start'=>$start,'end'=>$end];
+            }
+        }
+        return $group;
+    }
+
+    /**
+     * 把 9:00、09:00:00 等写法规范成 HH:MM，不合法返回 null
+     * @param mixed $val
+     * @return string|null
+     */
+    private static function clock(mixed $val): ?string
+    {
+        if(is_string($val) && preg_match('/^([01]?\d|2[0-3]):([0-5]\d)(:\d\d)?$/',trim($val),$m)){
+            return sprintf('%02d:%s',$m[1],$m[2]);
+        }
+        return null;
+    }
 
     /**
      * 正整数 id，非法时返回 null；结果可以直接拼进 SQL
@@ -42,47 +123,69 @@ class cls_qindian
     }
 
     /**
-     * 商家当前是否接单：商户后台营业开关打开，并且在营业时间内
-     * close_time 小于 open_time 表示营业到次日，两者相等表示全天营业
-     * @param object $shop SHOP_FIELDS 查询结果
+     * 现在是否在某个营业时段内
+     * 时段结束时间小于开始时间表示营业到次日，两者相等表示全天营业
+     * @param array $periods [['start'=>'10:00','end'=>'22:00'], ...]
      * @return bool
      */
-    public function isOpenNow(object $shop): bool
+    private function inPeriods(array $periods): bool
     {
-        if($shop->is_open !== 't'){
-            return false;
-        }
         $now = date('H:i');
-        $open = $shop->open_time;
-        $close = $shop->close_time;
-        if($open === $close){
-            return true;
+        foreach ($periods as ['start'=>$start,'end'=>$end]){
+            if($start === $end
+                || ($start < $end ? ($now >= $start && $now < $end) : ($now >= $start || $now < $end))){
+                return true;
+            }
         }
-        return $open < $close ? ($now >= $open && $now < $close) : ($now >= $open || $now < $close);
+        return false;
+    }
+
+    /**
+     * 预约送达时间是否在营业时段内（含结束时间）
+     * HH:MM 没有日期，表示下单后最近的这个时间：休息中的商家可以预订营业后送达，可能是第二天
+     * @param array $periods [['start'=>'10:00','end'=>'22:00'], ...]
+     * @param string $time HH:MM
+     * @return bool
+     */
+    public function inDeliveryPeriods(array $periods, string $time): bool
+    {
+        foreach ($periods as ['start'=>$start,'end'=>$end]){
+            if($start === $end
+                || ($start < $end ? ($time >= $start && $time <= $end) : ($time >= $start || $time <= $end))){
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
      * 商家输出格式，对应小程序 services/api.js 的 getShops
+     * - monthlySales 为 null 表示总后台关闭了「销量显示」
+     * - businessPeriods 为营业时段，businessHours 为展示用的文字
+     * - isOpen 为当前是否接单：商户后台营业开关打开，并且在营业时段内
      * @param object $shop SHOP_FIELDS 查询结果
+     * @param array|null $periods 总后台配置的营业时段，没有配置时传 null
      * @return array
      */
-    public function formatShop(object $shop): array
+    private function formatShop(object $shop, ?array $periods): array
     {
+        $periods ??= [['start'=>$shop->open_time,'end'=>$shop->close_time]];
         return [
             'id'=>(int)$shop->id,
             'schoolId'=>(int)$shop->school_id,
             'name'=>$shop->name,
             'logo'=>$shop->logo ?? '',
             'rating'=>(float)$shop->rating,
-            'monthlySales'=>(int)$shop->monthly_sales,
+            'monthlySales'=>(int)$shop->show_sales === 1 ? (int)$shop->monthly_sales : null,
             'avgPrice'=>(int)$shop->avg_price,
             'canteen'=>$shop->canteen ?? '',
             'floor'=>$shop->floor ?? '',
             'tags'=>is_array($shop->tags) ? $shop->tags : [],
-            'businessHours'=>$shop->open_time.'-'.$shop->close_time,
+            'businessHours'=>implode(' ',array_map(fn($p)=>$p['start'].'-'.$p['end'],$periods)),
+            'businessPeriods'=>$periods,
             'deliveryFee'=>(int)$shop->delivery_fee,
             'minOrder'=>(int)$shop->min_order,
-            'isOpen'=>$this->isOpenNow($shop),
+            'isOpen'=>$shop->is_open === 't' && $this->inPeriods($periods),
         ];
     }
 }

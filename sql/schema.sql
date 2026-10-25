@@ -31,6 +31,7 @@ create table qd_shop (
     school_id     int          not null references qd_school (id),
     name          varchar(50)  not null,
     logo          varchar(255) not null default '',
+    logo_thumb    varchar(255) not null default '', -- logo 缩略图，总后台保存时生成，为空时用 logo
     rating        numeric(2, 1) not null default 5.0,
     monthly_sales int          not null default 0,
     avg_price     int          not null default 0, -- 人均价，单位分
@@ -77,10 +78,12 @@ create table qd_dish (
     name          varchar(50)  not null,
     description   varchar(100) not null default '',
     image         varchar(255) not null default '',
+    thumb         varchar(255) not null default '', -- 菜品图缩略图，总后台保存时生成，为空时用 image
     price         int          not null check (price >= 0),
     monthly_sales int          not null default 0,
     sort          int          not null default 0,
-    status        smallint     not null default 1 -- 1 上架 0 下架
+    status        smallint     not null default 1, -- 1 上架 0 下架
+    free_delivery smallint     not null default 0  -- 1 免配送费：订单里全是这类菜品时不收配送费
 );
 create index on qd_dish (shop_id);
 
@@ -88,9 +91,26 @@ create index on qd_dish (shop_id);
 create table qd_user (
     id            serial primary key,
     openid        varchar(64) not null unique,
+    taste         varchar(50) not null default '', -- 口味偏好：每次下单时保存的备注，下次下单默认填入
     created_at    timestamptz not null default now(),
     last_login_at timestamptz not null default now()
 );
+
+-- 用户的收货地址簿，下单时选一个，订单里保存的是地址快照
+create table qd_address (
+    id            serial primary key,
+    user_id       int         not null references qd_user (id),
+    school_id     int         not null references qd_school (id),
+    building_id   int         not null references qd_building (id),
+    floor         smallint    not null check (floor > 0),
+    room          varchar(10) not null,
+    contact_name  varchar(20) not null,
+    contact_phone varchar(11) not null,
+    is_default    boolean     not null default false, -- 每个用户最多一个默认地址
+    created_at    timestamptz not null default now(),
+    updated_at    timestamptz not null default now()
+);
+create index on qd_address (user_id);
 
 -- 订单
 create table qd_order (
@@ -113,7 +133,8 @@ create table qd_order (
     remark        varchar(50)  not null default '',
     status        smallint     not null default 0, -- 0 待支付 1 待接单 2 已接单 3 配送中 4 已完成 9 已取消
     created_at    timestamptz  not null default now(),
-    paid_at       timestamptz
+    paid_at       timestamptz,
+    transaction_id varchar(32) not null default '' -- 微信支付订单号，退款和对账用
 );
 create index on qd_order (user_id, created_at desc);
 create index on qd_order (shop_id, created_at desc);
