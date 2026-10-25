@@ -22,3 +22,4 @@
     <span class="side right"></span>
 </header>
 <main class="main">
+<?php if(is_array($this->data->flash ?? null)): ?><div class="notice<?=!empty($this->data->flash['ok'])?' ok':''?>"><?=h($this->data->flash['msg'] ?? '')?></div><?php endif; ?>

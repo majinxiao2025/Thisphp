@@ -40,6 +40,7 @@ a{color:var(--primary);text-decoration:none}
 .stats b{display:block;font-size:22px;color:var(--primary)}
 .stats span{font-size:12px;color:var(--muted)}
 .notice{padding:10px 12px;border-radius:8px;background:#fff7e6;color:#8a5a00;font-size:13px;margin-bottom:12px}
+.notice.ok{background:#eaf7ee;color:#2f7a45}
 
 /* 按钮 */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:40px;padding:0 16px;border:1px solid var(--border);border-radius:20px;background:#fff;color:var(--text);font-size:15px;cursor:pointer}

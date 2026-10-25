@@ -505,6 +505,9 @@ class controller extends core
     {
         $this->data->title = $title;
         $this->data->csrf = $this->csrf();
+        //上一个操作留下的一次性提示(如保存打印机后芯烨云的添加结果)，显示一次就清掉
+        $this->data->flash = $_SESSION['flash'] ?? null;
+        unset($_SESSION['flash']);
         $this->view('common/header');
         $this->view($filename);
         $this->view('common/footer');

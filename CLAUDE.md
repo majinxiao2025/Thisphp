@@ -80,3 +80,4 @@ php -l path/to/file.php
 - 图片上传 `/upload/image?dir=dish|shop` 和代理后台存同一个目录（`config->upload->dir` 指向 `../global_admin/external/static/uploads/`，地址用 super.qindian.link），保存菜品/logo 时用 `cls_thumb` 生成小程序缩略图（`qd_dish.thumb`、`qd_shop.logo_thumb`）。
 - 页面用 `$this->page_view('标题')`（`common/header` 顶栏 + `common/footer` 底部导航），控制器设 `$this->data->tab` 高亮底部导航、`$this->data->back` 显示返回。视图是在 `core::view()` 里 include 的，视图里调用控制器方法用 `$this->`，不要用 `self::`。
 - 前端交互 `external/static/js/shop.js` 与代理后台 `admin.js` 相同：`data-ajax`、`data-post`、`data-toggle`、`data-upload`、`data-preview`；样式 `external/static/css/shop.css`（手机优先）。
+- 打印机（`clr_printer`，`qd_printer.store_id` = 店铺 id）：商户可增删改、启停本店打印机；机器号(sn)全库唯一，防止绑走别家的打印机；密钥编辑时留空不改。自动打印由顾客端 api 负责（`../api` 的 `cls_printer`，只支持芯烨云 brand=xinye），芯烨云打印机保存时由 `clr_printer::bind()` 自动添加到平台的芯烨开发者账号（`cls_xpyun`，与 api 同一账号；UserKEY 在服务器的 `config.local.php`，不进 git），再查一次状态，结果用一次性提示 `$_SESSION['flash']` 显示在列表页顶部（`page_view()` 取出、`common/header` 显示）。

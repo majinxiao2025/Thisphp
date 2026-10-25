@@ -17,7 +17,7 @@ foreach ($siteRoots as $r) {
 }
 $siteWww = 'https://www.'.$siteRoot.'/';
 
-return (object)[
+$config = (object)[
     'version'=>'1.0',
     //视图文件扩展名
     'view_ext'=>'',//.min.php
@@ -74,4 +74,19 @@ return (object)[
         'url'=>'https://super.qindian.link/external/static/uploads/',
         'max_bytes'=>5*1024*1024,
     ],
+    //芯烨云打印开放平台(与 ../api 同一个开发者账号)：商户保存打印机时自动添加到这个账号下，才能打印订单小票
+    'xpyun'=>(object)[
+        'user'=>'790709592@qq.com',
+        //开发者 UserKEY，在 config.local.php 中设置
+        'user_key'=>'',
+    ],
 ];
+
+/* 密钥等不能进 git 的配置放在 config.local.php(只存在于服务器上，已加入 .gitignore)，在这里覆盖上面的值，例如：
+   <?php
+   $config->xpyun->user_key = '...';
+   .htaccess 禁止直接访问 index.php 以外的 .php */
+if (is_file(__DIR__.'/config.local.php')) {
+    require __DIR__.'/config.local.php';
+}
+return $config;
