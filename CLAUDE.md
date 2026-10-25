@@ -101,6 +101,8 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 
 - 商户以顾客端的 `qd_shop` 为准（店名、学校、食堂、营业时间、配送费、起送价、上下架，金额单位**分**）；`qd_store` 是后台扩展表，`id` 与 `qd_shop.id` 相同，存审核、资质、余额、提现、分账、回收站等。商户查询统一用 `clr_merchant::FROM`（`qd_shop s left join qd_store x ...`），没有扩展记录的店铺由 `syncExt()` 补上。
 - 订单直接用顾客端的 `qd_order` / `qd_order_item`（金额单位**分**，页面用 `cls_order::yuan()` 换算，表单用 `cls_order::cents()` 存）。状态编号与顾客端一致：0待支付 1待接单 2已接单（已指派配送员显示"待取货"）3配送中 4已完成 9已取消；是否支付看 `paid_at`。后台需要的列（配送员、退款、分账金额、各节点时间、订单类型等）由 `sql/batch7_shop_order.sql` 加在 `qd_order` 上。
+- 菜品 `qd_dish.free_delivery`（1 免配送费，`sql/batch9_free_delivery.sql`）：顾客端 api 下单时购物车**全部**是免配送费菜品才不收配送费（`api/controller/clr_order.php`），菜单接口返回 `freeDelivery`。
 - 余额（`qd_store.balance` 等）单位是元；订单分账入账时把分换算成元（`cls_account::settleOrder()`）。
+- 缩略图：顾客端小程序的菜品图、商户 logo 用 `qd_dish.thumb`、`qd_shop.logo_thumb`（`sql/batch8_thumb.sql`）。`class/cls_thumb.php` 生成 240x240 居中裁剪的 JPEG，原图名加 `_s`；`forUrl()` 只处理本站上传目录里的图片，外链或超过 5000 万像素的图返回空字符串，顾客端退回用原图。上传 dish/shop 图片时预先生成，`clr_dish`/`clr_merchant` 保存时写入字段；已有图片用 `sudo -u daemon php tools/make_thumbs.php` 补齐（只处理缩略图为空的记录，可重复执行）。以后新增写菜品图或 logo 的地方，也要同时写缩略图字段。
 - 改线上库前先备份到服务器 `/root/db_backup/`，SQL 以 `SET ROLE daemon` 在单个事务里执行（见各 `sql/batch*.sql` 文件头）。
 

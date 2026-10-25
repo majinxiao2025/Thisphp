@@ -85,6 +85,7 @@ class clr_dish extends controller
             'monthly_sales'=>max(0,$this->int('monthly_sales')),
             'sort'=>$this->int('sort'),
             'status'=>$this->int('status') ? 1 : 0,
+            'free_delivery'=>$this->int('free_delivery') ? 1 : 0,
         ];
         if($data['name'] === ''){
             $this->fail('请填写菜品名称');
@@ -95,6 +96,8 @@ class clr_dish extends controller
         if($data['image'] !== '' && !preg_match('#^(https?://|/)[^\s"<>]*$#',$data['image'])){
             $this->fail('图片地址需以 http(s):// 或 / 开头');
         }
+        //小程序菜单用的缩略图，外链图片没有缩略图(空字符串)，顾客端会用原图
+        $data['thumb'] = $data['image'] !== '' ? inClass('thumb')->forUrl($data['image']) : '';
         if($id){
             $this->db->update('dish',['id'=>$id],$data);
         }else{
@@ -104,15 +107,16 @@ class clr_dish extends controller
     }
 
     /**
-     * 列表上的上下架开关
+     * 列表上的上下架、免配送费开关
      */
     public function toggle()
     {
         $this->mustPost();
-        if($this->str('field') !== 'status'){
+        $field = $this->str('field');
+        if(!in_array($field,['status','free_delivery'],true)){
             $this->fail('字段错误');
         }
-        $n = $this->db->update('dish',['id'=>$this->int('id')],['status'=>$this->int('value') ? 1 : 0]);
+        $n = $this->db->update('dish',['id'=>$this->int('id')],[$field=>$this->int('value') ? 1 : 0]);
         $n ? $this->echo_json([],'已保存') : $this->fail('菜品不存在');
     }
 

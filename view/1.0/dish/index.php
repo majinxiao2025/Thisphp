@@ -76,7 +76,7 @@ $f = $this->data->f; $shop = $this->data->shop; $y = fn($c) => cls_order::yuan($
     <div class="toolbar"><a class="btn primary" href="/dish/edit?shop_id=<?=h($shop->id)?>">添加菜品</a></div>
     <div class="table-wrap">
         <table>
-            <tr><th>图片</th><th>菜品名称</th><th>分类</th><th>价格</th><th>月销</th><th>排序</th><th>上架</th><th>操作</th></tr>
+            <tr><th>图片</th><th>菜品名称</th><th>分类</th><th>价格</th><th>月销</th><th>排序</th><th>上架</th><th>免配送费</th><th>操作</th></tr>
             <?php foreach ($this->data->list as $d): ?>
                 <tr>
                     <td><?php if($d->image): ?><img class="logo" src="<?=h($d->image)?>" alt="" loading="lazy"><?php else: ?><div class="logo"></div><?php endif; ?></td>
@@ -86,6 +86,7 @@ $f = $this->data->f; $shop = $this->data->shop; $y = fn($c) => cls_order::yuan($
                     <td><?=h($d->monthly_sales)?></td>
                     <td><?=h($d->sort)?></td>
                     <td><input class="switch" type="checkbox" data-toggle="/dish/toggle" data-id="<?=h($d->id)?>" data-field="status" <?=(int)$d->status===1?'checked':''?> aria-label="上架"></td>
+                    <td><input class="switch" type="checkbox" data-toggle="/dish/toggle" data-id="<?=h($d->id)?>" data-field="free_delivery" <?=(int)$d->free_delivery===1?'checked':''?> aria-label="免配送费"></td>
                     <td><div class="ops">
                         <a href="/dish/edit?id=<?=h($d->id)?>">编辑</a>
                         <button class="link danger" data-post="/dish/del" data-id="<?=h($d->id)?>" data-confirm="确定删除「<?=h($d->name)?>」？">删除</button>
