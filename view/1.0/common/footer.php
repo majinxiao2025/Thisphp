@@ -4,7 +4,7 @@
  * 2026-10-25
  */
 $tab = $this->data->tab ?? '';
-$tabs = ['index'=>['/','首页','⌂'],'dish'=>['/dish','菜品','☰'],'shop'=>['/shop','店铺','✎'],'account'=>['/account','我的','☺']];
+$tabs = ['index'=>['/','首页','⌂'],'order'=>['/order','订单','▤'],'dish'=>['/dish','菜品','☰'],'shop'=>['/shop','店铺','✎'],'account'=>['/account','我的','☺']];
 ?>
 </main>
 <nav class="tabbar">

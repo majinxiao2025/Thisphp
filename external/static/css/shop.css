@@ -102,6 +102,29 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary)}
 .tag{display:inline-block;padding:0 6px;border-radius:4px;background:var(--primary-l);color:var(--primary);font-size:12px;line-height:20px}
 .fab{position:fixed;right:16px;bottom:calc(var(--tabbar) + 16px + env(safe-area-inset-bottom));z-index:9;height:46px;padding:0 20px;border-radius:23px;background:var(--primary);color:#fff;font-size:15px;display:flex;align-items:center;box-shadow:0 4px 12px rgba(232,85,143,.4)}
 
+/* 订单 */
+.cats a b{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--danger);color:#fff;font-size:12px;line-height:18px;text-align:center}
+.cats a.on b{background:#fff;color:var(--primary)}
+a.card.order{display:block;color:var(--text);margin-bottom:0;border-radius:12px 12px 0 0}
+a.card.order + .order-actions{margin-top:0}
+a.card.order:not(:has(+ .order-actions)){margin-bottom:12px;border-radius:12px}
+.order-actions{display:flex;justify-content:flex-end;gap:10px;padding:0 14px 12px;margin-bottom:12px;background:var(--card);border-radius:0 0 12px 12px}
+.order-head{display:flex;align-items:center;gap:8px}
+.order-head .serial{font-size:20px;color:var(--primary)}
+.order-head .status{margin-left:auto;font-size:13px;font-weight:600}
+.status.s1{color:var(--danger)}.status.s2,.status.s3{color:var(--warn)}.status.s4{color:var(--ok)}.status.s9{color:var(--muted)}
+.order-items{margin:8px 0;padding:8px 0;border-top:1px dashed var(--line);border-bottom:1px dashed var(--line)}
+.order-items div,.line{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+.order-remark{margin-top:6px;padding:6px 10px;border-radius:6px;background:#fff7e6;color:#8a5a00;font-size:13px}
+.order-foot{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.price{color:var(--danger)}
+.log{display:flex;flex-direction:column;padding:6px 0;border-bottom:1px solid var(--line)}
+.log:last-child{border-bottom:0}
+.pager{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:0;list-style:none}
+.pager li a,.pager li b{display:block;padding:4px 10px;border-radius:14px;background:#fff;color:var(--text);font-size:13px;font-weight:400}
+.pager li.active b{background:var(--primary);color:#fff}
+.pager li a:not([href]){color:var(--muted)}
+
 /* 分类管理 */
 .cate-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .cate-form input[name=name]{flex:1;min-width:120px}

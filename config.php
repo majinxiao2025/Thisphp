@@ -74,6 +74,15 @@ $config = (object)[
         'url'=>'https://super.qindian.link/external/static/uploads/',
         'max_bytes'=>5*1024*1024,
     ],
+    //微信支付(与 ../api 同一个商户号)：商户拒单时原路退款，见 cls_wxpay；APIv3 密钥在 config.local.php 中设置
+    'wxpay'=>(object)[
+        'mchid'=>'1751933169',
+        'serial'=>'128992BC35D99FF9920223B6488ABEABFB6493B6',
+        'api_v3_key'=>'',
+        'key_path'=>'/etc/qindian/wxpay/apiclient_key.pem',
+        'pub_key_path'=>'/etc/qindian/wxpay/pub_key.pem',
+        'pub_key_id'=>'PUB_KEY_ID_0117519331692026102500381666001203',
+    ],
     //芯烨云打印开放平台(与 ../api 同一个开发者账号)：商户保存打印机时自动添加到这个账号下，才能打印订单小票
     'xpyun'=>(object)[
         'user'=>'790709592@qq.com',
@@ -85,6 +94,7 @@ $config = (object)[
 /* 密钥等不能进 git 的配置放在 config.local.php(只存在于服务器上，已加入 .gitignore)，在这里覆盖上面的值，例如：
    <?php
    $config->xpyun->user_key = '...';
+   $config->wxpay->api_v3_key = '...';
    .htaccess 禁止直接访问 index.php 以外的 .php */
 if (is_file(__DIR__.'/config.local.php')) {
     require __DIR__.'/config.local.php';

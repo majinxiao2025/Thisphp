@@ -1,0 +1,47 @@
+<?php
+/**
+ * 订单列表：页签切换状态；待接单页每 30 秒自动刷新，有新订单时提示
+ * 2026-10-25
+ */
+$t = $this->data->t; $c = $this->data->counts;
+?>
+<nav class="cats">
+    <?php foreach ($this->data->tabs as $k=>[$label]): ?>
+        <a class="<?=$t===$k?'on':''?>" href="/order?t=<?=h($k)?>"><?=h($label)?><?php if($k==='new' && (int)$c->new>0): ?> <b><?=h($c->new)?></b><?php elseif($k==='doing' && (int)$c->doing>0): ?> <?=h($c->doing)?><?php endif; ?></a>
+    <?php endforeach; ?>
+</nav>
+<?php foreach ($this->data->list as $o): ?>
+    <a class="card order" href="/order/detail?id=<?=h($o->id)?>">
+        <div class="order-head">
+            <b class="serial">#<?=h($o->serial_no ?: $o->id)?></b>
+            <span class="muted small"><?=h(substr((string)$o->paid_at,5,11))?> 付款</span>
+            <span class="status s<?=h($o->status)?>"><?=h((int)$o->status===2 && (int)$o->deliveryer_id>0 ? '待取货' : ($this->data->statusText[(int)$o->status] ?? $o->status))?><?=(int)$o->refund_status>0?' · '.h($this->data->refundText[(int)$o->refund_status]):''?></span>
+        </div>
+        <div class="order-items">
+            <?php foreach ($o->items as $i): ?><div><span><?=h($i->name)?></span><span class="muted">x<?=h($i->count)?></span></div><?php endforeach; ?>
+        </div>
+        <?php if($o->remark !== ''): ?><div class="order-remark">备注：<?=h($o->remark)?></div><?php endif; ?>
+        <div class="order-foot">
+            <span class="muted small"><?=h($o->building_name)?> <?=h($o->floor)?>楼 <?=h($o->room)?> · <?=$o->delivery_time==='now'?'尽快送达':'预约 '.h($o->delivery_time)?><?=(int)$o->is_remind===1?' · <span class="danger">顾客催单</span>':''?></span>
+            <b class="price">¥<?=h($this->yuan($o->pay_total))?></b>
+        </div>
+    </a>
+    <?php if((int)$o->status===1): ?>
+        <div class="order-actions">
+            <button class="btn sm danger" type="button" data-post="/order/reject" data-id="<?=h($o->id)?>" data-prompt="拒单原因（会全额退款给顾客）：">拒单</button>
+            <button class="btn sm primary" type="button" data-post="/order/accept" data-id="<?=h($o->id)?>">接单</button>
+        </div>
+    <?php endif; ?>
+<?php endforeach; ?>
+<?php if(!$this->data->list): ?><div class="cells"><div class="empty"><?=$t==='new'?'暂无待接单的订单，页面会自动刷新':'暂无订单'?></div></div><?php endif; ?>
+<ul class="pager"><?=$this->page('t='.$t)?></ul>
+<?php if($t==='new'): ?>
+<script>
+//待接单页：30 秒刷新一次(正在输入拒单原因等弹窗时不会打断，因为 prompt 会阻塞)；标题显示待接单数
+(function(){
+    var n = <?=(int)$c->new?>;
+    if (n > 0) document.title = '(' + n + ') ' + document.title;
+    setTimeout(function(){ if (!document.hidden) location.reload(); else document.addEventListener('visibilitychange', function(){ location.reload(); }, {once:true}); }, 30000);
+})();
+</script>
+<?php endif; ?>

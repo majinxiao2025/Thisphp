@@ -24,6 +24,16 @@ $expired = array_keys(array_filter(['餐饮许可证'=>$s->food_license_end,'健
 </div>
 <?php if($missing): ?><div class="notice">资质还没上传：<?=h(implode('、',$missing))?>，<a href="/shop#quals">去上传</a></div><?php endif; ?>
 <?php if($expired): ?><div class="notice"><?=h(implode('、',$expired))?> 已过期或 30 天内到期，请及时更新，<a href="/shop#quals">去更新</a></div><?php endif; ?>
+<?php $od = $this->data->orders; ?>
+<?php if((int)$od->new > 0): ?><a class="notice" href="/order" style="display:block">有 <?=h($od->new)?> 个订单待接单，点这里处理 ›</a><?php endif; ?>
+<div class="card">
+    <h2>今日订单</h2>
+    <div class="stats">
+        <a href="/order?t=new"><b><?=h($od->new)?></b><span>待接单</span></a>
+        <a href="/order?t=all"><b><?=h($od->today)?></b><span>今日订单</span></a>
+        <a href="/order?t=all"><b><?=h($this->yuan($od->turnover))?></b><span>今日营业额(元)</span></a>
+    </div>
+</div>
 <div class="card">
     <h2>菜品</h2>
     <div class="stats">
