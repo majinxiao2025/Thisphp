@@ -46,6 +46,9 @@ $stars = fn($n) => str_repeat('★',max(0,min(5,(int)$n))).str_repeat('☆',5-ma
             · 评论时间：<?=h(substr($c->created_at,0,19))?>
         </div>
         <div><?=h($c->content)?></div>
+        <?php $imgs = array_filter((array)($c->images ?? []),fn($u)=>is_string($u) && $u!==''); if($imgs): ?>
+            <div class="checks"><?php foreach ($imgs as $u): ?><img class="preview" src="<?=h($u)?>" alt="" loading="lazy" style="width:72px;height:72px;margin:0"><?php endforeach; ?></div>
+        <?php endif; ?>
         <?php if($c->reply): ?><div class="muted">商家回复：<?=h($c->reply)?></div><?php endif; ?>
         <div class="ops">
             <button class="link" data-post="/comment/reply" data-id="<?=h($c->id)?>" data-prompt="回复内容"><?=$c->reply?'修改回复':'回复'?></button>

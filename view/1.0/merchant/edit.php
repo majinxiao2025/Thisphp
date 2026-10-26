@@ -30,6 +30,10 @@ $extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=
         <label class="row"><span>人均价(元)</span><input name="avg_price" type="number" step="0.01" min="0" value="<?=h($r->avg_price ?? '0')?>"></label>
         <label class="row"><span>月销量</span><input name="monthly_sales" type="number" min="0" value="<?=h($r->monthly_sales ?? 0)?>"></label>
         <label class="row"><span>排序</span><input name="sort" type="number" value="<?=h($r->sort ?? 0)?>" placeholder="数字越小越靠前"></label>
+        <label class="row"><span>门店描述</span><input name="description" value="<?=h($r->description ?? '')?>" maxlength="200"></label>
+        <label class="row"><span>店铺公告</span><textarea name="notice" rows="2" maxlength="500"><?=h($r->notice ?? '')?></textarea></label>
+        <div class="row"><span>公告</span><div class="checks"><label><input type="checkbox" name="notice_on" value="1" <?=(int)($r->notice_on ?? 0)===1?'checked':''?>> 在顾客端显示公告</label></div></div>
+        <label class="row"><span>预计送达(分钟)</span><input name="delivery_minutes" type="number" min="10" max="240" value="<?=h($r->delivery_minutes ?? 45)?>"></label>
         <div class="row"><span>状态</span><div class="checks">
             <label><input type="checkbox" name="is_open" value="1" <?=(int)($r->is_open ?? 1)===1?'checked':''?>> 营业中</label>
             <label><input type="checkbox" name="shop_status" value="1" <?=(int)($r->shop_status ?? 1)===1?'checked':''?>> 上架(顾客端可见)</label>
