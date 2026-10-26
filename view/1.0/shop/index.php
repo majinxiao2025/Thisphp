@@ -14,6 +14,9 @@ $img = function(string $key, string $label, string $dir) use ($r){
         <h2>店铺信息 <span class="muted">顾客在小程序里看得到</span></h2>
         <label class="row"><span>店名</span><input name="name" value="<?=h($r->name)?>" required maxlength="50"></label>
         <?=$img('logo','门店 logo','shop')?>
+        <label class="row"><span>门店描述</span><input name="description" value="<?=h($r->description ?? '')?>" maxlength="200" placeholder="一句话介绍本店"></label>
+        <label class="row"><span>店铺公告</span><textarea name="notice" rows="2" maxlength="500" placeholder="如 套餐都带米饭；有忌口请备注"><?=h($r->notice ?? '')?></textarea></label>
+        <div class="row"><span>公告</span><div class="checks"><label><input type="checkbox" name="notice_on" value="1" <?=(int)($r->notice_on ?? 0)===1?'checked':''?>> 在顾客端显示公告</label></div></div>
         <label class="row"><span>标签 <span class="muted">逗号分隔，最多 10 个</span></span><input name="tags" value="<?=h(implode(',',(array)$r->tags))?>" maxlength="200" placeholder="如 招牌炒饭,量大"></label>
         <div class="row"><span>营业时间</span><div class="two">
             <input type="time" name="open_time" value="<?=h($r->open_time)?>" required aria-label="开始">
@@ -40,6 +43,7 @@ $img = function(string $key, string $label, string $dir) use ($r){
             <div class="cell"><span class="grow">学校</span><span class="muted"><?=h($r->school_name ?: '-')?></span></div>
             <div class="cell"><span class="grow">食堂 / 楼层</span><span class="muted"><?=h(trim($r->canteen.' '.$r->floor) ?: '-')?></span></div>
             <div class="cell"><span class="grow">配送费</span><span class="muted">¥<?=h($this->yuan($r->delivery_fee))?></span></div>
+            <div class="cell"><span class="grow">预计送达</span><span class="muted"><?=h($r->delivery_minutes ?? 45)?> 分钟</span></div>
             <div class="cell"><span class="grow">起送价</span><span class="muted">¥<?=h($this->yuan($r->min_order))?></span></div>
             <div class="cell"><span class="grow">顾客端展示</span><span class="<?=(int)$r->shop_status===1?'ok':'danger'?>"><?=(int)$r->shop_status===1?'已上架':'已下架'?></span></div>
         </div>
