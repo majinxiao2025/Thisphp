@@ -45,7 +45,11 @@ create table qd_shop (
     is_open       boolean      not null default true, -- 商户后台的营业开关
     sort          int          not null default 0,
     status        smallint     not null default 1, -- 平台状态：1 正常 0 下架
-    created_at    timestamptz  not null default now()
+    created_at    timestamptz  not null default now(),
+    description   varchar(200) not null default '', -- 门店描述（总后台 sql/batch13_shop_profile.sql 加）
+    notice        varchar(500) not null default '', -- 店铺公告
+    notice_on     smallint     not null default 0,  -- 1 顾客端显示公告
+    delivery_minutes smallint  not null default 45  -- 预计送达时间(分钟)
 );
 create index on qd_shop (school_id);
 

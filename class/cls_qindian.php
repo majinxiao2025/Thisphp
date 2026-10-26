@@ -11,7 +11,7 @@ class cls_qindian
     //logo 优先用总后台生成的缩略图(logo_thumb)，没有时用原图
     public const SHOP_FIELDS = "s.id,s.school_id,s.name,coalesce(nullif(s.logo_thumb,''),s.logo) as logo,s.rating,s.monthly_sales,s.avg_price,s.canteen,s.floor,to_json(s.tags) as tags,"
         ."to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,s.delivery_fee,s.min_order,s.is_open,"
-        ."coalesce(x.show_sales,1) as show_sales";
+        ."s.description,s.notice,s.notice_on,s.delivery_minutes,coalesce(x.show_sales,1) as show_sales";
 
     //顾客端可见的商家：上架（总后台审核不通过、隐藏、注销、删除时会同步下架），并且没有被总后台审核拦下或删除
     //总后台的「显示」开关(x.is_show)暂不使用：导入的数据大多是关闭状态，等后台核对后再启用 2026-10-23
@@ -186,6 +186,10 @@ class cls_qindian
             'deliveryFee'=>(int)$shop->delivery_fee,
             'minOrder'=>(int)$shop->min_order,
             'isOpen'=>$shop->is_open === 't' && $this->inPeriods($periods),
+            'description'=>$shop->description ?? '',
+            //公告只有后台开了「在顾客端显示」才输出，否则为空字符串
+            'notice'=>(int)($shop->notice_on ?? 0) === 1 ? ($shop->notice ?? '') : '',
+            'deliveryMinutes'=>(int)($shop->delivery_minutes ?? 45),
         ];
     }
 }
