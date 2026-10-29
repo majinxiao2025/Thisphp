@@ -6,6 +6,7 @@
 $tab = $this->data->tab ?? '';
 $tabs = ['index'=>['/','首页','⌂'],'order'=>['/order','订单','▤'],'dish'=>['/dish','菜品','☰'],'shop'=>['/shop','店铺','✎'],'account'=>['/account','我的','☺']];
 ?>
+<footer class="copyright">青岛亲点科技有限公司·技术支持</footer>
 </main>
 <nav class="tabbar">
     <?php foreach ($tabs as $k=>[$url,$label,$ico]): ?>

@@ -16,6 +16,7 @@
     <label class="row"><span>密码</span><input name="password" type="password" autocomplete="current-password" required maxlength="72"></label>
     <button class="btn primary block" type="submit">登录</button>
 </form>
+<footer class="copyright login-copyright">青岛亲点科技有限公司·技术支持</footer>
 <div id="toast" class="toast" hidden></div>
 <script src="<?=h($this->asset('js/shop.js'))?>"></script>
 </body>
