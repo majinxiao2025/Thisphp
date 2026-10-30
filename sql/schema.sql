@@ -156,13 +156,13 @@ create table qd_order_item (
 );
 create index on qd_order_item (order_id);
 
--- 小票打印任务：付款成功后给商户每台芯烨云打印机各生成后厨联、骑手联，见 class/cls_printer.php
+-- 小票打印任务：付款成功后给商户每台芯烨云打印机各生成一张骑手联，见 class/cls_printer.php
 -- 打印机在总后台「打印机」插件里配置（qd_printer，总后台建表）
 create table qd_print_job (
     id          bigserial primary key,
     order_id    bigint       not null references qd_order (id),
     printer_id  int          not null,
-    kind        varchar(10)  not null, -- kitchen 后厨联 / rider 骑手联
+    kind        varchar(10)  not null, -- rider 骑手联（kitchen 后厨联 2026-10-30 起不再打印）
     status      smallint     not null default 0, -- 0 待打印 1 已打印 2 发送失败待重试 3 发送中 4 已发给芯烨云、等打印机出单 9 放弃
     tries       int          not null default 0,
     error       varchar(255) not null default '',

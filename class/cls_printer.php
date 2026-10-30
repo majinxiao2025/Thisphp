@@ -1,9 +1,10 @@
 <?php
 /**
- * 订单小票打印：付款成功后给商户的每台芯烨云打印机各打「后厨联」「骑手联」；后厨联打印成功即自动接单（待接单 → 已接单）
+ * 订单小票打印：付款成功后给商户的每台芯烨云打印机打一张「骑手联」，打印成功即自动接单（待接单 → 已接单）
+ * 原来还有「后厨联」，2026-10-30 起不再打印（总后台查看历史打印记录时仍显示后厨联）
  * 打印任务记在 qd_print_job：付款时生成并立即发给芯烨云，失败的由 tools/cron_print.php 每分钟重试
  * 打印机断网时芯烨云先缓存小票，一上线马上打印；发出后查芯烨云确认真的打出来了，才算已打印、才自动接单
- * 付款超过 GIVE_UP_MINUTES 后厨联还没打出来就放弃，并自动拒单：订单取消、全额原路退款，省得顾客一直等
+ * 付款超过 GIVE_UP_MINUTES 小票还没打出来就放弃，并自动拒单：订单取消、全额原路退款，省得顾客一直等
  * 预约单（商家休息中或打印机离线时下的单）放宽到预约送达时间：商户营业前打开打印机，缓存的小票马上打出来并自动接单
  * 打印机在线状态由定时任务 refreshStatus() 每分钟查一次，记在 qd_printer_status，打印机都离线的商家显示休息中（cls_qindian）
  * 小票按 58mm 纸排版，一行 32 个半角字符（16 个汉字），放大一倍的字一行只能放一半
@@ -16,10 +17,12 @@ include_once __DIR__.'/cls_wxpay.php';
 class cls_printer
 {
     //小票种类 => 标题
-    public const KINDS = ['kitchen'=>'后厨联','rider'=>'骑手联'];
+    public const KINDS = ['rider'=>'骑手联'];
+    //这种小票打出来就自动接单，全部打印失败就自动拒单
+    private const ACCEPT_KIND = 'rider';
     //每个任务最多发送次数：发送失败（网络、芯烨云报错）时每分钟重试一次
     private const MAX_TRIES = 30;
-    //付款超过这么久后厨联还没打出来就放弃并自动拒单，芯烨云的缓存也同时到期，不会以后再打出来
+    //付款超过这么久小票还没打出来就放弃并自动拒单，芯烨云的缓存也同时到期，不会以后再打出来
     private const GIVE_UP_MINUTES = 10;
     //放弃打印的时间（表别名 o=qd_order）：立即送出的单为付款后 GIVE_UP_MINUTES 分钟，
     //预约单为预约送达时间（下单后最近的这个 HH:MM，北京时间），但不早于付款后 GIVE_UP_MINUTES 分钟
@@ -40,7 +43,7 @@ class cls_printer
     }
 
     /**
-     * 给订单所在商户的每台启用中的芯烨云打印机生成后厨联、骑手联打印任务
+     * 给订单所在商户的每台启用中的芯烨云打印机生成骑手联打印任务
      * 只在订单从待支付变为已支付时调用一次；打印没配置好时不生成
      * @param cls_postgresql $db
      * @param int $orderId
@@ -101,7 +104,7 @@ class cls_printer
     }
 
     /**
-     * 自动拒单：还是待接单、后厨联全部打印失败的订单改为已取消，全额退款（先记为退款申请中，refund() 实际退）
+     * 自动拒单：还是待接单、骑手联全部打印失败的订单改为已取消，全额退款（先记为退款申请中，refund() 实际退）
      * 带 status=1 条件，商家已手动接单的不会被拒
      * @param cls_postgresql $db
      */
@@ -110,13 +113,13 @@ class cls_printer
         $pre = $db->tablePre;
         $orders = $db->fetch_object($db->query("update {$pre}order o set status=9,is_remind=0,canceled_at=now(),refund_status=1,"
             ."refund_amount=o.pay_total,refund_reason='".self::REJECT_REASON."' where o.status=1 and o.paid_at is not null "
-            ."and exists (select 1 from {$pre}print_job j where j.order_id=o.id and j.kind='kitchen') "
-            ."and not exists (select 1 from {$pre}print_job j where j.order_id=o.id and j.kind='kitchen' and j.status<>9) returning o.id,o.delivery_time"));
+            ."and exists (select 1 from {$pre}print_job j where j.order_id=o.id and j.kind='".self::ACCEPT_KIND."') "
+            ."and not exists (select 1 from {$pre}print_job j where j.order_id=o.id and j.kind='".self::ACCEPT_KIND."' and j.status<>9) returning o.id,o.delivery_time"));
         foreach ($orders as $o){
-            //还没打的骑手联也不用打了
+            //其他还没打的小票（如上线前生成的后厨联）也不用打了
             $db->query("update {$pre}print_job set status=9,error='订单已拒单',updated_at=now() where order_id=".(int)$o->id." and status in (0,2,3,4)");
             $when = $o->delivery_time === 'now' ? '付款 '.self::GIVE_UP_MINUTES.' 分钟内' : '到预约送达时间 '.$o->delivery_time.' 还';
-            $db->insert('order_log',['order_id'=>(int)$o->id,'content'=>"后厨小票{$when}没打出来，自动拒单并全额退款",'operator'=>'系统']);
+            $db->insert('order_log',['order_id'=>(int)$o->id,'content'=>"小票{$when}没打出来，自动拒单并全额退款",'operator'=>'系统']);
         }
     }
 
@@ -144,7 +147,7 @@ class cls_printer
     }
 
     /**
-     * 查芯烨云确认已发出（status=4）的小票打出来没有，打出来的改为已打印，后厨联自动接单
+     * 查芯烨云确认已发出（status=4）的小票打出来没有，打出来的改为已打印，骑手联自动接单
      * @param cls_postgresql $db
      * @param string $where 内部拼好的附加条件，不含用户输入
      * @return int 还没打出来的任务数
@@ -164,7 +167,7 @@ class cls_printer
     }
 
     /**
-     * 小票确认打出来了：记为已打印；后厨联打出来就算商家接单（待接单 → 已接单）
+     * 小票确认打出来了：记为已打印；骑手联打出来就算商家接单（待接单 → 已接单）
      * 带 status 条件，多台打印机、立即打印和定时任务同时确认、已手动接单时都不会重复改
      * 和总后台手动接单一样记一条订单日志，操作人记为「打印机」
      * @param cls_postgresql $db
@@ -179,10 +182,10 @@ class cls_printer
             return;
         }
         $db->query("update {$pre}order set print_count=print_count+1 where id=$orderId");
-        if($job->kind === 'kitchen'){
+        if($job->kind === self::ACCEPT_KIND){
             $res = $db->query("update {$pre}order set status=2,accepted_at=now() where id=$orderId and status=1");
             if($res && pg_affected_rows($res) === 1){
-                $db->insert('order_log',['order_id'=>$orderId,'content'=>'后厨小票已打印，自动接单','operator'=>'打印机']);
+                $db->insert('order_log',['order_id'=>$orderId,'content'=>'小票已打印，自动接单','operator'=>'打印机']);
             }
         }
     }
@@ -210,6 +213,8 @@ class cls_printer
                 $error = '打印机已删除或停用';
             }elseif(!$order){
                 $error = '订单不存在';
+            }elseif(!isset(self::KINDS[$job->kind])){
+                $error = '这种小票已停用';
             }else{
                 //缓存到放弃的时间点为止（预约单到预约送达时间）；防重复标识按任务，卡住重发时芯烨云不会打两张
                 $expiresIn = (int)$order->deadline_ts - time();
@@ -220,8 +225,8 @@ class cls_printer
                 }
                 $error = $res['msg'];
             }
-            //打印机停用、订单不存在不用再试；其余失败等定时任务重试
-            $final = (int)$job->tries >= self::MAX_TRIES || !$printer || !$order || (int)$printer->status !== 1;
+            //打印机停用、订单不存在、小票种类已停用（如原来的后厨联）不用再试；其余失败等定时任务重试
+            $final = (int)$job->tries >= self::MAX_TRIES || !$printer || !$order || (int)$printer->status !== 1 || !isset(self::KINDS[$job->kind]);
             $db->update('print_job',['id'=>(int)$job->id],['status'=>$final ? 9 : 2,'error'=>mb_substr($error,0,255),'updated_at'=>date('c')]);
         }
         return count($jobs);
@@ -269,11 +274,9 @@ class cls_printer
     }
 
     /**
-     * 小票内容
-     * - 后厨联：菜品和数量放大，加上备注，不印价格和收货信息
-     * - 骑手联：宿舍楼房间放大，收餐人、打码的电话、金额、订单号二维码
+     * 小票内容（骑手联）：宿舍楼房间放大，收餐人、打码的电话、菜品、金额、备注、订单号二维码
      * @param object $o loadOrder() 的结果
-     * @param string $kind kitchen / rider
+     * @param string $kind KINDS 里的种类
      * @return string
      */
     public function ticket(object $o, string $kind): string
@@ -288,20 +291,6 @@ class cls_printer
         $t .= '<C>'.self::text($o->shop_name).'</C><BR>';
         $t .= '<B>'.$delivery.'</B><BR>';
         $t .= $line;
-        if($kind === 'kitchen'){
-            foreach ($o->items as $item){
-                //放大一倍：一行 16 个半角字符；菜名太长换行时每行各自放大，标签不跨行
-                $row = self::row(self::text($item->name),'x'.(int)$item->count,self::WIDTH / 2);
-                $t .= '<B>'.str_replace('<BR>','</B><BR><B>',$row).'</B><BR>';
-            }
-            $t .= $line;
-            if($remark !== ''){
-                $t .= '<B>备注：'.self::text($remark).'</B><BR>';
-            }
-            $t .= '付款时间：'.$o->paid_at.'<BR>';
-            $t .= '订单号：'.$o->order_no.'<BR><BR>';
-            return $t;
-        }
         $t .= '<B>'.self::text($o->building_name).' '.(int)$o->floor.'层 '.self::text($o->room).'</B><BR>';
         $t .= '收餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
         $t .= $line;
