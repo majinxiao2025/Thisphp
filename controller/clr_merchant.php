@@ -12,7 +12,8 @@ class clr_merchant extends controller
     //列表上可以直接开关的字段：写 qd_shop 的(顾客端看得到)
     private array $shopSwitches = ['is_open'=>'营业','shop_status'=>'上架'];
     //写 qd_store 的(后台展示用)
-    private array $extSwitches = ['is_show'=>'显示','show_sales'=>'销量显示','is_recommend'=>'推荐','is_top'=>'置顶','is_brand'=>'品牌商户','is_dinein'=>'堂食店'];
+    //推荐商家（is_recommend）已不用：小程序首页改为推荐菜品，在菜品管理里设置 2026-10-30
+    private array $extSwitches = ['is_show'=>'显示','show_sales'=>'销量显示','is_top'=>'置顶','is_brand'=>'品牌商户','is_dinein'=>'堂食店'];
     private array $tags = ['品牌','新店','好评','活动'];
     //审核状态(qd_store.status)
     private array $statusText = [0=>'待审核',1=>'审核通过',2=>'审核未通过',3=>'已隐藏',4=>'已注销'];
