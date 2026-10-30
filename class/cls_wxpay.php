@@ -1,6 +1,6 @@
 <?php
 /**
- * 微信支付 APIv3（小程序支付）：JSAPI 下单、小程序调起支付的参数、查单、关单、支付回调验签解密
+ * 微信支付 APIv3（小程序支付）：JSAPI 下单、小程序调起支付的参数、查单、关单、退款、支付回调验签解密
  * 配置在 config.php 的 wxpay，APIv3 密钥放 config.local.php；商户私钥和微信支付公钥是服务器上的文件（/etc/qindian/wxpay/）
  * 回调验签用「微信支付公钥」（Wechatpay-Serial 为公钥 ID），不使用平台证书
  * 文档：https://pay.weixin.qq.com/doc/v3/merchant/4012791897
@@ -147,6 +147,26 @@ class cls_wxpay
      * @param bool $quiet404 404 时不写日志
      * @return array|null 成功（2xx）返回响应 JSON（关单这类没有内容的返回 []）；失败返回 null，原因写日志
      */
+    /**
+     * 申请退款（原路退回）。退款单号按订单固定，重复调用微信只会退一次，失败了可以放心重试
+     * 不传退款回调地址：受理成功（SUCCESS/PROCESSING）就算退款，到账一般几分钟内
+     * @param string $orderNo 商户订单号
+     * @param int $total 订单实付金额（分）
+     * @param int $amount 退款金额（分）
+     * @param string $reason 退款原因，会显示在用户的微信支付凭证里
+     * @return bool 微信是否已受理
+     */
+    public function refund(string $orderNo, int $total, int $amount, string $reason): bool
+    {
+        $res = $this->request('POST','/v3/refund/domestic/refunds',[
+            'out_trade_no'=>$orderNo,
+            'out_refund_no'=>$orderNo.'R',
+            'reason'=>mb_substr($reason,0,80),
+            'amount'=>['refund'=>$amount,'total'=>$total,'currency'=>'CNY'],
+        ]);
+        return in_array($res['status'] ?? '',['SUCCESS','PROCESSING'],true);
+    }
+
     private function request(string $method, string $path, ?array $data = null, bool $quiet404 = false): ?array
     {
         $body = $data === null ? '' : json_encode($data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);

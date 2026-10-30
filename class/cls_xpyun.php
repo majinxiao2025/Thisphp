@@ -26,26 +26,40 @@ class cls_xpyun
     }
 
     /**
-     * 打印小票
-     * 打印机离线时芯烨云先缓存，联网后再打，缓存 30 分钟，过期不打（避免很久以后打出旧单）
+     * 打印小票：不检查打印机是否在线（mode=1），离线时芯烨云把小票缓存起来，打印机一上线马上打印
+     * 返回成功只说明芯烨云收下了，打没打出来要用 printed() 查
      * @param string $sn 打印机编号
-     * @param string $content 小票内容（芯烨云排版标签，如 <CB> <B> <BR>）
+     * @param string $content 小票内容（芯烨云排版标签，如 <C> <B> <BR>）
      * @param int $copies 份数
+     * @param int $expiresIn 缓存有效期（秒），超过还没打出来芯烨云就丢弃，避免很久以后打出旧单
+     * @param string $idempotent 防重复打印标识：5 分钟内同一个标识只打一次（重试时不会打两张）
      * @return array ['ok'=>是否成功, 'id'=>芯烨云打印订单号, 'msg'=>失败原因]
      */
-    public function print(string $sn, string $content, int $copies = 1): array
+    public function print(string $sn, string $content, int $copies, int $expiresIn, string $idempotent): array
     {
         $res = $this->request('/xprinter/print',[
             'sn'=>$sn,
             'content'=>$content,
             'copies'=>max(1,$copies),
             'mode'=>1,
-            'expiresIn'=>1800,
+            'expiresIn'=>min(86399,max(60,$expiresIn)),
+            'idempotent'=>$idempotent,
         ]);
         if(($res['code'] ?? null) === 0){
             return ['ok'=>true,'id'=>(string)($res['data'] ?? ''),'msg'=>''];
         }
         return ['ok'=>false,'id'=>'','msg'=>$res ? ($res['msg'] ?? '').'('.($res['code'] ?? '').')' : '请求芯烨云失败'];
+    }
+
+    /**
+     * 小票是否已经打出来（芯烨云的状态有约 5 秒缓存，刚打出来可能还查到未打印）
+     * @param string $orderId print() 返回的芯烨云打印订单号
+     * @return bool|null 查询失败返回 null
+     */
+    public function printed(string $orderId): ?bool
+    {
+        $res = $this->request('/xprinter/queryOrderState',['orderId'=>$orderId]);
+        return ($res['code'] ?? null) === 0 ? (bool)$res['data'] : null;
     }
 
     /**

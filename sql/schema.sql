@@ -161,7 +161,7 @@ create table qd_print_job (
     order_id    bigint       not null references qd_order (id),
     printer_id  int          not null,
     kind        varchar(10)  not null, -- kitchen 后厨联 / rider 骑手联
-    status      smallint     not null default 0, -- 0 待打印 1 已打印 2 失败待重试 3 打印中 9 放弃
+    status      smallint     not null default 0, -- 0 待打印 1 已打印 2 发送失败待重试 3 发送中 4 已发给芯烨云、等打印机出单 9 放弃
     tries       int          not null default 0,
     error       varchar(255) not null default '',
     xp_order_id varchar(64)  not null default '', -- 芯烨云返回的打印订单号
@@ -170,3 +170,10 @@ create table qd_print_job (
 );
 create index on qd_print_job (status, updated_at);
 create index on qd_print_job (order_id);
+
+-- 打印机在线状态：tools/cron_print.php 每分钟向芯烨云查一次，店里启用的打印机都不在线时商家显示休息中（只能预约）
+create table qd_printer_status (
+    printer_id int         primary key, -- qd_printer.id
+    online     smallint    not null, -- 芯烨云的状态：0 离线 1 在线正常 2 在线异常（缺纸等）
+    checked_at timestamptz not null default now()
+);

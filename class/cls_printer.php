@@ -1,21 +1,35 @@
 <?php
 /**
- * 订单小票打印：付款成功后给商户的每台芯烨云打印机各打「后厨联」「骑手联」
- * 打印任务记在 qd_print_job：付款时生成并立即打印，失败的由 tools/cron_print.php 每分钟重试
+ * 订单小票打印：付款成功后给商户的每台芯烨云打印机各打「后厨联」「骑手联」；后厨联打印成功即自动接单（待接单 → 已接单）
+ * 打印任务记在 qd_print_job：付款时生成并立即发给芯烨云，失败的由 tools/cron_print.php 每分钟重试
+ * 打印机断网时芯烨云先缓存小票，一上线马上打印；发出后查芯烨云确认真的打出来了，才算已打印、才自动接单
+ * 付款超过 GIVE_UP_MINUTES 后厨联还没打出来就放弃，并自动拒单：订单取消、全额原路退款，省得顾客一直等
+ * 预约单（商家休息中或打印机离线时下的单）放宽到预约送达时间：商户营业前打开打印机，缓存的小票马上打出来并自动接单
+ * 打印机在线状态由定时任务 refreshStatus() 每分钟查一次，记在 qd_printer_status，打印机都离线的商家显示休息中（cls_qindian）
  * 小票按 58mm 纸排版，一行 32 个半角字符（16 个汉字），放大一倍的字一行只能放一半
  * 排版标签用芯烨云的：<C> 居中、<B> 放大一倍、<BOLD> 加粗、<QR> 二维码、<BR> 换行
  * 2026-10-25
  */
 include_once __DIR__.'/cls_xpyun.php';
+include_once __DIR__.'/cls_wxpay.php';
 
 class cls_printer
 {
     //小票种类 => 标题
     public const KINDS = ['kitchen'=>'后厨联','rider'=>'骑手联'];
-    //每个任务最多尝试次数
-    private const MAX_TRIES = 5;
-    //下单超过这么久还没打出来就放弃，避免很久以后打出旧单
-    private const GIVE_UP_MINUTES = 30;
+    //每个任务最多发送次数：发送失败（网络、芯烨云报错）时每分钟重试一次
+    private const MAX_TRIES = 30;
+    //付款超过这么久后厨联还没打出来就放弃并自动拒单，芯烨云的缓存也同时到期，不会以后再打出来
+    private const GIVE_UP_MINUTES = 10;
+    //放弃打印的时间（表别名 o=qd_order）：立即送出的单为付款后 GIVE_UP_MINUTES 分钟，
+    //预约单为预约送达时间（下单后最近的这个 HH:MM，北京时间），但不早于付款后 GIVE_UP_MINUTES 分钟
+    private const DEADLINE = "greatest(o.paid_at + interval '".self::GIVE_UP_MINUTES." minutes',case when o.delivery_time='now' then null else "
+        ."((o.created_at at time zone 'Asia/Shanghai')::date + o.delivery_time::time + case when o.delivery_time::time "
+        ."<= (o.created_at at time zone 'Asia/Shanghai')::time then interval '1 day' else interval '0' end) at time zone 'Asia/Shanghai' end)";
+    //自动拒单记在订单的 refund_reason 里，顾客端据此显示「商家已拒单」，总后台据此标红
+    public const REJECT_REASON = '商家未接单（小票打印失败），自动退款';
+    //付款后立即打印时，等打印机出单的最长秒数；没等到的由定时任务继续确认
+    private const WAIT_SECONDS = 15;
     private const WIDTH = 32;
 
     private cls_xpyun $xpyun;
@@ -46,33 +60,136 @@ class cls_printer
     }
 
     /**
-     * 打印某个订单刚生成的任务（付款成功后立即调用）
+     * 打印某个订单刚生成的任务（付款成功后立即调用），再等一会儿确认打出来，打出来了马上自动接单
+     * 打印机在线时几秒就能出单；离线的小票缓存在芯烨云，上线后由定时任务确认
      * @param cls_postgresql $db
      * @param int $orderId
      */
     public function printOrder(cls_postgresql $db, int $orderId): void
     {
-        $this->run($db,"order_id=$orderId and status=0");
+        if(!$this->run($db,"order_id=$orderId and status=0")){
+            return;
+        }
+        for($waited = 0; $waited < self::WAIT_SECONDS; $waited += 3){
+            sleep(3);
+            if(!$this->confirm($db,"order_id=$orderId")){
+                return;
+            }
+        }
     }
 
     /**
-     * 定时任务：放弃太久的任务，重试失败的、卡住的、没来得及立即打印的
+     * 定时任务：确认缓存在芯烨云的小票打出来没有，放弃太久的任务，重试发送失败的、卡住的、没来得及立即打印的
      * @param cls_postgresql $db
-     * @return int 本轮处理的任务数
+     * @return int 本轮发送的任务数
      */
     public function retry(cls_postgresql $db): int
     {
+        $this->confirm($db,'true');
         $pre = $db->tablePre;
-        $giveUp = self::GIVE_UP_MINUTES;
-        $db->query("update {$pre}print_job j set status=9,error=case when j.error='' then '超时未打印' else j.error end,updated_at=now() "
-            ."from {$pre}order o where o.id=j.order_id and j.status in (0,2,3) and o.paid_at < now() - interval '$giveUp minutes'");
+        $deadline = self::DEADLINE;
+        //已发给芯烨云的（status=4）多等 1 分钟：芯烨云缓存正好在放弃时到期，到期前刚打出来的还能确认到
+        $db->query("update {$pre}print_job j set status=9,updated_at=now(),error=case when j.status=4 then '打印机离线，超时未打印' "
+            ."when j.error='' then '超时未打印' else j.error end from {$pre}order o where o.id=j.order_id "
+            ."and ((j.status in (0,2,3) and $deadline < now()) "
+            ."or (j.status=4 and $deadline < now() - interval '1 minute'))");
+        $this->reject($db);
+        $this->refund($db);
         return $this->run($db,"(status=0 and created_at < now() - interval '30 seconds')"
             ." or (status=2 and updated_at < now() - interval '1 minute')"
             ." or (status=3 and updated_at < now() - interval '5 minutes')");
     }
 
     /**
-     * 认领并打印符合条件的任务：先改成打印中（status=3）再打，立即打印和定时任务同时跑也不会重复
+     * 自动拒单：还是待接单、后厨联全部打印失败的订单改为已取消，全额退款（先记为退款申请中，refund() 实际退）
+     * 带 status=1 条件，商家已手动接单的不会被拒
+     * @param cls_postgresql $db
+     */
+    private function reject(cls_postgresql $db): void
+    {
+        $pre = $db->tablePre;
+        $orders = $db->fetch_object($db->query("update {$pre}order o set status=9,is_remind=0,canceled_at=now(),refund_status=1,"
+            ."refund_amount=o.pay_total,refund_reason='".self::REJECT_REASON."' where o.status=1 and o.paid_at is not null "
+            ."and exists (select 1 from {$pre}print_job j where j.order_id=o.id and j.kind='kitchen') "
+            ."and not exists (select 1 from {$pre}print_job j where j.order_id=o.id and j.kind='kitchen' and j.status<>9) returning o.id,o.delivery_time"));
+        foreach ($orders as $o){
+            //还没打的骑手联也不用打了
+            $db->query("update {$pre}print_job set status=9,error='订单已拒单',updated_at=now() where order_id=".(int)$o->id." and status in (0,2,3,4)");
+            $when = $o->delivery_time === 'now' ? '付款 '.self::GIVE_UP_MINUTES.' 分钟内' : '到预约送达时间 '.$o->delivery_time.' 还';
+            $db->insert('order_log',['order_id'=>(int)$o->id,'content'=>"后厨小票{$when}没打出来，自动拒单并全额退款",'operator'=>'系统']);
+        }
+    }
+
+    /**
+     * 给自动拒单的订单原路退款；微信没受理（网络、商户余额不足等）的下一轮继续试，1 天后还没退成的留给总后台人工处理
+     * 只退微信支付的单，其他支付方式保持「退款申请中」由总后台处理
+     * @param cls_postgresql $db
+     */
+    private function refund(cls_postgresql $db): void
+    {
+        $wxpay = new cls_wxpay();
+        if(!$wxpay->enabled()){
+            return;
+        }
+        $orders = $db->select('order',"where status=9 and refund_status=1 and pay_type='wechat' and transaction_id<>'' "
+            ."and refund_reason='".self::REJECT_REASON."' and canceled_at > now() - interval '1 day' order by id limit 20",'id,order_no,pay_total,refund_amount');
+        foreach ($orders as $o){
+            if(!$wxpay->refund($o->order_no,(int)$o->pay_total,(int)$o->refund_amount,'商家暂时无法接单，订单已取消')){
+                continue;
+            }
+            if($db->update('order',"where id=".(int)$o->id." and refund_status=1",['refund_status'=>2]) === 1){
+                $db->insert('order_log',['order_id'=>(int)$o->id,'content'=>'已原路退款 ¥'.self::yuan((int)$o->refund_amount),'operator'=>'系统']);
+            }
+        }
+    }
+
+    /**
+     * 查芯烨云确认已发出（status=4）的小票打出来没有，打出来的改为已打印，后厨联自动接单
+     * @param cls_postgresql $db
+     * @param string $where 内部拼好的附加条件，不含用户输入
+     * @return int 还没打出来的任务数
+     */
+    private function confirm(cls_postgresql $db, string $where): int
+    {
+        $jobs = $db->select('print_job',"where status=4 and ($where) order by id limit 200",'id,order_id,kind,xp_order_id');
+        $waiting = 0;
+        foreach ($jobs as $job){
+            if($this->xpyun->printed($job->xp_order_id)){
+                $this->printed($db,$job);
+            }else{
+                $waiting++;
+            }
+        }
+        return $waiting;
+    }
+
+    /**
+     * 小票确认打出来了：记为已打印；后厨联打出来就算商家接单（待接单 → 已接单）
+     * 带 status 条件，多台打印机、立即打印和定时任务同时确认、已手动接单时都不会重复改
+     * 和总后台手动接单一样记一条订单日志，操作人记为「打印机」
+     * @param cls_postgresql $db
+     * @param object $job
+     */
+    private function printed(cls_postgresql $db, object $job): void
+    {
+        $pre = $db->tablePre;
+        $orderId = (int)$job->order_id;
+        $res = $db->query("update {$pre}print_job set status=1,error='',updated_at=now() where id=".(int)$job->id." and status=4");
+        if(!$res || pg_affected_rows($res) !== 1){
+            return;
+        }
+        $db->query("update {$pre}order set print_count=print_count+1 where id=$orderId");
+        if($job->kind === 'kitchen'){
+            $res = $db->query("update {$pre}order set status=2,accepted_at=now() where id=$orderId and status=1");
+            if($res && pg_affected_rows($res) === 1){
+                $db->insert('order_log',['order_id'=>$orderId,'content'=>'后厨小票已打印，自动接单','operator'=>'打印机']);
+            }
+        }
+    }
+
+    /**
+     * 认领并发送符合条件的任务：先改成发送中（status=3）再发，立即打印和定时任务同时跑也不会重复
+     * 发送成功改为已发出（status=4），等 confirm() 确认打出来
      * @param cls_postgresql $db
      * @param string $where 内部拼好的条件，不含用户输入
      * @return int 处理的任务数
@@ -94,10 +211,11 @@ class cls_printer
             }elseif(!$order){
                 $error = '订单不存在';
             }else{
-                $res = $this->xpyun->print($printer->sn,$this->ticket($order,$job->kind),(int)$printer->copies);
+                //缓存到放弃的时间点为止（预约单到预约送达时间）；防重复标识按任务，卡住重发时芯烨云不会打两张
+                $expiresIn = (int)$order->deadline_ts - time();
+                $res = $this->xpyun->print($printer->sn,$this->ticket($order,$job->kind),(int)$printer->copies,$expiresIn,'qd-job-'.(int)$job->id);
                 if($res['ok']){
-                    $db->update('print_job',['id'=>(int)$job->id],['status'=>1,'error'=>'','xp_order_id'=>mb_substr($res['id'],0,64),'updated_at'=>date('c')]);
-                    $db->query("update {$pre}order set print_count=print_count+1 where id=".(int)$job->order_id);
+                    $db->update('print_job',['id'=>(int)$job->id],['status'=>4,'error'=>'','xp_order_id'=>mb_substr($res['id'],0,64),'updated_at'=>date('c')]);
                     continue;
                 }
                 $error = $res['msg'];
@@ -110,6 +228,28 @@ class cls_printer
     }
 
     /**
+     * 定时任务：向芯烨云查一遍启用中的打印机是否在线，写入 qd_printer_status，商家列表据此判断是否接单
+     * 查询失败的保留上次的结果，超过 5 分钟没刷新的不再采用（见 cls_qindian::printerOfflineShops()）
+     * @param cls_postgresql $db
+     */
+    public function refreshStatus(cls_postgresql $db): void
+    {
+        if(!$this->xpyun->enabled()){
+            return;
+        }
+        $pre = $db->tablePre;
+        $printers = $db->select('printer',"where status=1 and brand='xinye' and sn<>''",'id,sn');
+        foreach ($printers as $printer){
+            $online = $this->xpyun->status($printer->sn);
+            if($online === null){
+                continue;
+            }
+            $db->query("insert into {$pre}printer_status (printer_id,online,checked_at) values (".(int)$printer->id.",$online,now()) "
+                ."on conflict (printer_id) do update set online=excluded.online,checked_at=excluded.checked_at");
+        }
+    }
+
+    /**
      * 打印需要的订单信息和明细
      * @param cls_postgresql $db
      * @param int $orderId
@@ -119,7 +259,8 @@ class cls_printer
     {
         $pre = $db->tablePre;
         $order = $db->fetch_object($db->query("select o.order_no,o.serial_no,o.items_total,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,"
-            ."o.contact_name,o.contact_phone,o.delivery_time,o.remark,to_char(o.paid_at,'MM-DD HH24:MI') as paid_at,s.name as shop_name "
+            ."o.contact_name,o.contact_phone,o.delivery_time,o.remark,to_char(o.paid_at,'MM-DD HH24:MI') as paid_at,"
+            ."extract(epoch from ".self::DEADLINE.")::bigint as deadline_ts,s.name as shop_name "
             ."from {$pre}order o join {$pre}shop s on s.id=o.shop_id where o.id=$orderId"))[0] ?? null;
         if($order){
             $order->items = $db->select('order_item',"where order_id=$orderId order by id",'name,price,count');

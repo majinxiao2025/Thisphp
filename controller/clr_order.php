@@ -29,6 +29,7 @@ class clr_order extends controller
         parent::__construct();
         inClass('qindian'); //加载 cls_qindian，下面用到它的静态方法
         $this->wxpay = inClass('wxpay');
+        inClass('printer'); //加载 cls_printer，下面用到它的常量
         //先把超时未支付的订单取消，列表、详情、角标看到的都是最新状态
         $this->wxpay->expireUnpaid($this->db);
     }
@@ -296,11 +297,11 @@ class clr_order extends controller
         $this->echo_json(null);
     }
 
-    //订单查询字段（o=qd_order、s=qd_shop、x=qd_store）
+    //订单查询字段（o=qd_order、s=qd_shop、x=qd_store、d=qd_deliveryer）
     private const ORDER_FIELDS = "o.id,o.order_no,o.shop_id,s.name as shop_name,coalesce(nullif(s.logo_thumb,''),s.logo) as shop_logo,x.phone as shop_phone,"
         ."o.items_total,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,o.contact_name,o.contact_phone,o.delivery_time,o.remark,"
-        ."o.status,o.deliveryer_id,o.refund_status,o.refund_amount,o.remind_count,o.paid_at is not null as paid,"
-        ."extract(epoch from o.created_at)::bigint as created_ts,"
+        ."o.status,o.deliveryer_id,o.refund_status,o.refund_amount,o.refund_reason,o.remind_count,o.paid_at is not null as paid,"
+        ."extract(epoch from o.created_at)::bigint as created_ts,d.realname as rider_name,d.mobile as rider_phone,"
         ."to_char(o.created_at,'YYYY-MM-DD HH24:MI') as created_at,to_char(o.paid_at,'YYYY-MM-DD HH24:MI') as paid_at,"
         ."to_char(o.accepted_at,'YYYY-MM-DD HH24:MI') as accepted_at,to_char(o.picked_at,'YYYY-MM-DD HH24:MI') as picked_at,"
         ."to_char(o.finished_at,'YYYY-MM-DD HH24:MI') as finished_at,to_char(o.canceled_at,'YYYY-MM-DD HH24:MI') as canceled_at";
@@ -308,7 +309,7 @@ class clr_order extends controller
     private function orderFrom(): string
     {
         $pre = $this->db->tablePre;
-        return "{$pre}order o join {$pre}shop s on s.id=o.shop_id left join {$pre}store x on x.id=o.shop_id";
+        return "{$pre}order o join {$pre}shop s on s.id=o.shop_id left join {$pre}store x on x.id=o.shop_id left join {$pre}deliveryer d on d.id=o.deliveryer_id and o.deliveryer_id>0";
     }
 
     /**
@@ -369,6 +370,8 @@ class clr_order extends controller
     {
         $status = (int)$order->status;
         $paid = $order->paid === 't';
+        //小票打印失败被自动拒单的（见 cls_printer::reject()）
+        $rejected = $status === 9 && $order->refund_reason === cls_printer::REJECT_REASON;
         $data = [
             'orderNo'=>$order->order_no,
             'shopId'=>(int)$order->shop_id,
@@ -378,7 +381,8 @@ class clr_order extends controller
             'itemCount'=>array_sum(array_column($items,'count')),
             'payTotal'=>(int)$order->pay_total,
             'status'=>$status,
-            'statusText'=>self::STATUS_TEXT[$status] ?? '处理中',
+            //已接单并且骑手已接到单（指派或抢单）时显示「骑手取餐中」，与配送端联动
+            'statusText'=>$rejected ? '商家已拒单' : ($status === 2 && (int)$order->deliveryer_id > 0 ? '骑手取餐中' : (self::STATUS_TEXT[$status] ?? '处理中')),
             'refundText'=>self::REFUND_TEXT[(int)$order->refund_status] ?? '',
             'createdAt'=>$order->created_at,
             'deliveryTime'=>$order->delivery_time,
@@ -389,7 +393,7 @@ class clr_order extends controller
         ];
         if($detail){
             $data += [
-                'statusHint'=>$this->statusHint($status,(int)$order->deliveryer_id > 0,(int)$order->created_ts),
+                'statusHint'=>$rejected ? '商家暂时无法接单，订单已取消，支付金额将原路退回' : $this->statusHint($status,(int)$order->deliveryer_id > 0,(int)$order->created_ts),
                 'itemsTotal'=>(int)$order->items_total,
                 'deliveryFee'=>(int)$order->delivery_fee,
                 'refundAmount'=>(int)$order->refund_amount,
@@ -402,6 +406,11 @@ class clr_order extends controller
                     'phone'=>$order->contact_phone,
                 ],
                 'remark'=>$order->remark ?? '',
+                //骑手：配送端抢单或后台指派后才有；送达、取消后不再显示电话
+                'rider'=>(int)$order->deliveryer_id > 0 && $order->rider_name !== null ? [
+                    'name'=>$order->rider_name,
+                    'phone'=>in_array($status,[2,3],true) ? (string)$order->rider_phone : '',
+                ] : null,
                 'remindCount'=>(int)$order->remind_count,
                 //订单进度，没有发生的节点为 null
                 'times'=>[
@@ -431,8 +440,8 @@ class clr_order extends controller
                 ? '请在 '.date('H:i',$createdTs + $this->wxpay->unpaidMinutes() * 60).' 前完成支付，超时订单将自动取消'
                 : '订单已提交，在线支付即将开通，请留意商家确认',
             1=>'等待商家接单',
-            2=>$hasDeliveryer ? '骑手正在赶往商家取餐' : '商家已接单，正在备餐',
-            3=>'骑手正在送餐，请保持电话畅通',
+            2=>$hasDeliveryer ? '骑手已接单，正在赶往商家取餐' : '商家已接单，正在备餐',
+            3=>'骑手已取餐，正在送餐，请保持电话畅通',
             4=>'订单已送达，祝您用餐愉快',
             9=>'订单已取消',
             default=>'',

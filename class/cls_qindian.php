@@ -39,8 +39,10 @@ class cls_qindian
     public function shops(cls_postgresql $db, string $where = ''): array
     {
         $rows = $db->select(self::shopFrom($db),'where '.self::SHOP_VISIBLE." $where ".self::SHOP_ORDER,self::SHOP_FIELDS);
-        $periods = $this->periodsByShop($db,array_map(fn($row)=>(int)$row->id,$rows));
-        return array_map(fn($row)=>$this->formatShop($row,$periods[(int)$row->id] ?? null),$rows);
+        $ids = array_map(fn($row)=>(int)$row->id,$rows);
+        $periods = $this->periodsByShop($db,$ids);
+        $offline = $this->printerOfflineShops($db,$ids);
+        return array_map(fn($row)=>$this->formatShop($row,$periods[(int)$row->id] ?? null,in_array((int)$row->id,$offline,true)),$rows);
     }
 
     /**
@@ -76,6 +78,26 @@ class cls_qindian
             }
         }
         return $group;
+    }
+
+    /**
+     * 打印机都不在线的商家：店里启用的芯烨云打印机，最近 5 分钟内查到的状态（qd_printer_status）都不是「在线正常」
+     * 没有打印机、状态还没查过或太久没刷新（定时任务停了）的不算，免得误把商家关掉
+     * @param cls_postgresql $db
+     * @param int[] $shopIds
+     * @return int[] 商家 id
+     */
+    private function printerOfflineShops(cls_postgresql $db, array $shopIds): array
+    {
+        if(!$shopIds){
+            return [];
+        }
+        $pre = $db->tablePre;
+        $ids = implode(',',$shopIds); //都是整数
+        $res = $db->query("select p.store_id from {$pre}printer p left join {$pre}printer_status t on t.printer_id=p.id "
+            ."and t.checked_at > now() - interval '5 minutes' where p.store_id in ($ids) and p.status=1 and p.brand='xinye' "
+            ."group by p.store_id having bool_and(t.online is not null and t.online<>1)");
+        return $res ? array_map(fn($row)=>(int)$row->store_id,$db->fetch_object($res)) : [];
     }
 
     /**
@@ -162,12 +184,13 @@ class cls_qindian
      * 商家输出格式，对应小程序 services/api.js 的 getShops
      * - monthlySales 为 null 表示总后台关闭了「销量显示」
      * - businessPeriods 为营业时段，businessHours 为展示用的文字
-     * - isOpen 为当前是否接单：商户后台营业开关打开，并且在营业时段内
+     * - isOpen 为当前是否接单：商户后台营业开关打开、在营业时段内，并且小票打印机在线（打印机都离线时显示休息中，只能预约）
      * @param object $shop SHOP_FIELDS 查询结果
      * @param array|null $periods 总后台配置的营业时段，没有配置时传 null
+     * @param bool $printerOffline 打印机是否都不在线（printerOfflineShops()）
      * @return array
      */
-    private function formatShop(object $shop, ?array $periods): array
+    private function formatShop(object $shop, ?array $periods, bool $printerOffline): array
     {
         $periods ??= [['start'=>$shop->open_time,'end'=>$shop->close_time]];
         return [
@@ -185,7 +208,7 @@ class cls_qindian
             'businessPeriods'=>$periods,
             'deliveryFee'=>(int)$shop->delivery_fee,
             'minOrder'=>(int)$shop->min_order,
-            'isOpen'=>$shop->is_open === 't' && $this->inPeriods($periods),
+            'isOpen'=>$shop->is_open === 't' && $this->inPeriods($periods) && !$printerOffline,
             'description'=>$shop->description ?? '',
             //公告只有后台开了「在顾客端显示」才输出，否则为空字符串
             'notice'=>(int)($shop->notice_on ?? 0) === 1 ? ($shop->notice ?? '') : '',
