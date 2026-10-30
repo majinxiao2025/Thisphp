@@ -17,8 +17,9 @@ $r = $this->data->row; $cat = $r ? (int)$r->category_id : $this->data->cat;
         </label>
         <div class="two">
             <label class="row"><span>价格(元)</span><input name="price" type="number" inputmode="decimal" step="0.01" min="0" required value="<?=h(isset($r->price) ? $this->yuan($r->price) : '')?>"></label>
-            <label class="row"><span>排序 <span class="muted">小的在前</span></span><input name="sort" type="number" inputmode="numeric" value="<?=h($r->sort ?? 0)?>"></label>
+            <label class="row"><span>促销价(元) <span class="muted">不促销留空</span></span><input name="promo_price" type="number" inputmode="decimal" step="0.01" min="0" value="<?=h(isset($r->promo_price) ? $this->yuan($r->promo_price) : '')?>" placeholder="低于价格才生效"></label>
         </div>
+        <label class="row"><span>排序 <span class="muted">小的在前</span></span><input name="sort" type="number" inputmode="numeric" value="<?=h($r->sort ?? 0)?>"></label>
         <div class="row"><span>图片</span><div class="upload-row">
             <input name="image" id="dish-image" data-preview value="<?=h($r->image ?? '')?>" maxlength="255" placeholder="点右边上传图片" aria-label="图片地址">
             <button type="button" class="btn sm" data-upload="dish" data-target="dish-image">上传</button>

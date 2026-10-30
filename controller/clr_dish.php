@@ -32,7 +32,7 @@ class clr_dish extends controller
         if(isset($f['kw'])){
             $where .= ' and d.name ilike '.$this->db->like($f['kw']);
         }
-        $this->data->list = $this->db->rows("select d.id,d.name,d.description,d.image,coalesce(nullif(d.thumb,''),d.image) as thumb,d.price,d.status,d.free_delivery,c.name as category_name
+        $this->data->list = $this->db->rows("select d.id,d.name,d.description,d.image,coalesce(nullif(d.thumb,''),d.image) as thumb,d.price,d.promo_price,d.status,d.free_delivery,c.name as category_name
             from qd_dish d left join qd_category c on c.id=d.category_id $where order by c.sort,d.category_id,d.sort,d.id limit 500");
         $this->data->categories = $this->categories();
         $this->data->f = $f;
@@ -68,9 +68,14 @@ class clr_dish extends controller
             'price'=>self::cents($this->money('price')),
             'sort'=>$this->int('sort'),
             'status'=>$this->int('status') ? 1 : 0,
+            //打折促销价：不填表示不促销；顾客端按促销价卖，并显示在首页促销菜品里
+            'promo_price'=>trim((string)($_POST['promo_price'] ?? '')) === '' ? null : self::cents($this->money('promo_price')),
         ];
         if($data['name'] === ''){
             $this->fail('请填写菜品名称');
+        }
+        if($data['promo_price'] !== null && $data['promo_price'] >= $data['price']){
+            $this->fail('促销价要低于原价，不促销请留空');
         }
         if(!$this->db->select_one('category',"where id={$data['category_id']} and shop_id=$this->sid",'id')){
             $this->fail('请选择分类');
