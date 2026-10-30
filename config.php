@@ -47,6 +47,12 @@ $config = (object)[
         'appid'=>'wxce0b2ea36a6e6efd',
         'secret'=>'',
     ],
+    //顾客头像（cls_avatar）：和总后台、商户后台共用一个图片目录和访问地址，服务器上是 /www/qindian/ 下的兄弟目录
+    'upload'=>(object)[
+        'dir'=>__DIR__.'/../global_admin/external/static/uploads/',
+        'url'=>'https://super.qindian.link/external/static/uploads/',
+        'max_bytes'=>5*1024*1024,
+    ],
     //微信支付（小程序支付，APIv3）：凭证没配齐时支付功能整体关闭，见 cls_wxpay::enabled()
     //APIv3 密钥只放 config.local.php；私钥和公钥文件放服务器 /etc/qindian/wxpay/（root:daemon 640，不在网站目录）
     'wxpay'=>(object)[

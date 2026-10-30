@@ -98,6 +98,8 @@ create table qd_user (
     id            serial primary key,
     openid        varchar(64) not null unique,
     taste         varchar(50) not null default '', -- 口味偏好：每次下单时保存的备注，下次下单默认填入
+    nickname      varchar(20)  not null default '', -- 昵称，小程序「我的」页由用户自己填写（头像昵称填写能力）
+    avatar        varchar(255) not null default '', -- 头像地址，用户选的图片上传后裁成 200x200，见 class/cls_avatar.php
     created_at    timestamptz not null default now(),
     last_login_at timestamptz not null default now()
 );
