@@ -87,7 +87,9 @@ create table qd_dish (
     monthly_sales int          not null default 0,
     sort          int          not null default 0,
     status        smallint     not null default 1, -- 1 上架 0 下架
-    free_delivery smallint     not null default 0  -- 1 免配送费：订单里全是这类菜品时不收配送费
+    free_delivery smallint     not null default 0, -- 1 免配送费：订单里全是这类菜品时不收配送费
+    is_recommend  smallint     not null default 0, -- 1 首页推荐菜品，只有总后台能设置
+    promo_price   int          check (promo_price >= 0) -- 打折促销价（分），null 表示不促销；低于 price 时按它卖，首页显示在促销菜品里
 );
 create index on qd_dish (shop_id);
 

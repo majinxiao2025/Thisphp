@@ -17,6 +17,13 @@ class cls_qindian
     //总后台的「显示」开关(x.is_show)暂不使用：导入的数据大多是关闭状态，等后台核对后再启用 2026-10-23
     public const SHOP_VISIBLE = 's.status=1 and (x.id is null or (x.status=1 and x.deleted_at is null))';
 
+    //菜品实际售价（表别名 d=qd_dish）：商户设了促销价并且低于原价时按促销价卖，下单、菜单、首页都用它
+    public const DISH_PRICE = 'case when d.promo_price < d.price then d.promo_price else d.price end';
+    //促销中的菜品的原价（划线价），没有促销时为 0
+    public const DISH_ORIGINAL_PRICE = 'case when d.promo_price < d.price then d.price else 0 end';
+    //促销中的菜品
+    public const DISH_PROMO = 'd.promo_price < d.price';
+
     //排序：总后台置顶的在前，然后按排序号、热度
     public const SHOP_ORDER = 'order by coalesce(x.is_top,0) desc,s.sort,coalesce(x.hot,0) desc,s.id';
 
@@ -54,6 +61,37 @@ class cls_qindian
     public function shop(cls_postgresql $db, int $id): ?array
     {
         return $this->shops($db,"and s.id=$id")[0] ?? null;
+    }
+
+    /**
+     * 首页的菜品卡片（推荐菜品、你常吃的、促销菜品）：菜品上架、所在分类启用，并且商家在 $shops 里（顾客端可见）
+     * 按 $shops 的商家顺序排列，同一家店按菜品排序；菜品没有图片时用商家 logo
+     * @param cls_postgresql $db
+     * @param array $shops shops() 的结果
+     * @param string $where 额外条件（表别名 d=qd_dish，and 开头，只能拼校验过的整数）
+     * @return array [['dishId'=>,'shopId'=>,'title'=>菜名,'shopName'=>,'image'=>,'price'=>实际售价(分),'originalPrice'=>促销前原价(分，没促销为 0)], ...]
+     */
+    public function dishCards(cls_postgresql $db, array $shops, string $where = ''): array
+    {
+        if(!$shops){
+            return [];
+        }
+        $shopMap = array_column($shops,null,'id');
+        $ids = implode(',',array_keys($shopMap)); //都是整数
+        $rows = $db->select('dish d join '.$db->tablePre.'category c on c.id=d.category_id',
+            "where d.shop_id in ($ids) and d.status=1 and c.status=1 $where order by d.sort,d.id",
+            "d.id,d.shop_id,d.name,coalesce(nullif(d.thumb,''),d.image) as image,".self::DISH_PRICE.' as price,'.self::DISH_ORIGINAL_PRICE.' as original_price');
+        $rank = array_flip(array_keys($shopMap));
+        usort($rows,fn($a,$b)=>$rank[(int)$a->shop_id] <=> $rank[(int)$b->shop_id]); //usort 稳定，同店保持菜品排序
+        return array_map(fn($row)=>[
+            'dishId'=>(int)$row->id,
+            'shopId'=>(int)$row->shop_id,
+            'title'=>$row->name,
+            'shopName'=>$shopMap[(int)$row->shop_id]['name'],
+            'image'=>($row->image ?? '') !== '' ? $row->image : $shopMap[(int)$row->shop_id]['logo'],
+            'price'=>(int)$row->price,
+            'originalPrice'=>(int)$row->original_price,
+        ],$rows);
     }
 
     /**

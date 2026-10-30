@@ -81,7 +81,8 @@ class clr_order extends controller
             $counts[$dishId] = ($counts[$dishId] ?? 0) + $count;
         }
         $dishIds = implode(',',array_keys($counts)); //都是 toId() 校验过的整数
-        $dishes = $this->db->select('dish',"where shop_id=$shopId and status=1 and id in ($dishIds)",'id,name,price,free_delivery');
+        //按实际售价（促销中的按促销价）计算，订单明细里记的也是实际售价
+        $dishes = $this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 and d.id in ($dishIds)",'d.id,d.name,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery');
         if(count($dishes) !== count($counts)){
             $this->echo_error('部分菜品已下架，请返回重新选择');
         }
@@ -259,6 +260,38 @@ class clr_order extends controller
             'list'=>array_map(fn($row)=>$this->formatOrder($row,$items[(int)$row->id] ?? []),$rows),
             'count'=>$count,
         ]);
+    }
+
+    //首页「你常吃的」最多显示的菜品数（一行 4 个）
+    private const MAX_FREQUENT = 4;
+
+    /**
+     * 首页「你常吃的」：当前用户在本校付过款、没被取消的订单里点过的菜品，按点过的订单数从多到少，一样多时最近点的在前
+     * 只返回现在还能点的（菜品上架、分类启用、商家可见）
+     * GET /order/frequent?school_id=1
+     * 返回 cls_qindian::dishCards() 的格式，另加 times（点过的订单数）
+     */
+    public function frequent(): void
+    {
+        $uid = $this->requireUid();
+        $schoolId = cls_qindian::toId(get('school_id'));
+        if(!$schoolId){
+            $this->echo_error('参数错误');
+        }
+        $pre = $this->db->tablePre;
+        $rows = $this->db->fetch_object($this->db->query("select i.dish_id,count(distinct o.id) as times from {$pre}order_item i "
+            ."join {$pre}order o on o.id=i.order_id where o.user_id=$uid and o.type='takeout' and o.paid_at is not null and o.status<>9 "
+            ."group by i.dish_id order by times desc,max(o.created_at) desc limit 50"));
+        $times = array_column(array_map(fn($row)=>['id'=>(int)$row->dish_id,'times'=>(int)$row->times],$rows),'times','id');
+        $cards = [];
+        if($times){
+            $qindian = inClass('qindian');
+            $cards = $qindian->dishCards($this->db,$qindian->shops($this->db,"and s.school_id=$schoolId"),'and d.id in ('.implode(',',array_keys($times)).')');
+        }
+        $rank = array_flip(array_keys($times));
+        usort($cards,fn($a,$b)=>$rank[$a['dishId']] <=> $rank[$b['dishId']]);
+        $cards = array_slice($cards,0,self::MAX_FREQUENT);
+        $this->echo_json(array_map(fn($card)=>$card + ['times'=>$times[$card['dishId']]],$cards));
     }
 
     /**

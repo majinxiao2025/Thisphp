@@ -16,7 +16,7 @@ class clr_school extends controller
     }
 
     /**
-     * 学校列表，含各校首页推荐商家和送餐宿舍楼
+     * 学校列表，含各校首页推荐菜品和送餐宿舍楼
      * GET /school/list
      */
     public function list(): void
@@ -48,7 +48,7 @@ class clr_school extends controller
     /**
      * 学校输出格式，对应小程序 services/api.js 的 getSchools
      * @param object $school FIELDS 查询结果
-     * @param array $recommends 本校推荐商家
+     * @param array $recommends 本校推荐菜品
      * @param array $buildings 本校送餐宿舍楼
      * @return array
      */
@@ -64,21 +64,24 @@ class clr_school extends controller
         ];
     }
 
+    //每个学校首页最多显示的推荐菜品数（一行 4 个）
+    private const MAX_RECOMMENDS = 8;
+
     /**
-     * 首页推荐商家，按学校 id 分组：总后台打开了「推荐」开关的可见商家，图片用商家 logo
+     * 首页推荐菜品，按学校 id 分组：总后台菜品管理里打开了「推荐」的菜品（商户后台不能设置），按商家排序
      * @param int $schoolId 为 0 时查全部学校
-     * @return array
+     * @return array cls_qindian::dishCards() 的格式
      */
     private function recommendsBySchool(int $schoolId = 0): array
     {
-        $where = 'and x.is_recommend=1'.($schoolId ? " and s.school_id=$schoolId" : '');
+        $shops = $this->qindian->shops($this->db,$schoolId ? "and s.school_id=$schoolId" : '');
+        $schoolOf = array_column($shops,'schoolId','id');
         $group = [];
-        foreach ($this->qindian->shops($this->db,$where) as $shop){
-            $group[$shop['schoolId']][] = [
-                'shopId'=>$shop['id'],
-                'title'=>$shop['name'],
-                'image'=>$shop['logo'],
-            ];
+        foreach ($this->qindian->dishCards($this->db,$shops,'and d.is_recommend=1') as $card){
+            $sid = $schoolOf[$card['shopId']];
+            if(count($group[$sid] ?? []) < self::MAX_RECOMMENDS){
+                $group[$sid][] = $card;
+            }
         }
         return $group;
     }
