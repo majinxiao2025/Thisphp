@@ -12,6 +12,7 @@
             </select>
         </label>
         <label class="row"><span>价格(元)</span><input name="price" type="number" step="0.01" min="0" required value="<?=h(isset($r->price) ? cls_order::yuan($r->price) : '')?>"></label>
+        <label class="row"><span>促销价(元)</span><input name="promo_price" type="number" step="0.01" min="0" value="<?=h(isset($r->promo_price) ? cls_order::yuan($r->promo_price) : '')?>" placeholder="不促销留空；低于价格才生效，显示在小程序首页促销菜品"></label>
         <div class="row"><span>图片</span><div class="upload-row">
             <input name="image" id="dish-image" value="<?=h($r->image ?? '')?>" maxlength="255" placeholder="https://... 或点右边上传" aria-label="图片地址">
             <button type="button" class="btn sm" data-upload="dish" data-target="dish-image">上传图片</button>
@@ -23,6 +24,7 @@
         <div class="row"><span>状态</span><div class="checks">
             <label><input type="checkbox" name="status" value="1" <?=(int)($r->status ?? 1)===1?'checked':''?>> 上架</label>
             <label><input type="checkbox" name="free_delivery" value="1" <?=(int)($r->free_delivery ?? 0)===1?'checked':''?>> 免配送费 <span class="muted">（订单里全是免配送费菜品时不收配送费）</span></label>
+            <label><input type="checkbox" name="is_recommend" value="1" <?=(int)($r->is_recommend ?? 0)===1?'checked':''?>> 推荐 <span class="muted">（显示在小程序首页「推荐菜品」，每校最多 8 个，按商家排序）</span></label>
         </div></div>
         <div class="actions"><button class="btn primary" type="submit">保存</button> <a class="btn" href="/dish?shop_id=<?=h($shop->id)?>">返回</a></div>
     </form>

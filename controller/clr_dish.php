@@ -19,9 +19,10 @@ class clr_dish extends controller
      */
     public function index()
     {
-        $f = $this->filters(['shop_id','category_id','status','kw']);
+        $f = $this->filters(['shop_id','category_id','status','recommend','kw']);
         $shop = $this->shop((int)($f['shop_id'] ?? 0));
-        $this->data->shops = $this->db->rows('select s.id,s.name,(select count(*) from qd_dish d where d.shop_id=s.id) as dish_num
+        $this->data->shops = $this->db->rows('select s.id,s.name,(select count(*) from qd_dish d where d.shop_id=s.id) as dish_num,
+            (select count(*) from qd_dish d where d.shop_id=s.id and d.is_recommend=1) as recommend_num
             from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null order by s.sort,s.id');
         $this->data->shop = $shop;
         $this->data->f = $f;
@@ -35,6 +36,9 @@ class clr_dish extends controller
             }
             if(isset($f['status']) && in_array($f['status'],['0','1'],true)){
                 $where .= ' and d.status='.(int)$f['status'];
+            }
+            if(isset($f['recommend']) && in_array($f['recommend'],['0','1'],true)){
+                $where .= ' and d.is_recommend='.(int)$f['recommend'];
             }
             if(isset($f['kw'])){
                 $where .= ' and d.name ilike '.$this->db->like($f['kw']);
@@ -86,9 +90,15 @@ class clr_dish extends controller
             'sort'=>$this->int('sort'),
             'status'=>$this->int('status') ? 1 : 0,
             'free_delivery'=>$this->int('free_delivery') ? 1 : 0,
+            'is_recommend'=>$this->int('is_recommend') ? 1 : 0,
+            //打折促销价：不填表示不促销（商户后台也能设置）
+            'promo_price'=>trim((string)($_POST['promo_price'] ?? '')) === '' ? null : cls_order::cents($this->money('promo_price')),
         ];
         if($data['name'] === ''){
             $this->fail('请填写菜品名称');
+        }
+        if($data['promo_price'] !== null && $data['promo_price'] >= $data['price']){
+            $this->fail('促销价要低于原价，不促销请留空');
         }
         if(!$this->db->select_one('category',"where id={$data['category_id']} and shop_id=$shopId",'id')){
             $this->fail('请选择这家店的分类');
@@ -107,13 +117,13 @@ class clr_dish extends controller
     }
 
     /**
-     * 列表上的上下架、免配送费开关
+     * 列表上的上下架、免配送费、首页推荐开关
      */
     public function toggle()
     {
         $this->mustPost();
         $field = $this->str('field');
-        if(!in_array($field,['status','free_delivery'],true)){
+        if(!in_array($field,['status','free_delivery','is_recommend'],true)){
             $this->fail('字段错误');
         }
         $n = $this->db->update('dish',['id'=>$this->int('id')],[$field=>$this->int('value') ? 1 : 0]);
