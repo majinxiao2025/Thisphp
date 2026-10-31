@@ -72,7 +72,7 @@ class cls_qindian
 
     /**
      * 首页的菜品卡片（推荐菜品、你常吃的、促销菜品）：菜品上架、所在分类启用，并且商家在 $shops 里（顾客端可见）
-     * 按 $shops 的商家顺序排列，同一家店按菜品排序；菜品没有图片时用商家 logo
+     * 按 $shops 的商家顺序排列，同一家店按菜品排序；菜品没有图片时 image 为空
      * @param cls_postgresql $db
      * @param array $shops shops() 的结果
      * @param string $where 额外条件（表别名 d=qd_dish，and 开头，只能拼校验过的整数）
@@ -95,7 +95,8 @@ class cls_qindian
             'shopId'=>(int)$row->shop_id,
             'title'=>$row->name,
             'shopName'=>$shopMap[(int)$row->shop_id]['name'],
-            'image'=>($row->image ?? '') !== '' ? $row->image : $shopMap[(int)$row->shop_id]['logo'],
+            //只用菜品自己的图，没有时为空字符串（小程序显示菜名第一个字），不用商家 logo 代替，免得看起来像店铺
+            'image'=>(string)($row->image ?? ''),
             'price'=>(int)$row->price,
             'originalPrice'=>(int)$row->original_price,
         ],$rows);
