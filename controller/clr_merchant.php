@@ -91,7 +91,7 @@ class clr_merchant extends controller
             'description'=>$this->str('description',200),
             'notice'=>$this->str('notice',500),
             'notice_on'=>$this->int('notice_on') ? 1 : 0,
-            'delivery_minutes'=>min(240,max(10,$this->int('delivery_minutes') ?: 45)),
+            'delivery_minutes'=>min(240,max(10,$this->int('delivery_minutes') ?: 30)),
             //满减（商户承担）和是否允许到店自取（允许后商户在商户后台自己打开）
             'full_reduce'=>json_encode($this->fullReduce($this->str('full_reduce',200))),
             'pickup_allowed'=>$this->int('pickup_allowed') ? 1 : 0,
