@@ -9,6 +9,7 @@ class clr_user extends controller
     {
         parent::__construct();
         inClass('qindian'); //加载 cls_qindian，下面用到它的静态方法
+        include_once 'class/cls_photo.php'; //下面用到它的常量
     }
 
     /**
@@ -125,6 +126,62 @@ class clr_user extends controller
             $avatar->delete($old);
         }
         $this->echo_json(['avatar'=>$url]);
+    }
+
+    /**
+     * 上传照片（评价、申请退款、投诉时附的图），先上传拿到地址，提交时把地址一起带上
+     * POST /user/image?type=comment|refund|complaint  请求头 X-Token，文件字段名 file
+     * 返回 {"url": 图片地址}
+     * 2026-10-31
+     */
+    public function image(): void
+    {
+        $this->requireUid();
+        if($_SERVER['REQUEST_METHOD'] !== 'POST'){
+            $this->echo_error('请求方式错误',405);
+        }
+        $kind = get('type');
+        if(!is_string($kind) || !isset(cls_photo::KINDS[$kind])){
+            $this->echo_error('参数错误');
+        }
+        $file = $_FILES['file'] ?? null;
+        if(!is_array($file) || ($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])){
+            $this->echo_error('上传失败，请重试');
+        }
+        if($file['size'] <= 0 || $file['size'] > $this->config->upload->max_bytes){
+            $this->echo_error('图片太大，请换一张');
+        }
+        $url = inClass('photo')->save($file['tmp_name'],$kind);
+        if(!$url){
+            $this->echo_error('图片格式不支持，请换一张');
+        }
+        $this->echo_json(['url'=>$url]);
+    }
+
+    /**
+     * 用微信绑定的手机号：小程序 getPhoneNumber 按钮给的 code 换手机号，填收货地址时用
+     * 只返回给小程序填进表单，不单独保存（保存地址时才存）
+     * 微信的收费能力，每次成功调用都计费
+     * POST /user/phone  {"code": "..."}  请求头 X-Token
+     * 返回 {"phone": "13800000000"}
+     * 2026-10-31
+     */
+    public function phone(): void
+    {
+        $this->requireUid();
+        if($_SERVER['REQUEST_METHOD'] !== 'POST'){
+            $this->echo_error('请求方式错误',405);
+        }
+        $code = json()->code ?? null;
+        if(!is_string($code) || !preg_match('/^[\w-]{1,128}$/',$code)){
+            $this->echo_error('参数错误');
+        }
+        $wechat = inClass('wechat');
+        $phone = $wechat->enabled() ? $wechat->phoneNumber($code) : null;
+        if(!$phone){
+            $this->echo_error('获取手机号失败，请手动填写',502);
+        }
+        $this->echo_json(['phone'=>$phone]);
     }
 
     /**

@@ -6,6 +6,8 @@
  * 文档：https://pay.weixin.qq.com/doc/v3/merchant/4012791897
  * 2026-10-25
  */
+include_once __DIR__.'/cls_qindian.php'; //expireUnpaid() 退回红包用
+
 class cls_wxpay
 {
     private const HOST = 'https://api.mch.weixin.qq.com';
@@ -52,7 +54,14 @@ class cls_wxpay
             return;
         }
         $minutes = $this->unpaidMinutes() + 5;
-        $db->query('update '.$db->tablePre."order set status=9,canceled_at=now() where status=0 and type='takeout' and created_at < now() - interval '$minutes minutes'");
+        $pre = $db->tablePre;
+        //用了红包的退回去（还没过期的才有用）
+        $res = $db->query("update {$pre}order set status=9,canceled_at=now() where status=0 and type='takeout' and created_at < now() - interval '$minutes minutes' returning id,user_coupon_id");
+        foreach ($res ? $db->fetch_object($res) : [] as $o){
+            if((int)($o->user_coupon_id ?? 0) > 0){
+                cls_qindian::returnCoupon($db,(int)$o->id);
+            }
+        }
     }
 
     /**

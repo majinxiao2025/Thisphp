@@ -7,6 +7,8 @@
  * 模板 id 和模板字段对应关系在 config.php 的 notice 里配置，各状态 id 为空的不发
  * 2026-10-30
  */
+include_once __DIR__.'/cls_wechat.php';
+
 class cls_notice
 {
     //状态 => 写进消息里的状态文字（phrase 类型字段最多 5 个汉字）和说明
@@ -26,12 +28,12 @@ class cls_notice
     private const MAX_LENGTH = ['thing'=>20,'character_string'=>32,'phrase'=>5,'name'=>10,'number'=>32,'letter'=>32,'symbol'=>5];
 
     private object $cfg;
-    private object $wechat;
+    private cls_wechat $wechat;
 
     public function __construct()
     {
         $this->cfg = $GLOBALS['config']->notice;
-        $this->wechat = $GLOBALS['config']->wechat;
+        $this->wechat = new cls_wechat();
     }
 
     /**
@@ -40,7 +42,7 @@ class cls_notice
      */
     public function templateIds(): array
     {
-        if(empty($this->wechat->secret)){
+        if(!$this->wechat->enabled()){
             return [];
         }
         $ids = [];
@@ -102,7 +104,7 @@ class cls_notice
      */
     private function send(object $o, array $tpl): ?int
     {
-        $token = $this->accessToken();
+        $token = $this->wechat->accessToken();
         if(!$token){
             return null;
         }
@@ -125,7 +127,7 @@ class cls_notice
             }
             $data[$key] = ['value'=>$value];
         }
-        $res = $this->post('https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token='.urlencode($token),[
+        $res = $this->wechat->post('https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token='.urlencode($token),[
             'touser'=>$o->openid,
             'template_id'=>$tpl['id'],
             'page'=>'pages/order-detail/order-detail?no='.$o->order_no,
@@ -138,66 +140,11 @@ class cls_notice
         }
         $code = (int)($res['errcode'] ?? -1);
         if(in_array($code,[40001,42001],true)){
-            @unlink($this->tokenFile());
+            $this->wechat->dropToken();
         }
         if($code !== 0 && $code !== 43101){
             error_log("[notice] 发送失败 {$o->order_no} {$o->kind}: ".json_encode($res,JSON_UNESCAPED_UNICODE));
         }
         return $code;
-    }
-
-    /**
-     * 小程序 access_token：用 stable_token 接口获取（不会让其他地方已拿到的 token 失效），缓存到过期前 5 分钟
-     * @return string|null
-     */
-    private function accessToken(): ?string
-    {
-        $file = $this->tokenFile();
-        $cache = is_file($file) ? json_decode((string)file_get_contents($file),true) : null;
-        if(is_array($cache) && ($cache['expires_at'] ?? 0) > time()){
-            return $cache['token'];
-        }
-        $res = $this->post('https://api.weixin.qq.com/cgi-bin/stable_token',[
-            'grant_type'=>'client_credential',
-            'appid'=>$this->wechat->appid,
-            'secret'=>$this->wechat->secret,
-        ]);
-        if(empty($res['access_token'])){
-            error_log('[notice] 获取 access_token 失败: '.json_encode($res,JSON_UNESCAPED_UNICODE));
-            return null;
-        }
-        file_put_contents($file,json_encode(['token'=>$res['access_token'],'expires_at'=>time() + (int)$res['expires_in'] - 300]));
-        @chmod($file,0600);
-        return $res['access_token'];
-    }
-
-    private function tokenFile(): string
-    {
-        return sys_get_temp_dir().'/qindian_wx_access_token.json';
-    }
-
-    /**
-     * POST JSON
-     * @param string $url
-     * @param array $data
-     * @return array|null 返回的 JSON；网络错误返回 null
-     */
-    private function post(string $url, array $data): ?array
-    {
-        $ch = curl_init($url);
-        curl_setopt_array($ch,[
-            CURLOPT_POST=>true,
-            CURLOPT_POSTFIELDS=>json_encode($data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
-            CURLOPT_HTTPHEADER=>['Content-Type: application/json'],
-            CURLOPT_RETURNTRANSFER=>true,
-            CURLOPT_TIMEOUT=>10,
-        ]);
-        $body = curl_exec($ch);
-        if($body === false){
-            error_log('[notice] 请求失败: '.curl_error($ch));
-            return null;
-        }
-        $json = json_decode($body,true);
-        return is_array($json) ? $json : null;
     }
 }

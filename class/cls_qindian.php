@@ -11,7 +11,8 @@ class cls_qindian
     //logo 优先用总后台生成的缩略图(logo_thumb)，没有时用原图
     public const SHOP_FIELDS = "s.id,s.school_id,s.name,coalesce(nullif(s.logo_thumb,''),s.logo) as logo,s.rating,s.monthly_sales,s.avg_price,s.canteen,s.floor,to_json(s.tags) as tags,"
         ."to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,s.delivery_fee,s.min_order,s.is_open,"
-        ."s.description,s.notice,s.notice_on,s.delivery_minutes,coalesce(x.show_sales,1) as show_sales";
+        ."s.description,s.notice,s.notice_on,s.delivery_minutes,coalesce(x.show_sales,1) as show_sales,"
+        ."s.full_reduce,s.pickup_allowed,s.pickup_on";
 
     //顾客端可见的商家：上架（总后台审核不通过、隐藏、注销、删除时会同步下架），并且没有被总后台审核拦下或删除
     //总后台的「显示」开关(x.is_show)暂不使用：导入的数据大多是关闭状态，等后台核对后再启用 2026-10-23
@@ -23,6 +24,10 @@ class cls_qindian
     public const DISH_ORIGINAL_PRICE = 'case when d.promo_price < d.price then d.price else 0 end';
     //促销中的菜品
     public const DISH_PROMO = 'd.promo_price < d.price';
+    //今天（北京时间）被标记为售罄的菜品；sold_out_date 为空时也要算「没售罄」，所以用 is not distinct from
+    public const DISH_SOLD_OUT = "d.sold_out_date is not distinct from (now() at time zone 'Asia/Shanghai')::date";
+    //今天（北京时间）0 点，算每日限量用
+    public const TODAY_START = "(date_trunc('day',now() at time zone 'Asia/Shanghai') at time zone 'Asia/Shanghai')";
 
     //排序：总后台置顶的在前，然后按排序号、热度
     public const SHOP_ORDER = 'order by coalesce(x.is_top,0) desc,s.sort,coalesce(x.hot,0) desc,s.id';
@@ -49,7 +54,9 @@ class cls_qindian
         $ids = array_map(fn($row)=>(int)$row->id,$rows);
         $periods = $this->periodsByShop($db,$ids);
         $offline = $this->printerOfflineShops($db,$ids);
-        return array_map(fn($row)=>$this->formatShop($row,$periods[(int)$row->id] ?? null,in_array((int)$row->id,$offline,true)),$rows);
+        $comments = $this->commentStats($db,$ids);
+        return array_map(fn($row)=>$this->formatShop($row,$periods[(int)$row->id] ?? null,in_array((int)$row->id,$offline,true),
+            $comments[(int)$row->id] ?? null),$rows);
     }
 
     /**
@@ -79,7 +86,7 @@ class cls_qindian
         $shopMap = array_column($shops,null,'id');
         $ids = implode(',',array_keys($shopMap)); //都是整数
         $rows = $db->select('dish d join '.$db->tablePre.'category c on c.id=d.category_id',
-            "where d.shop_id in ($ids) and d.status=1 and c.status=1 $where order by d.sort,d.id",
+            "where d.shop_id in ($ids) and d.status=1 and c.status=1 and not (".self::DISH_SOLD_OUT.") $where order by d.sort,d.id",
             "d.id,d.shop_id,d.name,coalesce(nullif(d.thumb,''),d.image) as image,".self::DISH_PRICE.' as price,'.self::DISH_ORIGINAL_PRICE.' as original_price');
         $rank = array_flip(array_keys($shopMap));
         usort($rows,fn($a,$b)=>$rank[(int)$a->shop_id] <=> $rank[(int)$b->shop_id]); //usort 稳定，同店保持菜品排序
@@ -116,6 +123,128 @@ class cls_qindian
             }
         }
         return $group;
+    }
+
+    /**
+     * 商家的评价统计：审核通过的评价的综合平均分和条数
+     * @param cls_postgresql $db
+     * @param int[] $shopIds
+     * @return array 商家 id => ['score'=>平均分, 'count'=>条数]，没有评价的不在结果里
+     */
+    private function commentStats(cls_postgresql $db, array $shopIds): array
+    {
+        if(!$shopIds){
+            return [];
+        }
+        $ids = implode(',',$shopIds); //都是整数
+        $res = $db->query("select store_id,round(avg(score),1) as score,count(*) as n from {$db->tablePre}comment "
+            ."where store_id in ($ids) and status=1 group by store_id");
+        $stats = [];
+        foreach ($res ? $db->fetch_object($res) : [] as $row){
+            $stats[(int)$row->store_id] = ['score'=>(float)$row->score,'count'=>(int)$row->n];
+        }
+        return $stats;
+    }
+
+    /**
+     * 今天（北京时间）各菜品已经卖出的份数：没取消的订单（含待支付，超时会自动取消），算每日限量用
+     * @param cls_postgresql $db
+     * @param int $shopId
+     * @return array 菜品 id => 份数
+     */
+    public function soldToday(cls_postgresql $db, int $shopId): array
+    {
+        $pre = $db->tablePre;
+        $res = $db->query("select i.dish_id,sum(i.count) as n from {$pre}order_item i join {$pre}order o on o.id=i.order_id "
+            ."where o.shop_id=$shopId and o.status<>9 and o.created_at >= ".self::TODAY_START." group by i.dish_id");
+        $sold = [];
+        foreach ($res ? $db->fetch_object($res) : [] as $row){
+            $sold[(int)$row->dish_id] = (int)$row->n;
+        }
+        return $sold;
+    }
+
+    /**
+     * text[] 字段（如 qd_comment.images）读出来的值整理成字符串数组：fetch_object 会把 {a,b} 拆成数组，空数组 {} 会变成 ['']
+     * @param mixed $val
+     * @return string[]
+     */
+    public static function textArray(mixed $val): array
+    {
+        return array_values(array_filter(is_array($val) ? $val : [],fn($v)=>is_string($v) && trim($v,'"') !== ''));
+    }
+
+    /**
+     * 订单取消后把用掉的红包退回去（未付款取消、超时取消、商家接单前取消）
+     * @param cls_postgresql $db
+     * @param int $orderId
+     */
+    public static function returnCoupon(cls_postgresql $db, int $orderId): void
+    {
+        $db->query("update {$db->tablePre}user_coupon set order_id=0,used_at=null where order_id=$orderId");
+    }
+
+    /**
+     * 满减档位规范化：只留满额、减额都是正整数并且减额小于满额的，按满额从小到大
+     * @param mixed $raw qd_shop.full_reduce 解析出来的数组
+     * @return array [['full'=>分,'reduce'=>分], ...]
+     */
+    public static function fullReduceTiers(mixed $raw): array
+    {
+        $tiers = [];
+        foreach (is_array($raw) ? $raw : [] as $tier){
+            $tier = (array)$tier;
+            $full = (int)($tier['full'] ?? 0);
+            $reduce = (int)($tier['reduce'] ?? 0);
+            if($full > 0 && $reduce > 0 && $reduce < $full){
+                $tiers[$full] = ['full'=>$full,'reduce'=>$reduce];
+            }
+        }
+        ksort($tiers);
+        return array_values($tiers);
+    }
+
+    /**
+     * 菜品金额能享受的满减：达到的档位里减得最多的
+     * @param array $tiers fullReduceTiers() 的结果
+     * @param int $itemsTotal 菜品金额（分）
+     * @return int 减多少（分）
+     */
+    public static function reduceFor(array $tiers, int $itemsTotal): int
+    {
+        $reduce = 0;
+        foreach ($tiers as $tier){
+            if($itemsTotal >= $tier['full']){
+                $reduce = max($reduce,$tier['reduce']);
+            }
+        }
+        return $reduce;
+    }
+
+    /**
+     * 菜品规格选项规范化（qd_dish.options）：去掉没有名字或没有选项的分组
+     * @param mixed $raw qd_dish.options 解析出来的数组
+     * @return array [['name'=>,'multi'=>bool,'required'=>bool,'items'=>[['name'=>,'price'=>加价(分)], ...]], ...]
+     */
+    public static function dishOptions(mixed $raw): array
+    {
+        $groups = [];
+        foreach (is_array($raw) ? $raw : [] as $group){
+            $group = (array)$group;
+            $items = [];
+            foreach ((array)($group['items'] ?? []) as $item){
+                $item = (array)$item;
+                $name = trim((string)($item['name'] ?? ''));
+                if($name !== ''){
+                    $items[] = ['name'=>$name,'price'=>max(0,(int)($item['price'] ?? 0))];
+                }
+            }
+            $name = trim((string)($group['name'] ?? ''));
+            if($name !== '' && $items){
+                $groups[] = ['name'=>$name,'multi'=>!empty($group['multi']),'required'=>!empty($group['required']),'items'=>$items];
+            }
+        }
+        return $groups;
     }
 
     /**
@@ -226,9 +355,10 @@ class cls_qindian
      * @param object $shop SHOP_FIELDS 查询结果
      * @param array|null $periods 总后台配置的营业时段，没有配置时传 null
      * @param bool $printerOffline 打印机是否都不在线（printerOfflineShops()）
+     * @param array|null $comments commentStats() 里这家店的统计，没有评价时为 null
      * @return array
      */
-    private function formatShop(object $shop, ?array $periods, bool $printerOffline): array
+    private function formatShop(object $shop, ?array $periods, bool $printerOffline, ?array $comments): array
     {
         $periods ??= [['start'=>$shop->open_time,'end'=>$shop->close_time]];
         return [
@@ -236,7 +366,9 @@ class cls_qindian
             'schoolId'=>(int)$shop->school_id,
             'name'=>$shop->name,
             'logo'=>$shop->logo ?? '',
-            'rating'=>(float)$shop->rating,
+            //有评价时按评价的综合平均分，没有时用后台填的评分
+            'rating'=>$comments ? $comments['score'] : (float)$shop->rating,
+            'commentCount'=>$comments['count'] ?? 0,
             'monthlySales'=>(int)$shop->show_sales === 1 ? (int)$shop->monthly_sales : null,
             'avgPrice'=>(int)$shop->avg_price,
             'canteen'=>$shop->canteen ?? '',
@@ -251,6 +383,10 @@ class cls_qindian
             //公告只有后台开了「在顾客端显示」才输出，否则为空字符串
             'notice'=>(int)($shop->notice_on ?? 0) === 1 ? ($shop->notice ?? '') : '',
             'deliveryMinutes'=>(int)($shop->delivery_minutes ?? 45),
+            //满减档位 [{full, reduce}]，商户承担
+            'fullReduce'=>self::fullReduceTiers($shop->full_reduce ?? []),
+            //能否到店自取：代理后台允许并且商户打开
+            'pickup'=>(int)($shop->pickup_allowed ?? 0) === 1 && (int)($shop->pickup_on ?? 0) === 1,
         ];
     }
 }

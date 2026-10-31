@@ -46,10 +46,15 @@ class clr_shop extends controller
         //菜品图优先用总后台生成的缩略图(thumb)，没有时用原图
         $dishes = $this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 order by d.sort,d.id",
             "d.id,d.category_id,d.name,d.description,coalesce(nullif(d.thumb,''),d.image) as image,d.image as big_image,"
-            .cls_qindian::DISH_PRICE.' as price,'.cls_qindian::DISH_ORIGINAL_PRICE.' as original_price,d.monthly_sales,d.free_delivery');
+            .cls_qindian::DISH_PRICE.' as price,'.cls_qindian::DISH_ORIGINAL_PRICE.' as original_price,d.monthly_sales,d.free_delivery,'
+            .'d.options,d.daily_limit,('.cls_qindian::DISH_SOLD_OUT.') as sold_out');
+        $sold = $this->qindian->soldToday($this->db,$shopId);
 
         $dishGroup = [];
         foreach ($dishes as $dish){
+            //每日限量：今天还剩几份，不限量为 null；卖完或商户标记了售罄都算售罄
+            $limit = (int)$dish->daily_limit;
+            $remaining = $limit > 0 ? max(0,$limit - ($sold[(int)$dish->id] ?? 0)) : null;
             $dishGroup[$dish->category_id][] = [
                 'id'=>(int)$dish->id,
                 'name'=>$dish->name,
@@ -60,6 +65,10 @@ class clr_shop extends controller
                 'originalPrice'=>(int)$dish->original_price, //促销前的原价（划线价），没有促销时为 0
                 'sales'=>(int)$dish->monthly_sales,
                 'freeDelivery'=>(int)$dish->free_delivery === 1, //购物车全是免配送费菜品时不收配送费
+                //规格/口味选项 [{name, multi, required, items: [{name, price 加价}]}]，没有时为空数组
+                'options'=>cls_qindian::dishOptions($dish->options ?? []),
+                'soldOut'=>($dish->sold_out ?? 'f') === 't' || $remaining === 0,
+                'remaining'=>$remaining,
             ];
         }
         $data = [];
@@ -105,6 +114,75 @@ class clr_shop extends controller
             $data[] = ['shopId'=>$shopId,'dishes'=>$dishes];
         }
         $this->echo_json($data);
+    }
+
+    //商家评价每页条数
+    private const COMMENT_PAGE_SIZE = 10;
+
+    /**
+     * 商家的评价：审核通过的，最新的在前；第 1 页带上评分汇总
+     * GET /shop/comments?id=1&page=1
+     * 返回 {"summary": {score, goodsScore, deliveryScore, count}（只在第 1 页）, "list": [...], "hasMore": bool}
+     * 每条 {nickname（打码）, avatar, score, content, images, reply, createdAt, items（点的菜）}
+     */
+    public function comments(): void
+    {
+        $shopId = $this->findShop()['id'];
+        $page = cls_qindian::toId(get('page') ?? '1') ?? 1;
+        $pre = $this->db->tablePre;
+        $limit = self::COMMENT_PAGE_SIZE + 1;
+        $offset = ($page - 1) * self::COMMENT_PAGE_SIZE;
+        $rows = $this->db->fetch_object($this->db->query("select c.id,c.order_id,c.score,c.content,c.images,c.reply,"
+            ."to_char(c.created_at,'YYYY-MM-DD') as created_at,u.nickname,u.avatar from {$pre}comment c "
+            ."left join {$pre}user u on u.id=c.user_id and c.user_id>0 where c.store_id=$shopId and c.status=1 "
+            ."order by c.id desc limit $limit offset $offset"));
+        $hasMore = count($rows) > self::COMMENT_PAGE_SIZE;
+        $rows = array_slice($rows,0,self::COMMENT_PAGE_SIZE);
+        //点的菜：每条评价对应订单的菜名
+        $items = [];
+        $orderIds = array_filter(array_map(fn($row)=>(int)$row->order_id,$rows));
+        if($orderIds){
+            $res = $this->db->query("select order_id,string_agg(name,'、' order by id) as names from {$pre}order_item "
+                ."where order_id in (".implode(',',$orderIds).") group by order_id");
+            foreach ($res ? $this->db->fetch_object($res) : [] as $row){
+                $items[(int)$row->order_id] = $row->names;
+            }
+        }
+        $data = [
+            'list'=>array_map(fn($row)=>[
+                'id'=>(int)$row->id,
+                'nickname'=>self::maskName((string)($row->nickname ?? '')),
+                'avatar'=>(string)($row->avatar ?? ''),
+                'score'=>(int)$row->score,
+                'content'=>(string)($row->content ?? ''),
+                'images'=>cls_qindian::textArray($row->images ?? null),
+                'reply'=>(string)($row->reply ?? ''),
+                'createdAt'=>$row->created_at,
+                'items'=>$items[(int)$row->order_id] ?? '',
+            ],$rows),
+            'hasMore'=>$hasMore,
+        ];
+        if($page === 1){
+            $sum = $this->db->fetch_object($this->db->query("select count(*) as n,round(avg(score),1) as score,round(avg(goods_score),1) as goods,"
+                ."round(avg(delivery_score),1) as delivery from {$pre}comment where store_id=$shopId and status=1"))[0];
+            $data['summary'] = [
+                'count'=>(int)$sum->n,
+                'score'=>(float)($sum->score ?? 0),
+                'goodsScore'=>(float)($sum->goods ?? 0),
+                'deliveryScore'=>(float)($sum->delivery ?? 0),
+            ];
+        }
+        $this->echo_json($data);
+    }
+
+    /**
+     * 评价里的昵称只显示第一个字，如「小明」→「小**」；没设置昵称的显示「亲点用户」
+     * @param string $name
+     * @return string
+     */
+    private static function maskName(string $name): string
+    {
+        return $name === '' ? '亲点用户' : mb_substr($name,0,1).'**';
     }
 
     //首页促销菜品最多显示的数量

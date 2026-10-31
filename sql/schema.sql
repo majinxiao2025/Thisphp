@@ -49,7 +49,10 @@ create table qd_shop (
     description   varchar(200) not null default '', -- 门店描述（总后台 sql/batch13_shop_profile.sql 加）
     notice        varchar(500) not null default '', -- 店铺公告
     notice_on     smallint     not null default 0,  -- 1 顾客端显示公告
-    delivery_minutes smallint  not null default 45  -- 预计送达时间(分钟)
+    delivery_minutes smallint  not null default 45, -- 预计送达时间(分钟)
+    full_reduce   jsonb        not null default '[]', -- 满减 [{"full":2000,"reduce":300}]（分），商户承担
+    pickup_allowed smallint    not null default 0,  -- 1 代理后台允许到店自取
+    pickup_on     smallint     not null default 0   -- 1 商户打开了到店自取（还要 pickup_allowed=1 才生效）
 );
 create index on qd_shop (school_id);
 
@@ -89,7 +92,10 @@ create table qd_dish (
     status        smallint     not null default 1, -- 1 上架 0 下架
     free_delivery smallint     not null default 0, -- 1 免配送费：订单里全是这类菜品时不收配送费
     is_recommend  smallint     not null default 0, -- 1 首页推荐菜品，只有总后台能设置
-    promo_price   int          check (promo_price >= 0) -- 打折促销价（分），null 表示不促销；低于 price 时按它卖，首页显示在促销菜品里
+    promo_price   int          check (promo_price >= 0), -- 打折促销价（分），null 表示不促销；低于 price 时按它卖，首页显示在促销菜品里
+    options       jsonb        not null default '[]', -- 规格/口味 [{"name":"份量","multi":false,"required":true,"items":[{"name":"大份","price":300}]}]，price 为加价（分）
+    sold_out_date date,                              -- 标记售罄的日期（北京时间），过了这天自动恢复
+    daily_limit   int          not null default 0    -- 每日限量，0 不限
 );
 create index on qd_dish (shop_id);
 
@@ -142,7 +148,15 @@ create table qd_order (
     status        smallint     not null default 0, -- 0 待支付 1 待接单 2 已接单 3 配送中 4 已完成 9 已取消
     created_at    timestamptz  not null default now(),
     paid_at       timestamptz,
-    transaction_id varchar(32) not null default '' -- 微信支付订单号，退款和对账用
+    transaction_id varchar(32) not null default '', -- 微信支付订单号，退款和对账用
+    -- 以下由 ../global_admin/sql/batch15_takeout_features.sql 添加（退款、结算等字段见总后台的 sql）
+    take_type     smallint     not null default 1,  -- 1 外卖配送 2 到店自取（building_id=0，取餐号即 serial_no）
+    reduce_amount int          not null default 0,  -- 满减（商户承担）
+    coupon_amount int          not null default 0,  -- 红包抵扣（商户承担）；pay_total = items_total + delivery_fee - reduce_amount - coupon_amount
+    user_coupon_id int         not null default 0,  -- 用的红包 qd_user_coupon.id
+    refund_items  jsonb        not null default '[]', -- 部分退款选的菜品，整单为空
+    refund_images jsonb        not null default '[]', -- 退款凭证图片
+    user_deleted  smallint     not null default 0   -- 1 顾客删除了（小程序不再显示）
 );
 create index on qd_order (user_id, created_at desc);
 create index on qd_order (shop_id, created_at desc);
@@ -154,7 +168,8 @@ create table qd_order_item (
     dish_id  int         not null,
     name     varchar(50) not null,
     price    int         not null,
-    count    int         not null check (count > 0)
+    count    int         not null check (count > 0),
+    spec     varchar(100) not null default ''  -- 规格，如「大份/微辣」，price 已包含规格加价
 );
 create index on qd_order_item (order_id);
 
@@ -190,3 +205,5 @@ create table qd_printer_status (
     online     smallint    not null, -- 芯烨云的状态：0 离线 1 在线正常 2 在线异常（缺纸等）
     checked_at timestamptz not null default now()
 );
+
+-- 本店红包、用户的红包、投诉、评价图片：表结构见 ../global_admin/sql/batch15_takeout_features.sql（qd_coupon、qd_user_coupon、qd_complaint）

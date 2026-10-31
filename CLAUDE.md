@@ -86,3 +86,13 @@ php -l path/to/file.php
 ## 部署注意
 
 `.htaccess` 会拒绝访问隐藏文件（`.git`、`.idea` 等，`.well-known` 除外）和除 `index.php` 以外的所有 `.php` 文件。使用 nginx 时需要配置等效规则。
+
+## 外卖功能（2026-10-31，表结构见 ../global_admin/sql/batch15_takeout_features.sql）
+
+- 下单 `clr_order::create()`：菜品规格（`qd_dish.options`，`pickSpecs()` 按名字校验并算加价，明细记 `spec`）、今日售罄（`sold_out_date`）和每日限量（`daily_limit`，按商户加 advisory lock 后用 `cls_qindian::soldToday()` 数，不会超卖）、满减（`qd_shop.full_reduce`，`cls_qindian::reduceFor()`）、红包（`qd_user_coupon`，带 `order_id=0` 条件占用）、到店自取（`take_type=2`，`building_id=0`，不收配送费、不要求起送价，`shop.pickup` = 代理后台允许并且商户打开）。实付至少 1 分。满减和红包都由商户承担（结算时商户收入 = 实付 − 抽佣 − 平台配送费收入）。
+- 订单取消（未付款、超时、商家接单前）用 `cls_qindian::returnCoupon()` 退回红包；后台取消、退款不退回。
+- 申请退款可只退部分菜品：按菜品金额扣掉满减、红包的分摊，不退配送费，记 `refund_items`、`refund_images`；代理后台同意后（部分退款不改订单状态），结算时 `cls_account::split()` 会扣掉已退的钱。
+- 红包：`class/cls_coupon.php`（发放规则）、`controller/clr_coupon.php`（领券中心、本店可领、领取、我的、下单可用、新人红包）。
+- 评价：`clr_shop::comments`（商家页的评价列表，昵称打码），`qd_comment.user_id`、`images`；投诉 `clr_order::complain` 写 `qd_complaint`，代理后台处理；`clr_order::delete` 只是 `user_deleted=1`。
+- 照片：`clr_user::image?type=comment|refund|complaint`，`class/cls_photo.php` 缩到 1280px 存在共用图片目录，提交时 `cls_photo::filter()` 只认本站地址。
+- 微信手机号：`clr_user::phone`，`class/cls_wechat.php`（access_token 和 getuserphonenumber，cls_notice 也用它）。

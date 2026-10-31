@@ -19,12 +19,19 @@ class clr_order extends controller
     ];
     //状态编号与总后台一致：0待支付 1待接单 2已接单 3配送中 4已完成 9已取消
     private const STATUS_TEXT = [0=>'待支付',1=>'待接单',2=>'已接单',3=>'配送中',4=>'已完成',9=>'已取消'];
+    //到店自取的订单状态文字和说明（没有骑手，商户确认顾客取餐后完成）
+    private const PICKUP_STATUS_TEXT = [2=>'备餐中',4=>'已取餐'];
+    private const PICKUP_HINT = [1=>'等待商家接单，接单后凭取餐号到店取餐',2=>'商家正在备餐，请凭取餐号到店取餐',4=>'已取餐，祝您用餐愉快'];
     //退款状态：0无 1申请中 2已退款 3已拒绝
     private const REFUND_TEXT = [1=>'退款申请中',2=>'已退款',3=>'退款被拒绝'];
     //顾客在商家接单前取消已付款的订单，直接全额退款时记的退款原因
     private const USER_CANCEL_REASON = '顾客在商家接单前取消订单';
     //订单送达后多久内还可以申请退款（小时）
     private const REFUND_HOURS = 24;
+    //投诉对象
+    private const COMPLAINT_TARGETS = ['shop'=>'商家','rider'=>'骑手','platform'=>'平台'];
+    //每单最多投诉几次
+    private const MAX_COMPLAINTS = 3;
 
     private cls_wxpay $wxpay;
 
@@ -39,13 +46,16 @@ class clr_order extends controller
     }
 
     /**
-     * 提交订单。金额全部以数据库中的菜品价格、配送费重新计算，不信任前端传来的金额
+     * 提交订单。金额全部以数据库中的菜品价格、规格加价、配送费、满减和红包重新计算，不信任前端传来的金额
      * POST /order/create  请求头 X-Token
      * {
      *   "shopId": 1,
-     *   "items": [{"id": 101, "count": 2}],
-     *   "address": {"buildingId": 1, "floor": 3, "room": "302", "name": "张同学", "phone": "13800000000"},
-     *   "deliveryTime": "now",   // 或 "18:30"：预约下单后最近的这个时间，商家休息中时只能预约
+     *   "items": [{"id": 101, "count": 2, "specs": [{"group": "份量", "items": ["大份"]}, {"group": "加料", "items": ["加蛋", "加肠"]}]}],
+     *   "takeType": "delivery",  // 或 "pickup" 到店自取（商家开通了才行，不收配送费、不要求起送价）
+     *   "address": {"buildingId": 1, "floor": 3, "room": "302", "name": "张同学", "phone": "13800000000"},  // 外卖配送时
+     *   "contact": {"name": "张同学", "phone": "13800000000"},  // 到店自取时
+     *   "deliveryTime": "now",   // 或 "18:30"：预约下单后最近的这个时间（自取时为取餐时间），商家休息中时只能预约
+     *   "couponId": 0,           // 要用的红包（qd_user_coupon.id），不用传 0
      *   "remark": ""
      * }
      * 返回 {"orderId": 订单号, "payTotal": 应付金额(分)}
@@ -69,115 +79,172 @@ class clr_order extends controller
         if(!$shop){
             $this->echo_error('商家不存在',404);
         }
+        $pickup = ($input->takeType ?? 'delivery') === 'pickup';
+        if($pickup && !$shop['pickup']){
+            $this->echo_error('这家店暂不支持到店自取');
+        }
 
-        //菜品：同一菜品合并数量，每种 1~99 份
+        //菜品：每行 1~99 份，同一菜品选了同样规格的合并
         $items = $input->items ?? null;
         if(!is_array($items) || !$items || count($items) > 50){
             $this->echo_error('请选择菜品');
         }
-        $counts = [];
+        $dishIds = [];
         foreach ($items as $item){
             $dishId = cls_qindian::toId($item->id ?? null);
             $count = $item->count ?? null;
             if(!$dishId || !is_int($count) || $count < 1 || $count > 99){
                 $this->echo_error('菜品参数错误');
             }
-            $counts[$dishId] = ($counts[$dishId] ?? 0) + $count;
+            $dishIds[$dishId] = true;
         }
-        $dishIds = implode(',',array_keys($counts)); //都是 toId() 校验过的整数
-        //按实际售价（促销中的按促销价）计算，订单明细里记的也是实际售价
-        $dishes = $this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 and d.id in ($dishIds)",'d.id,d.name,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery');
-        if(count($dishes) !== count($counts)){
+        //按实际售价（促销中的按促销价）计算，订单明细里记的是加上规格加价后的单价
+        $dishes = [];
+        foreach ($this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 and d.id in (".implode(',',array_keys($dishIds)).')',
+            'd.id,d.name,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery,d.options,d.daily_limit,('.cls_qindian::DISH_SOLD_OUT.') as sold_out') as $dish){
+            $dishes[(int)$dish->id] = $dish;
+        }
+        if(count($dishes) !== count($dishIds)){
             $this->echo_error('部分菜品已下架，请返回重新选择');
         }
-        $itemsTotal = 0;
-        $orderItems = [];
+        $lines = [];
+        $dishCounts = [];
         $allFreeDelivery = true; //全部是免配送费菜品才免配送费
-        foreach ($dishes as $dish){
-            $count = $counts[(int)$dish->id];
+        foreach ($items as $item){
+            $dish = $dishes[(int)$item->id];
+            if(($dish->sold_out ?? 'f') === 't'){
+                $this->echo_error($dish->name.' 今天已售罄，请返回重新选择');
+            }
+            [$spec,$extra] = $this->pickSpecs($dish,$item->specs ?? []);
+            $key = $dish->id.'|'.$spec;
+            $price = (int)$dish->price + $extra;
+            $lines[$key] ??= ['dish_id'=>(int)$dish->id,'name'=>$dish->name,'spec'=>$spec,'price'=>$price,'count'=>0];
+            $lines[$key]['count'] += $item->count;
+            if($lines[$key]['count'] > 99){
+                $this->echo_error('每种菜品最多 99 份');
+            }
+            $dishCounts[(int)$dish->id] = ($dishCounts[(int)$dish->id] ?? 0) + $item->count;
             if((int)$dish->free_delivery !== 1){
                 $allFreeDelivery = false;
             }
-            $itemsTotal += (int)$dish->price * $count;
-            $orderItems[] = [
-                'dish_id'=>(int)$dish->id,
-                'name'=>$dish->name,
-                'price'=>(int)$dish->price,
-                'count'=>$count,
-            ];
         }
-        if($itemsTotal < $shop['minOrder']){
+        $itemsTotal = 0;
+        foreach ($lines as $line){
+            $itemsTotal += $line['price'] * $line['count'];
+        }
+        if(!$pickup && $itemsTotal < $shop['minOrder']){
             $this->echo_error('未达到起送价');
         }
 
-        //收货信息：宿舍楼必须属于商家所在学校
-        $address = $input->address ?? null;
-        if(!is_object($address)){
-            $this->echo_error('请填写收货信息');
-        }
-        $buildingId = cls_qindian::toId($address->buildingId ?? null);
+        //收货信息：外卖配送要宿舍楼（必须属于商家所在学校），到店自取只要联系人
         $schoolId = $shop['schoolId'];
-        $building = $buildingId ? $this->db->select_one('building',"where id=$buildingId and school_id=$schoolId and status=1",'id,name,floors') : null;
-        if(!$building){
-            $this->echo_error('请选择宿舍楼');
+        if($pickup){
+            $contact = $input->contact ?? null;
+            if(!is_object($contact)){
+                $this->echo_error('请填写取餐人');
+            }
+            $place = ['building_id'=>0,'building_name'=>'到店自取','floor'=>0,'room'=>''];
+        }else{
+            $contact = $input->address ?? null;
+            if(!is_object($contact)){
+                $this->echo_error('请填写收货信息');
+            }
+            $buildingId = cls_qindian::toId($contact->buildingId ?? null);
+            $building = $buildingId ? $this->db->select_one('building',"where id=$buildingId and school_id=$schoolId and status=1",'id,name,floors') : null;
+            if(!$building){
+                $this->echo_error('请选择宿舍楼');
+            }
+            $floor = $contact->floor ?? null;
+            if(!is_int($floor) || $floor < 1 || $floor > (int)$building->floors){
+                $this->echo_error('请选择楼层');
+            }
+            $room = cls_qindian::text($contact->room ?? null,10);
+            if(!$room){
+                $this->echo_error('请填写房间号');
+            }
+            $place = ['building_id'=>(int)$building->id,'building_name'=>$building->name,'floor'=>$floor,'room'=>$room];
         }
-        $floor = $address->floor ?? null;
-        if(!is_int($floor) || $floor < 1 || $floor > (int)$building->floors){
-            $this->echo_error('请选择楼层');
-        }
-        $room = cls_qindian::text($address->room ?? null,10);
-        if(!$room){
-            $this->echo_error('请填写房间号');
-        }
-        $name = cls_qindian::text($address->name ?? null,20);
+        $name = cls_qindian::text($contact->name ?? null,20);
         if(!$name){
-            $this->echo_error('请填写联系人');
+            $this->echo_error($pickup ? '请填写取餐人' : '请填写联系人');
         }
-        $phone = $address->phone ?? null;
+        $phone = $contact->phone ?? null;
         if(!is_string($phone) || !preg_match('/^1\d{10}$/',$phone)){
             $this->echo_error('请填写正确的手机号');
         }
-        //商家休息中也可以下单，但只能预约营业时段内的送达时间
+        //商家休息中也可以下单，但只能预约营业时段内的送达（取餐）时间
         $deliveryTime = $input->deliveryTime ?? 'now';
         if(!is_string($deliveryTime) || !preg_match('/^(now|([01]\d|2[0-3]):[0-5]\d)$/',$deliveryTime)){
             $this->echo_error('送达时间错误');
         }
         if($deliveryTime === 'now' && !$shop['isOpen']){
-            $this->echo_error('商家休息中，请选择预约送达时间');
+            $this->echo_error('商家休息中，请选择预约时间');
         }
         if($deliveryTime !== 'now' && !$qindian->inDeliveryPeriods($shop['businessPeriods'],$deliveryTime)){
-            $this->echo_error('请选择营业时间内的送达时间');
+            $this->echo_error('请选择营业时间内的时间');
         }
         $remark = cls_qindian::text($input->remark ?? '',50);
         if($remark === null){
             $this->echo_error('备注最多 50 个字');
         }
 
-        //订单和明细在同一个事务里写入
-        $deliveryFee = $allFreeDelivery ? 0 : $shop['deliveryFee'];
-        $payTotal = $itemsTotal + $deliveryFee;
+        //优惠：满减（按菜品金额取最高一档）和本店红包，都由商户承担；实付至少 1 分钱（微信支付的下限）
+        $deliveryFee = ($pickup || $allFreeDelivery) ? 0 : $shop['deliveryFee'];
+        $reduce = cls_qindian::reduceFor($shop['fullReduce'],$itemsTotal);
+        $couponAmount = 0;
+        $couponId = cls_qindian::toId($input->couponId ?? null);
+        if($couponId){
+            $coupon = $this->db->select_one('user_coupon',"where id=$couponId and user_id=$uid and order_id=0",'id,shop_id,amount,min_amount,expire_at > now() as valid');
+            if(!$coupon || (int)$coupon->shop_id !== $shopId || ($coupon->valid ?? 'f') !== 't'){
+                $this->echo_error('红包已使用或已过期，请重新选择');
+            }
+            if($itemsTotal < (int)$coupon->min_amount){
+                $this->echo_error('还没达到红包的使用门槛');
+            }
+            $couponAmount = min((int)$coupon->amount,$itemsTotal + $deliveryFee - $reduce - 1);
+        }
+        $payTotal = max(1,$itemsTotal + $deliveryFee - $reduce - $couponAmount);
+
+        //订单、明细、红包在同一个事务里写入；有每日限量的菜品先按商户加锁再数今天卖了多少，同时下单不会超卖
         $orderNo = date('YmdHis').$this->RandInt(6);
         $this->db->query('BEGIN');
-        $ok = $this->db->insert('order',[
+        $limited = array_filter($dishCounts,fn($n,$id)=>(int)$dishes[$id]->daily_limit > 0,ARRAY_FILTER_USE_BOTH);
+        if($limited){
+            $this->db->query("select pg_advisory_xact_lock(hashtext('qd_dish_limit'),$shopId)");
+            $sold = $qindian->soldToday($this->db,$shopId);
+            foreach ($limited as $id=>$n){
+                $left = (int)$dishes[$id]->daily_limit - ($sold[$id] ?? 0);
+                if($n > $left){
+                    $this->db->query('ROLLBACK');
+                    $this->echo_error($left > 0 ? $dishes[$id]->name." 今天只剩 $left 份了" : $dishes[$id]->name.' 今天已售罄，请返回重新选择');
+                }
+            }
+        }
+        $ok = $this->db->insert('order',$place + [
             'order_no'=>$orderNo,
             'user_id'=>$uid,
             'school_id'=>$schoolId,
             'shop_id'=>$shopId,
+            'take_type'=>$pickup ? 2 : 1,
             'items_total'=>$itemsTotal,
             'delivery_fee'=>$deliveryFee,
+            'reduce_amount'=>$reduce,
+            'coupon_amount'=>$couponAmount,
+            'user_coupon_id'=>$couponId ?? 0,
             'pay_total'=>$payTotal,
-            'building_id'=>(int)$building->id,
-            'building_name'=>$building->name,
-            'floor'=>$floor,
-            'room'=>$room,
             'contact_name'=>$name,
             'contact_phone'=>$phone,
             'delivery_time'=>$deliveryTime,
             'remark'=>$remark,
         ]);
-        $orderId = $this->db->getInsertId;
-        foreach ($orderItems as $item){
-            $ok = $ok && $this->db->insert('order_item',$item + ['order_id'=>$orderId]);
+        $orderId = (int)$this->db->getInsertId;
+        foreach ($lines as $line){
+            $ok = $ok && $this->db->insert('order_item',$line + ['order_id'=>$orderId]);
+        }
+        //红包占用：带 order_id=0 条件，同一张红包同时下两单只有一单能用上
+        if($ok && $couponId && $this->db->update('user_coupon',"where id=$couponId and order_id=0",['order_id'=>$orderId,'used_at'=>date('c')]) !== 1){
+            $this->db->query('ROLLBACK');
+            $this->echo_error('红包已使用，请重新选择');
         }
         if(!$ok){
             $this->db->query('ROLLBACK');
@@ -194,8 +261,53 @@ class clr_order extends controller
     }
 
     /**
-     * 我的订单列表，按下单时间倒序
-     * GET /order/list?status=all|unpaid|doing|done|canceled&page=1
+     * 校验顾客选的规格，算出规格文字和加价
+     * 按名字匹配（菜单加载后后台改了选项也能发现）：必选的分组必须选，单选的分组只能选一个，选项必须存在
+     * @param object $dish 含 name、options
+     * @param mixed $specs [{"group": "份量", "items": ["大份"]}, ...]
+     * @return array [规格文字（如「大份/微辣/加蛋」，没有规格为空字符串）, 加价（分）]
+     */
+    private function pickSpecs(object $dish, mixed $specs): array
+    {
+        $chosen = [];
+        foreach (is_array($specs) ? $specs : [] as $spec){
+            if(is_object($spec) && is_string($spec->group ?? null) && is_array($spec->items ?? null)){
+                $chosen[$spec->group] = array_values(array_unique(array_filter($spec->items,'is_string')));
+            }
+        }
+        $groups = cls_qindian::dishOptions($dish->options ?? []);
+        $names = [];
+        $extra = 0;
+        foreach ($groups as $group){
+            $picked = $chosen[$group['name']] ?? [];
+            unset($chosen[$group['name']]);
+            if(!$picked){
+                if($group['required']){
+                    $this->echo_error("请选择 {$dish->name} 的{$group['name']}");
+                }
+                continue;
+            }
+            if(!$group['multi'] && count($picked) > 1){
+                $this->echo_error("{$dish->name} 的{$group['name']}只能选一个");
+            }
+            $prices = array_column($group['items'],'price','name');
+            foreach ($picked as $itemName){
+                if(!isset($prices[$itemName])){
+                    $this->echo_error("{$dish->name} 的规格已更新，请返回重新选择");
+                }
+                $names[] = $itemName;
+                $extra += $prices[$itemName];
+            }
+        }
+        if($chosen){
+            $this->echo_error("{$dish->name} 的规格已更新，请返回重新选择");
+        }
+        return [mb_substr(implode('/',$names),0,100),$extra];
+    }
+
+    /**
+     * 我的订单列表，按下单时间倒序；kw 按店名或菜名搜索；删除了的不显示
+     * GET /order/list?status=all|unpaid|doing|done|canceled&page=1&kw=
      * 返回 {"list": [...], "hasMore": true}
      */
     public function list(): void
@@ -207,10 +319,16 @@ class clr_order extends controller
         }
         $page = cls_qindian::toId(get('page') ?? '1') ?? 1;
         $offset = ($page - 1) * self::PAGE_SIZE;
+        $kw = cls_qindian::text(get('kw') ?? '',20);
+        if($kw){
+            //关键词里的 % _ \ 按普通字符匹配
+            $like = pg_escape_literal('%'.addcslashes($kw,'%_\\').'%');
+            $filter .= " and (s.name ilike $like or exists (select 1 from {$this->db->tablePre}order_item i where i.order_id=o.id and i.name ilike $like))";
+        }
         //多取一条判断是否还有下一页
         $limit = self::PAGE_SIZE + 1;
         $rows = $this->db->fetch_object($this->db->query('select '.self::ORDER_FIELDS.' from '.$this->orderFrom()
-            ." where o.user_id=$uid and o.type='takeout' $filter order by o.created_at desc,o.id desc limit $limit offset $offset"));
+            ." where o.user_id=$uid and o.type='takeout' and o.user_deleted=0 $filter order by o.created_at desc,o.id desc limit $limit offset $offset"));
         $hasMore = count($rows) > self::PAGE_SIZE;
         $rows = array_slice($rows,0,self::PAGE_SIZE);
         $items = $this->itemsByOrder(array_map(fn($row)=>(int)$row->id,$rows));
@@ -227,7 +345,17 @@ class clr_order extends controller
     public function detail(): void
     {
         $order = $this->findOrder(get('orderNo'));
-        $this->echo_json($this->formatOrder($order,$this->itemsByOrder([(int)$order->id])[(int)$order->id] ?? [],true));
+        $data = $this->formatOrder($order,$this->itemsByOrder([(int)$order->id])[(int)$order->id] ?? [],true);
+        //我的投诉和处理结果
+        $data['complaints'] = array_map(fn($row)=>[
+            'target'=>self::COMPLAINT_TARGETS[$row->target] ?? '',
+            'content'=>$row->content,
+            'images'=>is_array($row->images ?? null) ? $row->images : [],
+            'handled'=>(int)$row->status === 1,
+            'reply'=>(string)($row->reply ?? ''),
+            'createdAt'=>$row->created_at,
+        ],$this->db->select('complaint',"where order_id=$order->id order by id","target,content,images,status,reply,to_char(created_at,'YYYY-MM-DD HH24:MI') as created_at"));
+        $this->echo_json($data);
     }
 
     /**
@@ -312,6 +440,7 @@ class clr_order extends controller
         $n = $this->db->update('order',"where id=$order->id and (status=0 or (status=1 and paid_at is null))",
             ['status'=>9,'canceled_at'=>date('c')]);
         if($n === 1){
+            cls_qindian::returnCoupon($this->db,(int)$order->id);
             //微信那边也关单，取消后就付不了款了
             if($this->wxpay->enabled()){
                 $this->wxpay->close($order->order_no);
@@ -327,6 +456,7 @@ class clr_order extends controller
             $this->echo_error('商家已接单，不能直接取消，可以申请退款');
         }
         $this->db->query("update {$pre}print_job set status=9,error='订单已取消',updated_at=now() where order_id=$order->id and status in (0,2,3,4)");
+        cls_qindian::returnCoupon($this->db,(int)$order->id);
         $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>'顾客在商家接单前取消订单，全额退款','operator'=>'顾客']);
         $refunded = false;
         if(($order->pay_type ?? '') === 'wechat' && ($order->transaction_id ?? '') !== '' && $this->wxpay->enabled()
@@ -339,8 +469,10 @@ class clr_order extends controller
 
     /**
      * 申请退款：商家已接单、配送中，或送达 REFUND_HOURS 小时内的已付款订单，每单只能申请一次
-     * 记为「退款申请中」（全额），由总后台「退款单」同意（原路退款）或拒绝
-     * POST /order/refund  {"orderNo": "订单号", "reason": "退款原因"}
+     * 可以只退部分菜品：items 为空或选了全部菜品时整单退（含配送费）；部分退款按菜品金额扣掉满减、红包的分摊，不退配送费
+     * 记为「退款申请中」，由总后台「退款单」同意（原路退款）或拒绝
+     * POST /order/refund  {"orderNo": "订单号", "reason": "退款原因", "items": [{"id": 订单明细 id, "count": 份数}], "images": [图片地址]}
+     * 返回 {"amount": 申请退款金额(分)}
      */
     public function refund(): void
     {
@@ -353,12 +485,95 @@ class clr_order extends controller
         if(!$reason){
             $this->echo_error('请填写退款原因（100 字以内）');
         }
-        $n = $this->db->update('order',"where id=$order->id and status in (2,3,4) and paid_at is not null and refund_status=0",
-            ['refund_status'=>1,'refund_amount'=>(int)$order->pay_total,'refund_reason'=>'顾客申请：'.$reason]);
+        $orderItems = array_column($this->itemsByOrder([(int)$order->id])[(int)$order->id] ?? [],null,'id');
+        $picked = [];
+        foreach (is_array($input->items ?? null) ? $input->items : [] as $item){
+            $id = cls_qindian::toId($item->id ?? null);
+            $count = $item->count ?? null;
+            if(!$id || !isset($orderItems[$id]) || !is_int($count) || $count < 1 || $count > $orderItems[$id]['count']){
+                $this->echo_error('请选择要退的菜品');
+            }
+            $picked[$id] = $count;
+        }
+        $whole = !$picked || array_sum($picked) === array_sum(array_column($orderItems,'count'));
+        $refundItems = [];
+        if($whole){
+            $amount = (int)$order->pay_total;
+        }else{
+            $selected = 0;
+            foreach ($picked as $id=>$count){
+                $line = $orderItems[$id]['price'] * $count;
+                $selected += $line;
+                $refundItems[] = ['name'=>$orderItems[$id]['name'],'spec'=>$orderItems[$id]['spec'],'count'=>$count,'amount'=>$line];
+            }
+            //满减、红包按菜品金额比例分摊，退的是这些菜实际付的钱；最多退到实付减 1 分（部分退款不能退成整单）
+            $itemsTotal = max(1,(int)$order->items_total);
+            $paidForItems = $itemsTotal - (int)($order->reduce_amount ?? 0) - (int)($order->coupon_amount ?? 0);
+            $amount = min((int)$order->pay_total - 1,max(1,(int)round($selected * $paidForItems / $itemsTotal)));
+        }
+        $images = inClass('photo')->filter($input->images ?? [],'refund');
+        $n = $this->db->update('order',"where id=$order->id and status in (2,3,4) and paid_at is not null and refund_status=0",[
+            'refund_status'=>1,
+            'refund_amount'=>$amount,
+            'refund_reason'=>'顾客申请：'.$reason,
+            'refund_items'=>json_encode($refundItems,JSON_UNESCAPED_UNICODE),
+            'refund_images'=>json_encode($images,JSON_UNESCAPED_SLASHES),
+        ]);
         if($n !== 1){
             $this->echo_error('订单当前状态不能申请退款');
         }
-        $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>'顾客申请退款：'.$reason,'operator'=>'顾客']);
+        $what = $whole ? '整单' : implode('、',array_map(fn($i)=>$i['name'].($i['spec'] !== '' ? '('.$i['spec'].')' : '').'x'.$i['count'],$refundItems));
+        $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>mb_substr("顾客申请退款 ¥".number_format($amount / 100,2,'.','')."（{$what}）：$reason",0,255),'operator'=>'顾客']);
+        $this->echo_json(['amount'=>$amount]);
+    }
+
+    /**
+     * 投诉商家、骑手或平台：已付款的订单，每单最多 MAX_COMPLAINTS 条；代理后台处理并回复，回复显示在订单详情
+     * POST /order/complain  {"orderNo": "订单号", "target": "shop|rider|platform", "content": "投诉内容", "images": [图片地址]}
+     */
+    public function complain(): void
+    {
+        $input = json();
+        $order = $this->findOrder($input->orderNo ?? null,true);
+        if($order->paid !== 't'){
+            $this->echo_error('付款后才能投诉');
+        }
+        $target = $input->target ?? null;
+        if(!is_string($target) || !isset(self::COMPLAINT_TARGETS[$target])){
+            $this->echo_error('请选择投诉对象');
+        }
+        if($target === 'rider' && (int)$order->deliveryer_id <= 0){
+            $this->echo_error('这个订单还没有骑手');
+        }
+        $content = cls_qindian::text($input->content ?? null,500);
+        if(!$content){
+            $this->echo_error('请填写投诉内容（500 字以内）');
+        }
+        if($this->db->select_count('complaint',"where order_id=$order->id") >= self::MAX_COMPLAINTS){
+            $this->echo_error('这个订单的投诉已经提交过了，请等待处理');
+        }
+        $this->db->insert('complaint',[
+            'order_id'=>(int)$order->id,
+            'user_id'=>$this->requireUid(),
+            'shop_id'=>(int)$order->shop_id,
+            'deliveryer_id'=>(int)$order->deliveryer_id,
+            'target'=>$target,
+            'content'=>$content,
+            'images'=>json_encode(inClass('photo')->filter($input->images ?? [],'complaint'),JSON_UNESCAPED_SLASHES),
+        ]);
+        $this->echo_json(null);
+    }
+
+    /**
+     * 删除订单：只是不再在小程序里显示（后台照常可见），已完成或已取消的才能删
+     * POST /order/delete  {"orderNo": "订单号"}
+     */
+    public function delete(): void
+    {
+        $order = $this->findOrder(json()->orderNo ?? null,true);
+        if($this->db->update('order',"where id=$order->id and status in (4,9)",['user_deleted'=>1]) !== 1){
+            $this->echo_error('进行中的订单不能删除');
+        }
         $this->echo_json(null);
     }
 
@@ -390,6 +605,9 @@ class clr_order extends controller
         }
         $this->db->insert('comment',$scores + [
             'order_id'=>(int)$order->id,
+            'user_id'=>$this->requireUid(),
+            //qd_comment.images 是 text[]（总后台建的），传数组由 cls_postgresql 转成 {...}
+            'images'=>inClass('photo')->filter($input->images ?? [],'comment'),
             'store_id'=>(int)$order->shop_id,
             'deliveryer_id'=>(int)$order->deliveryer_id,
             'mobile'=>(string)$order->contact_phone,
@@ -446,13 +664,14 @@ class clr_order extends controller
         ."to_char(o.accepted_at,'YYYY-MM-DD HH24:MI') as accepted_at,to_char(o.picked_at,'YYYY-MM-DD HH24:MI') as picked_at,"
         ."to_char(o.finished_at,'YYYY-MM-DD HH24:MI') as finished_at,to_char(o.canceled_at,'YYYY-MM-DD HH24:MI') as canceled_at,"
         ."o.pay_type,o.transaction_id,extract(epoch from o.finished_at)::bigint as finished_ts,"
-        ."cm.score as cm_score,cm.goods_score as cm_goods_score,cm.delivery_score as cm_delivery_score,cm.content as cm_content,cm.reply as cm_reply";
+        ."o.take_type,o.serial_no,o.reduce_amount,o.coupon_amount,o.user_coupon_id,o.refund_items,o.refund_images,"
+        ."cm.score as cm_score,cm.goods_score as cm_goods_score,cm.delivery_score as cm_delivery_score,cm.content as cm_content,cm.reply as cm_reply,cm.images as cm_images";
 
     private function orderFrom(): string
     {
         $pre = $this->db->tablePre;
         return "{$pre}order o join {$pre}shop s on s.id=o.shop_id left join {$pre}store x on x.id=o.shop_id left join {$pre}deliveryer d on d.id=o.deliveryer_id and o.deliveryer_id>0"
-            ." left join lateral (select score,goods_score,delivery_score,content,reply from {$pre}comment where order_id=o.id order by id limit 1) cm on true";
+            ." left join lateral (select score,goods_score,delivery_score,content,reply,images from {$pre}comment where order_id=o.id order by id limit 1) cm on true";
     }
 
     /**
@@ -491,10 +710,12 @@ class clr_order extends controller
         }
         $ids = implode(',',$orderIds); //都是整数
         $group = [];
-        foreach ($this->db->select('order_item',"where order_id in ($ids) order by id",'order_id,dish_id,name,price,count') as $row){
+        foreach ($this->db->select('order_item',"where order_id in ($ids) order by id",'id,order_id,dish_id,name,spec,price,count') as $row){
             $group[(int)$row->order_id][] = [
+                'id'=>(int)$row->id, //申请部分退款时用
                 'dishId'=>(int)$row->dish_id,
                 'name'=>$row->name,
+                'spec'=>(string)($row->spec ?? ''), //规格，如「大份/微辣」，单价已包含规格加价
                 'price'=>(int)$row->price,
                 'count'=>(int)$row->count,
             ];
@@ -513,6 +734,7 @@ class clr_order extends controller
     {
         $status = (int)$order->status;
         $paid = $order->paid === 't';
+        $pickup = (int)($order->take_type ?? 1) === 2;
         //小票打印失败被自动拒单的（见 cls_printer::reject()）
         $rejected = $status === 9 && $order->refund_reason === cls_printer::REJECT_REASON;
         $data = [
@@ -525,8 +747,12 @@ class clr_order extends controller
             'payTotal'=>(int)$order->pay_total,
             'status'=>$status,
             'paid'=>$paid,
+            //delivery 外卖配送 / pickup 到店自取；自取的取餐号就是当日流水号，付款后才有
+            'takeType'=>$pickup ? 'pickup' : 'delivery',
+            'pickupCode'=>$pickup && $paid && (int)($order->serial_no ?? 0) > 0 ? (string)(int)$order->serial_no : '',
             //已接单并且骑手已接到单（指派或抢单）时显示「骑手取餐中」，与配送端联动
-            'statusText'=>$rejected ? '商家已拒单' : ($status === 2 && (int)$order->deliveryer_id > 0 ? '骑手取餐中' : (self::STATUS_TEXT[$status] ?? '处理中')),
+            'statusText'=>$rejected ? '商家已拒单' : ($pickup ? (self::PICKUP_STATUS_TEXT[$status] ?? self::STATUS_TEXT[$status] ?? '处理中')
+                : ($status === 2 && (int)$order->deliveryer_id > 0 ? '骑手取餐中' : (self::STATUS_TEXT[$status] ?? '处理中'))),
             'refundText'=>self::REFUND_TEXT[(int)$order->refund_status] ?? '',
             'createdAt'=>$order->created_at,
             'deliveryTime'=>$order->delivery_time,
@@ -537,12 +763,21 @@ class clr_order extends controller
             'canRemind'=>in_array($status,[1,2,3],true) && (int)$order->remind_count < self::MAX_REMIND,
             'canRefund'=>$this->canRefund($order),
             'canComment'=>$status === 4 && !isset($order->cm_score),
+            //已结束（完成或取消）的订单可以从列表里删除
+            'canDelete'=>in_array($status,[4,9],true),
         ];
         if($detail){
             $data += [
-                'statusHint'=>$rejected ? '商家暂时无法接单，订单已取消，支付金额将原路退回' : $this->statusHint($status,(int)$order->deliveryer_id > 0,(int)$order->created_ts),
+                'statusHint'=>$rejected ? '商家暂时无法接单，订单已取消，支付金额将原路退回'
+                    : ($pickup && in_array($status,[1,2,4],true) ? self::PICKUP_HINT[$status] : $this->statusHint($status,(int)$order->deliveryer_id > 0,(int)$order->created_ts)),
                 'itemsTotal'=>(int)$order->items_total,
                 'deliveryFee'=>(int)$order->delivery_fee,
+                'reduceAmount'=>(int)($order->reduce_amount ?? 0), //满减
+                'couponAmount'=>(int)($order->coupon_amount ?? 0), //红包
+                //申请部分退款时选的菜品 [{name, spec, count, amount}]，整单退款为空；退款凭证图片
+                'refundItems'=>is_array($order->refund_items ?? null) ? $order->refund_items : [],
+                'refundImages'=>is_array($order->refund_images ?? null) ? $order->refund_images : [],
+                'canComplain'=>$paid,
                 'refundAmount'=>(int)$order->refund_amount,
                 'shopPhone'=>$order->shop_phone ?? '',
                 'address'=>[
@@ -567,6 +802,7 @@ class clr_order extends controller
                     'deliveryScore'=>(int)($order->cm_delivery_score ?? 0),
                     'content'=>(string)($order->cm_content ?? ''),
                     'reply'=>(string)($order->cm_reply ?? ''),
+                    'images'=>cls_qindian::textArray($order->cm_images ?? null),
                 ],
                 //订单进度，没有发生的节点为 null
                 'times'=>[

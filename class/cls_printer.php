@@ -264,17 +264,19 @@ class cls_printer
     {
         $pre = $db->tablePre;
         $order = $db->fetch_object($db->query("select o.order_no,o.serial_no,o.items_total,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,"
+            ."o.take_type,o.reduce_amount,o.coupon_amount,"
             ."o.contact_name,o.contact_phone,o.delivery_time,o.remark,to_char(o.paid_at,'MM-DD HH24:MI') as paid_at,"
             ."extract(epoch from ".self::DEADLINE.")::bigint as deadline_ts,s.name as shop_name "
             ."from {$pre}order o join {$pre}shop s on s.id=o.shop_id where o.id=$orderId"))[0] ?? null;
         if($order){
-            $order->items = $db->select('order_item',"where order_id=$orderId order by id",'name,price,count');
+            $order->items = $db->select('order_item',"where order_id=$orderId order by id",'name,spec,price,count');
         }
         return $order;
     }
 
     /**
-     * 小票内容（骑手联）：宿舍楼房间放大，收餐人、打码的电话、菜品、金额、备注、订单号二维码
+     * 小票内容（骑手联）：宿舍楼房间放大，收餐人、打码的电话、菜品（含规格）、优惠、金额、备注、订单号二维码
+     * 到店自取的单：不印宿舍楼，放大印「到店自取」，取餐号就是开头的流水号
      * @param object $o loadOrder() 的结果
      * @param string $kind KINDS 里的种类
      * @return string
@@ -283,7 +285,9 @@ class cls_printer
     {
         $line = str_repeat('-',self::WIDTH).'<BR>';
         $serial = (int)$o->serial_no ? '#'.(int)$o->serial_no.' ' : '';
-        $delivery = $o->delivery_time === 'now' ? '立即送出' : '预约 '.$o->delivery_time.' 送达';
+        $pickup = (int)($o->take_type ?? 1) === 2;
+        $delivery = $pickup ? ($o->delivery_time === 'now' ? '尽快备餐' : '预约 '.$o->delivery_time.' 取餐')
+            : ($o->delivery_time === 'now' ? '立即送出' : '预约 '.$o->delivery_time.' 送达');
         $remark = trim((string)$o->remark);
 
         //芯烨云没有飞鹅的 <CB>，居中放大要写成 <C><B>…</B></C>
@@ -291,13 +295,30 @@ class cls_printer
         $t .= '<C>'.self::text($o->shop_name).'</C><BR>';
         $t .= '<B>'.$delivery.'</B><BR>';
         $t .= $line;
-        $t .= '<B>'.self::text($o->building_name).' '.(int)$o->floor.'层 '.self::text($o->room).'</B><BR>';
-        $t .= '收餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
+        if($pickup){
+            $t .= '<B>到店自取 取餐号'.$serial.'</B><BR>';
+            $t .= '取餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
+        }else{
+            $t .= '<B>'.self::text($o->building_name).' '.(int)$o->floor.'层 '.self::text($o->room).'</B><BR>';
+            $t .= '收餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
+        }
         $t .= $line;
         foreach ($o->items as $item){
             $t .= self::row(self::text($item->name),'x'.(int)$item->count.'  '.self::yuan((int)$item->price * (int)$item->count)).'<BR>';
+            //规格单独一行，前面空两格
+            if(trim((string)($item->spec ?? '')) !== ''){
+                $t .= '  '.self::text($item->spec).'<BR>';
+            }
         }
-        $t .= self::row('配送费',self::yuan((int)$o->delivery_fee)).'<BR>';
+        if(!$pickup){
+            $t .= self::row('配送费',self::yuan((int)$o->delivery_fee)).'<BR>';
+        }
+        if((int)($o->reduce_amount ?? 0) > 0){
+            $t .= self::row('满减','-'.self::yuan((int)$o->reduce_amount)).'<BR>';
+        }
+        if((int)($o->coupon_amount ?? 0) > 0){
+            $t .= self::row('红包','-'.self::yuan((int)$o->coupon_amount)).'<BR>';
+        }
         $t .= '<BOLD>'.self::row('实付',self::yuan((int)$o->pay_total)).'</BOLD><BR>';
         $t .= $line;
         if($remark !== ''){
