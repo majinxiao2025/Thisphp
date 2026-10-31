@@ -49,7 +49,7 @@ create table qd_shop (
     description   varchar(200) not null default '', -- 门店描述（总后台 sql/batch13_shop_profile.sql 加）
     notice        varchar(500) not null default '', -- 店铺公告
     notice_on     smallint     not null default 0,  -- 1 顾客端显示公告
-    delivery_minutes smallint  not null default 45, -- 预计送达时间(分钟)
+    delivery_minutes smallint  not null default 30, -- 预计送达时间(分钟)
     full_reduce   jsonb        not null default '[]', -- 满减 [{"full":2000,"reduce":300}]（分），商户承担
     pickup_allowed smallint    not null default 0,  -- 1 代理后台允许到店自取
     pickup_on     smallint     not null default 0   -- 1 商户打开了到店自取（还要 pickup_allowed=1 才生效）

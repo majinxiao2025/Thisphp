@@ -383,7 +383,7 @@ class cls_qindian
             'description'=>$shop->description ?? '',
             //公告只有后台开了「在顾客端显示」才输出，否则为空字符串
             'notice'=>(int)($shop->notice_on ?? 0) === 1 ? ($shop->notice ?? '') : '',
-            'deliveryMinutes'=>(int)($shop->delivery_minutes ?? 45),
+            'deliveryMinutes'=>(int)($shop->delivery_minutes ?? 30),
             //满减档位 [{full, reduce}]，商户承担
             'fullReduce'=>self::fullReduceTiers($shop->full_reduce ?? []),
             //能否到店自取：代理后台允许并且商户打开
