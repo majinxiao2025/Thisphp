@@ -149,3 +149,9 @@ a.card.order:not(:has(+ .order-actions)){margin-bottom:12px;border-radius:12px}
     .tabbar{left:50%;right:auto;width:720px;transform:translateX(-50%);border-left:1px solid var(--line);border-right:1px solid var(--line)}
     .fab{right:calc(50% - 344px)}
 }
+
+/* 菜品规格编辑器（js/dish-options.js） */
+.dish-option-group{margin-bottom:10px;padding:8px;border:1px solid #eee;border-radius:6px}
+.dish-option-items{margin:6px 0 6px 8px}
+.dish-option-group input{max-width:100%}
+.dish-option-group .filter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px}

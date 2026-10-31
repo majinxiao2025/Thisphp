@@ -25,6 +25,12 @@ $r = $this->data->row; $cat = $r ? (int)$r->category_id : $this->data->cat;
             <button type="button" class="btn sm" data-upload="dish" data-target="dish-image">上传</button>
         </div></div>
         <label class="row"><span>描述</span><input name="description" value="<?=h($r->description ?? '')?>" maxlength="100" placeholder="如 微辣、份量大"></label>
+        <div class="row"><span>规格/口味 <span class="muted">选填</span></span><div>
+            <input type="hidden" name="options" id="dish-options" value="<?=h(json_encode($r->options ?? [],JSON_UNESCAPED_UNICODE))?>">
+            <div data-dish-options="dish-options"></div>
+            <p class="muted small">如 份量（小份/大份 +3 元）、辣度（不辣/微辣）、加料（可多选：加蛋 +1 元）。顾客选的规格会印在小票上。</p>
+        </div></div>
+        <label class="row"><span>每日限量 <span class="muted">0 为不限</span></span><input name="daily_limit" type="number" inputmode="numeric" min="0" value="<?=h($r->daily_limit ?? 0)?>"></label>
         <div class="row"><span>状态</span><div class="checks">
             <label><input type="checkbox" name="status" value="1" <?=(int)($r->status ?? 1)===1?'checked':''?>> 上架在售</label>
         </div></div>
@@ -35,3 +41,4 @@ $r = $this->data->row; $cat = $r ? (int)$r->category_id : $this->data->cat;
 <?php if($r): ?>
     <div class="actions"><button class="btn danger" data-post="/dish/del" data-id="<?=h($r->id)?>" data-confirm="确定删除「<?=h($r->name)?>」？">删除菜品</button></div>
 <?php endif; ?>
+<script src="<?=h($this->asset('js/dish-options.js'))?>"></script>

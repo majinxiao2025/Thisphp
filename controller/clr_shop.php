@@ -21,7 +21,7 @@ class clr_shop extends controller
         $this->data->row = $this->db->rows("select s.id,s.name,s.logo,s.tags,s.canteen,s.floor,
                 to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,
                 s.delivery_fee,s.min_order,s.is_open::int as is_open,s.status as shop_status,sc.name as school_name,
-                s.description,s.notice,s.notice_on,s.delivery_minutes,
+                s.description,s.notice,s.notice_on,s.delivery_minutes,s.full_reduce,s.pickup_allowed,s.pickup_on,
                 x.phone,x.address,x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
             from qd_shop s left join qd_store x on x.id=s.id left join qd_school sc on sc.id=s.school_id where s.id=$sid")[0];
         $this->page_view('店铺资料');
@@ -41,6 +41,9 @@ class clr_shop extends controller
             'description'=>$this->str('description',200),
             'notice'=>$this->str('notice',500),
             'notice_on'=>$this->int('notice_on') ? 1 : 0,
+            //满减（本店出钱）；到店自取要代理后台允许了才能打开
+            'full_reduce'=>json_encode($this->fullReduce($this->str('full_reduce',200))),
+            'pickup_on'=>$this->int('pickup_on') ? 1 : 0,
         ];
         $ext = [
             'phone'=>$this->str('phone',20),
@@ -94,6 +97,40 @@ class clr_shop extends controller
         }
         $on = $this->int('value') ? 'true' : 'false';
         $this->db->update('shop',['id'=>$this->data->user->shop->id],['is_open'=>$on]) ? $this->echo_json([],$on === 'true' ? '已开始营业' : '已暂停营业') : $this->fail('保存失败');
+    }
+
+    /**
+     * 满减文字 → 档位：「20-3, 40-8」（元）→ [{"full":2000,"reduce":300}, ...]（分），减额要小于满额，最多 5 档
+     * 与代理后台 clr_merchant::fullReduce() 规则一致
+     * @param string $text
+     * @return array
+     */
+    private function fullReduce(string $text): array
+    {
+        $tiers = [];
+        foreach (preg_split('/[,，;；\s]+/u',trim($text),-1,PREG_SPLIT_NO_EMPTY) as $part){
+            if(!preg_match('/^满?(\d+(?:\.\d{1,2})?)[-减](\d+(?:\.\d{1,2})?)$/u',$part,$m)){
+                $this->fail("满减格式不对：$part（应写成 20-3，表示满 20 减 3）");
+            }
+            $full = self::cents($m[1]);
+            $reduce = self::cents($m[2]);
+            if($reduce <= 0 || $reduce >= $full){
+                $this->fail("满减金额不对：$part（减的要小于满的）");
+            }
+            $tiers[$full] = ['full'=>$full,'reduce'=>$reduce];
+        }
+        ksort($tiers);
+        return array_slice(array_values($tiers),0,5);
+    }
+
+    /**
+     * 满减档位 → 编辑框里的文字「20-3, 40-8」
+     * @param mixed $tiers qd_shop.full_reduce 解析出来的数组
+     * @return string
+     */
+    public static function fullReduceText(mixed $tiers): string
+    {
+        return implode(', ',array_map(fn($t)=>self::yuan(((array)$t)['full'] ?? 0).'-'.self::yuan(((array)$t)['reduce'] ?? 0),is_array($tiers) ? $tiers : []));
     }
 
     /**

@@ -82,3 +82,10 @@ php -l path/to/file.php
 - 前端交互 `external/static/js/shop.js` 与代理后台 `admin.js` 相同：`data-ajax`、`data-post`、`data-toggle`、`data-upload`、`data-preview`；样式 `external/static/css/shop.css`（手机优先）。
 - 打印机（`clr_printer`，`qd_printer.store_id` = 店铺 id）：商户可增删改、启停本店打印机；机器号(sn)全库唯一，防止绑走别家的打印机；密钥编辑时留空不改。自动打印由顾客端 api 负责（`../api` 的 `cls_printer`，只支持芯烨云 brand=xinye），芯烨云打印机保存时由 `clr_printer::bind()` 自动添加到平台的芯烨开发者账号（`cls_xpyun`，与 api 同一账号；UserKEY 在服务器的 `config.local.php`，不进 git），再查一次状态，结果用一次性提示 `$_SESSION['flash']` 显示在列表页顶部（`page_view()` 取出、`common/header` 显示）。
 - 订单（`clr_order`）：只显示本店已付款（`paid_at is not null`）的订单，页签 待接单/进行中/已完成/已取消/全部，待接单页 30 秒自动刷新。商户可接单（1→2）、拒单（1→9，全额退款）；所有状态更新都带当前状态条件（小票打出来 api 会自动接单，两边同时发生不冲突），并写 `qd_order_log`（操作人「商户 xxx」）。拒单时先改订单为「退款申请中」并作废未打印的小票，再用 `cls_wxpay::refund()` 原路退款（退款单号「订单号R」，与 api 自动拒单退款同号，微信只退一次），微信受理后改为已退款；没受理的留给平台在代理后台退款单处理。微信支付配置与 api 相同，APIv3 密钥在服务器 `config.local.php`。顾客手机号中间打码显示。
+
+## 外卖功能（2026-10-31）
+
+- 菜品：规格/口味编辑器（`external/static/js/dish-options.js`，与代理后台同一份）、每日限量、列表「今日售罄」开关。
+- 店铺资料：满减（本店出钱，「20-3, 40-8」）；代理后台允许后可以打开「到店自取」（`pickup_on`）。
+- 本店红包（`clr_coupon`，首页入口）：建新人红包、领券中心红包，开启/停止；后台发放的只能看和停用。
+- 订单：显示规格、满减/红包；到店自取的单显示取餐号，已接单后点「顾客已取餐」（`clr_order::picked_up`）用代理后台的 `cls_account::settleOrder()` 完成并分账（`config->admin_dir`）。

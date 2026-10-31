@@ -80,6 +80,25 @@ class clr_order extends controller
     }
 
     /**
+     * 到店自取的单顾客已取餐：已接单 → 已完成，并按代理后台的规则分账（没有配送员，不分配送费）
+     */
+    public function picked_up()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        if(!$this->db->select_one('order',"where id=$id and shop_id=$this->sid and status=2 and take_type=2 and paid_at is not null",'id')){
+            $this->fail('订单状态已变化，请刷新');
+        }
+        require_once $this->config->admin_dir.'/class/cls_account.php';
+        $u = $this->data->user;
+        $err = (new cls_account())->settleOrder($this->db,$id,mb_substr('商户 '.($u->name !== '' ? $u->name : $u->phone),0,50));
+        if($err !== ''){
+            $this->fail($err);
+        }
+        $this->echo_json([],'已完成');
+    }
+
+    /**
      * 拒单：待接单 → 已取消，全额原路退款；还没打的小票不再打印
      * 先改订单(带 status=1 条件，已被自动接单的拒不了)，再向微信申请退款；微信没受理的保持「退款申请中」，平台在代理后台退款单里处理
      */
@@ -138,7 +157,7 @@ class clr_order extends controller
             return [];
         }
         $group = [];
-        foreach ($this->db->select('order_item','where order_id in ('.implode(',',$ids).') order by id','order_id,name,price,count') as $i){
+        foreach ($this->db->select('order_item','where order_id in ('.implode(',',$ids).') order by id','order_id,name,spec,price,count') as $i){
             $group[(int)$i->order_id][] = $i;
         }
         return $group;

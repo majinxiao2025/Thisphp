@@ -10,6 +10,7 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
 <div class="card">
     <div class="order-head">
         <b class="serial">#<?=h($o->serial_no ?: $o->id)?></b>
+        <?php if((int)($o->take_type ?? 1)===2): ?><span class="tag">到店自取</span><?php endif; ?>
         <span class="status s<?=h($s)?>"><?=h($s===2 && (int)$o->deliveryer_id>0 ? '待取货' : ($this->data->statusText[$s] ?? $s))?></span>
     </div>
     <?php if((int)$o->refund_status>0): ?><p class="notice" style="margin:8px 0 0"><?=h($this->data->refundText[(int)$o->refund_status])?> ¥<?=h($this->yuan($o->refund_amount))?><?=$o->refund_reason!==''?'（'.h($o->refund_reason).'）':''?></p><?php endif; ?>
@@ -18,13 +19,23 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
 <div class="card">
     <h2>菜品</h2>
     <?php foreach ($this->data->items as $i): ?>
-        <div class="line"><span><?=h($i->name)?> <span class="muted">x<?=h($i->count)?></span></span><span>¥<?=h($this->yuan($i->price * $i->count))?></span></div>
+        <div class="line"><span><?=h($i->name)?><?=($i->spec ?? '')!=='' ? ' <span class="muted">('.h($i->spec).')</span>' : ''?> <span class="muted">x<?=h($i->count)?></span></span><span>¥<?=h($this->yuan($i->price * $i->count))?></span></div>
     <?php endforeach; ?>
     <div class="line muted"><span>菜品合计</span><span>¥<?=h($this->yuan($o->items_total))?></span></div>
-    <div class="line muted"><span>配送费</span><span>¥<?=h($this->yuan($o->delivery_fee))?></span></div>
+    <?php if((int)($o->take_type ?? 1)!==2): ?><div class="line muted"><span>配送费</span><span>¥<?=h($this->yuan($o->delivery_fee))?></span></div><?php endif; ?>
+    <?php if((int)($o->reduce_amount ?? 0)): ?><div class="line muted"><span>满减（本店出）</span><span>-¥<?=h($this->yuan($o->reduce_amount))?></span></div><?php endif; ?>
+    <?php if((int)($o->coupon_amount ?? 0)): ?><div class="line muted"><span>红包（本店出）</span><span>-¥<?=h($this->yuan($o->coupon_amount))?></span></div><?php endif; ?>
     <div class="line"><b>实付</b><b class="price">¥<?=h($this->yuan($o->pay_total))?></b></div>
     <?php if($o->remark !== ''): ?><div class="order-remark">备注：<?=h($o->remark)?></div><?php endif; ?>
 </div>
+<?php if((int)($o->take_type ?? 1)===2): ?>
+<div class="card">
+    <h2>到店自取</h2>
+    <div class="line"><span class="muted">取餐号</span><b>#<?=h($o->serial_no)?></b></div>
+    <div class="line"><span class="muted">取餐时间</span><span><?=$o->delivery_time==='now'?'尽快备餐':'预约 '.h($o->delivery_time)?></span></div>
+    <div class="line"><span class="muted">取餐人</span><span><?=h($o->contact_name)?> <?=h($mask($o->contact_phone))?></span></div>
+</div>
+<?php else: ?>
 <div class="card">
     <h2>配送</h2>
     <div class="line"><span class="muted">送达时间</span><span><?=$o->delivery_time==='now'?'尽快送达':'预约 '.h($o->delivery_time)?></span></div>
@@ -32,6 +43,7 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
     <div class="line"><span class="muted">顾客</span><span><?=h($o->contact_name)?> <?=h($mask($o->contact_phone))?></span></div>
     <div class="line"><span class="muted">配送员</span><span><?=$o->deliveryer_name ? h($o->deliveryer_name).' <a href="tel:'.h($o->deliveryer_mobile).'">'.h($o->deliveryer_mobile).'</a>' : '<span class="muted">未指派</span>'?></span></div>
 </div>
+<?php endif; ?>
 <div class="card">
     <h2>订单信息</h2>
     <div class="line"><span class="muted">订单号</span><span><?=h($o->order_no)?></span></div>
@@ -53,5 +65,9 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
     <div class="actions">
         <button class="btn danger" type="button" data-post="/order/reject" data-id="<?=h($o->id)?>" data-prompt="拒单原因（会全额退款给顾客）：">拒单</button>
         <button class="btn primary" type="button" data-post="/order/accept" data-id="<?=h($o->id)?>">接单</button>
+    </div>
+<?php elseif($s===2 && (int)($o->take_type ?? 1)===2): ?>
+    <div class="actions">
+        <button class="btn primary" type="button" data-post="/order/picked_up" data-id="<?=h($o->id)?>" data-confirm="确认取餐号 #<?=h($o->serial_no)?> 的顾客已取餐？">顾客已取餐</button>
     </div>
 <?php endif; ?>

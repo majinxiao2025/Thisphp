@@ -67,6 +67,9 @@ $config = (object)[
     'info'=>(object)array(
         'sitename'=>'亲点商户后台'
     ),
+    //代理后台目录：到店自取的单「顾客已取餐」时用它的 cls_account::settleOrder() 完成订单并分账（与配送端送达、后台「完成」同一套逻辑）
+    //服务器上两个站点是 /www/qindian/ 下的兄弟目录
+    'admin_dir'=>__DIR__.'/../global_admin',
     //图片上传(clr_upload)：和代理后台共用一个图片目录和访问地址，缩略图规则也一致(cls_thumb)
     //两个站点在服务器上是 /www/qindian/ 下的兄弟目录
     'upload'=>(object)[

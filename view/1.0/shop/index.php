@@ -17,6 +17,12 @@ $img = function(string $key, string $label, string $dir) use ($r){
         <label class="row"><span>门店描述</span><input name="description" value="<?=h($r->description ?? '')?>" maxlength="200" placeholder="一句话介绍本店"></label>
         <label class="row"><span>店铺公告</span><textarea name="notice" rows="2" maxlength="500" placeholder="如 套餐都带米饭；有忌口请备注"><?=h($r->notice ?? '')?></textarea></label>
         <div class="row"><span>公告</span><div class="checks"><label><input type="checkbox" name="notice_on" value="1" <?=(int)($r->notice_on ?? 0)===1?'checked':''?>> 在顾客端显示公告</label></div></div>
+        <label class="row"><span>满减 <span class="muted">本店出钱，不设留空</span></span><input name="full_reduce" value="<?=h(clr_shop::fullReduceText($r->full_reduce ?? []))?>" maxlength="200" placeholder="如 20-3, 40-8 表示满20减3、满40减8"></label>
+        <?php if((int)($r->pickup_allowed ?? 0)===1): ?>
+        <div class="row"><span>到店自取</span><div class="checks"><label><input type="checkbox" name="pickup_on" value="1" <?=(int)($r->pickup_on ?? 0)===1?'checked':''?>> 支持顾客到店自取（免配送费，凭取餐号取餐，在订单里点「顾客已取餐」完成）</label></div></div>
+        <?php else: ?>
+        <input type="hidden" name="pickup_on" value="<?=h((int)($r->pickup_on ?? 0))?>">
+        <?php endif; ?>
         <label class="row"><span>标签 <span class="muted">逗号分隔，最多 10 个</span></span><input name="tags" value="<?=h(implode(',',(array)$r->tags))?>" maxlength="200" placeholder="如 招牌炒饭,量大"></label>
         <div class="row"><span>营业时间</span><div class="two">
             <input type="time" name="open_time" value="<?=h($r->open_time)?>" required aria-label="开始">

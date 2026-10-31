@@ -15,14 +15,15 @@ $t = $this->data->t; $c = $this->data->counts;
         <div class="order-head">
             <b class="serial">#<?=h($o->serial_no ?: $o->id)?></b>
             <span class="muted small"><?=h(substr((string)$o->paid_at,5,11))?> 付款</span>
+            <?php if((int)($o->take_type ?? 1)===2): ?><span class="tag">到店自取</span><?php endif; ?>
             <span class="status s<?=h($o->status)?>"><?=h((int)$o->status===2 && (int)$o->deliveryer_id>0 ? '待取货' : ($this->data->statusText[(int)$o->status] ?? $o->status))?><?=(int)$o->refund_status>0?' · '.h($this->data->refundText[(int)$o->refund_status]):''?></span>
         </div>
         <div class="order-items">
-            <?php foreach ($o->items as $i): ?><div><span><?=h($i->name)?></span><span class="muted">x<?=h($i->count)?></span></div><?php endforeach; ?>
+            <?php foreach ($o->items as $i): ?><div><span><?=h($i->name)?><?=($i->spec ?? '')!=='' ? ' <span class="muted">('.h($i->spec).')</span>' : ''?></span><span class="muted">x<?=h($i->count)?></span></div><?php endforeach; ?>
         </div>
         <?php if($o->remark !== ''): ?><div class="order-remark">备注：<?=h($o->remark)?></div><?php endif; ?>
         <div class="order-foot">
-            <span class="muted small"><?=h($o->building_name)?> <?=h($o->floor)?>楼 <?=h($o->room)?> · <?=$o->delivery_time==='now'?'尽快送达':'预约 '.h($o->delivery_time)?><?=(int)$o->is_remind===1?' · <span class="danger">顾客催单</span>':''?></span>
+            <span class="muted small"><?php if((int)($o->take_type ?? 1)===2): ?>到店自取 · <?=h($o->contact_name)?> · <?=$o->delivery_time==='now'?'尽快备餐':'预约 '.h($o->delivery_time).' 取餐'?><?php else: ?><?=h($o->building_name)?> <?=h($o->floor)?>楼 <?=h($o->room)?> · <?=$o->delivery_time==='now'?'尽快送达':'预约 '.h($o->delivery_time)?><?php endif; ?><?=(int)$o->is_remind===1?' · <span class="danger">顾客催单</span>':''?></span>
             <b class="price">¥<?=h($this->yuan($o->pay_total))?></b>
         </div>
     </a>
@@ -30,6 +31,10 @@ $t = $this->data->t; $c = $this->data->counts;
         <div class="order-actions">
             <button class="btn sm danger" type="button" data-post="/order/reject" data-id="<?=h($o->id)?>" data-prompt="拒单原因（会全额退款给顾客）：">拒单</button>
             <button class="btn sm primary" type="button" data-post="/order/accept" data-id="<?=h($o->id)?>">接单</button>
+        </div>
+    <?php elseif((int)$o->status===2 && (int)($o->take_type ?? 1)===2): ?>
+        <div class="order-actions">
+            <button class="btn sm primary" type="button" data-post="/order/picked_up" data-id="<?=h($o->id)?>" data-confirm="确认取餐号 #<?=h($o->serial_no)?> 的顾客已取餐？">顾客已取餐</button>
         </div>
     <?php endif; ?>
 <?php endforeach; ?>

@@ -32,7 +32,8 @@ class clr_dish extends controller
         if(isset($f['kw'])){
             $where .= ' and d.name ilike '.$this->db->like($f['kw']);
         }
-        $this->data->list = $this->db->rows("select d.id,d.name,d.description,d.image,coalesce(nullif(d.thumb,''),d.image) as thumb,d.price,d.promo_price,d.status,d.free_delivery,c.name as category_name
+        $this->data->list = $this->db->rows("select d.id,d.name,d.description,d.image,coalesce(nullif(d.thumb,''),d.image) as thumb,d.price,d.promo_price,d.status,d.free_delivery,c.name as category_name,
+            d.options,d.daily_limit,d.sold_out_date is not distinct from (now() at time zone 'Asia/Shanghai')::date as sold_out_today
             from qd_dish d left join qd_category c on c.id=d.category_id $where order by c.sort,d.category_id,d.sort,d.id limit 500");
         $this->data->categories = $this->categories();
         $this->data->f = $f;
@@ -70,6 +71,10 @@ class clr_dish extends controller
             'status'=>$this->int('status') ? 1 : 0,
             //打折促销价：不填表示不促销；顾客端按促销价卖，并显示在首页促销菜品里
             'promo_price'=>trim((string)($_POST['promo_price'] ?? '')) === '' ? null : self::cents($this->money('promo_price')),
+            //每日限量，0 不限
+            'daily_limit'=>max(0,min(100000,$this->int('daily_limit'))),
+            //规格/口味：编辑器提交的 JSON，规范化后保存
+            'options'=>json_encode(self::options($_POST['options'] ?? ''),JSON_UNESCAPED_UNICODE),
         ];
         if($data['name'] === ''){
             $this->fail('请填写菜品名称');
@@ -94,11 +99,16 @@ class clr_dish extends controller
     }
 
     /**
-     * 列表上的上下架开关
+     * 列表上的上下架开关、今日售罄（标记成今天，过了今天自动恢复）
      */
     public function toggle()
     {
         $this->mustPost();
+        if($this->str('field') === 'sold_out'){
+            $value = $this->int('value') ? "(now() at time zone 'Asia/Shanghai')::date" : 'null';
+            $n = $this->db->update('dish','where id='.$this->int('id')." and shop_id=$this->sid","sold_out_date=$value");
+            $n ? $this->echo_json([],$this->int('value') ? '已标记今日售罄，明天自动恢复' : '已恢复售卖') : $this->fail('菜品不存在');
+        }
         if($this->str('field') !== 'status'){
             $this->fail('字段错误');
         }
@@ -185,5 +195,34 @@ class clr_dish extends controller
     {
         return $this->db->rows("select c.id,c.name,c.sort,c.status,(select count(*) from qd_dish d where d.category_id=c.id) as dish_num
             from qd_category c where c.shop_id=$this->sid order by c.sort,c.id");
+    }
+
+    /**
+     * 规格/口味规范化：去掉没名字的分组和选项，最多 10 组、每组 20 个选项，加价 0~1000 元（分）
+     * 格式与顾客端 api 的 cls_qindian::dishOptions()、代理后台的 clr_dish::options() 一致
+     * @param mixed $json 编辑器提交的 JSON 字符串
+     * @return array
+     */
+    private static function options(mixed $json): array
+    {
+        $raw = is_string($json) ? json_decode($json,true) : null;
+        $groups = [];
+        foreach (is_array($raw) ? array_slice($raw,0,10) : [] as $group){
+            if(!is_array($group)){
+                continue;
+            }
+            $items = [];
+            foreach (array_slice((array)($group['items'] ?? []),0,20) as $item){
+                $name = mb_substr(trim((string)($item['name'] ?? '')),0,20);
+                if($name !== ''){
+                    $items[] = ['name'=>$name,'price'=>max(0,min(100000,(int)($item['price'] ?? 0)))];
+                }
+            }
+            $name = mb_substr(trim((string)($group['name'] ?? '')),0,20);
+            if($name !== '' && $items){
+                $groups[] = ['name'=>$name,'multi'=>!empty($group['multi']),'required'=>!empty($group['required']),'items'=>$items];
+            }
+        }
+        return $groups;
     }
 }
