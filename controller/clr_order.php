@@ -21,6 +21,10 @@ class clr_order extends controller
     private const STATUS_TEXT = [0=>'待支付',1=>'待接单',2=>'已接单',3=>'配送中',4=>'已完成',9=>'已取消'];
     //退款状态：0无 1申请中 2已退款 3已拒绝
     private const REFUND_TEXT = [1=>'退款申请中',2=>'已退款',3=>'退款被拒绝'];
+    //顾客在商家接单前取消已付款的订单，直接全额退款时记的退款原因
+    private const USER_CANCEL_REASON = '顾客在商家接单前取消订单';
+    //订单送达后多久内还可以申请退款（小时）
+    private const REFUND_HOURS = 24;
 
     private cls_wxpay $wxpay;
 
@@ -295,22 +299,125 @@ class clr_order extends controller
     }
 
     /**
-     * 取消订单：只能取消还没付款的订单（待支付，或待接单但没有付款记录）；已付款的需要联系商家退款
+     * 取消订单
+     * - 还没付款的（待支付，或待接单但没有付款记录）：直接取消，微信那边也关单
+     * - 已付款、商家还没接单的：取消并全额原路退款，没打出来的小票作废；微信没受理的留在总后台「退款单」里处理
+     * 商家接单后不能取消，只能申请退款（refund()）
      * POST /order/cancel  {"orderNo": "订单号"}
+     * 返回 {"refunded": 是否已经原路退款}
      */
     public function cancel(): void
     {
         $order = $this->findOrder(json()->orderNo ?? null,true);
         $n = $this->db->update('order',"where id=$order->id and (status=0 or (status=1 and paid_at is null))",
             ['status'=>9,'canceled_at'=>date('c')]);
+        if($n === 1){
+            //微信那边也关单，取消后就付不了款了
+            if($this->wxpay->enabled()){
+                $this->wxpay->close($order->order_no);
+            }
+            $this->echo_json(['refunded'=>false]);
+            return;
+        }
+        //已付款待接单：带 status=1 条件，和打印机自动接单、商家手动接单同时发生时只有一边成功
+        $pre = $this->db->tablePre;
+        $res = $this->db->query("update {$pre}order set status=9,is_remind=0,canceled_at=now(),refund_status=1,refund_amount=pay_total,"
+            ."refund_reason='".self::USER_CANCEL_REASON."' where id=$order->id and status=1 and paid_at is not null and refund_status=0");
+        if(!$res || pg_affected_rows($res) !== 1){
+            $this->echo_error('商家已接单，不能直接取消，可以申请退款');
+        }
+        $this->db->query("update {$pre}print_job set status=9,error='订单已取消',updated_at=now() where order_id=$order->id and status in (0,2,3,4)");
+        $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>'顾客在商家接单前取消订单，全额退款','operator'=>'顾客']);
+        $refunded = false;
+        if(($order->pay_type ?? '') === 'wechat' && ($order->transaction_id ?? '') !== '' && $this->wxpay->enabled()
+            && $this->wxpay->refund($order->order_no,(int)$order->pay_total,(int)$order->pay_total,'顾客取消订单')){
+            $refunded = $this->db->update('order',"where id=$order->id and refund_status=1",['refund_status'=>2]) === 1;
+            $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>'已原路退款 ¥'.number_format((int)$order->pay_total / 100,2,'.',''),'operator'=>'系统']);
+        }
+        $this->echo_json(['refunded'=>$refunded]);
+    }
+
+    /**
+     * 申请退款：商家已接单、配送中，或送达 REFUND_HOURS 小时内的已付款订单，每单只能申请一次
+     * 记为「退款申请中」（全额），由总后台「退款单」同意（原路退款）或拒绝
+     * POST /order/refund  {"orderNo": "订单号", "reason": "退款原因"}
+     */
+    public function refund(): void
+    {
+        $input = json();
+        $order = $this->findOrder($input->orderNo ?? null,true);
+        if(!$this->canRefund($order)){
+            $this->echo_error('订单当前状态不能申请退款');
+        }
+        $reason = cls_qindian::text($input->reason ?? null,100);
+        if(!$reason){
+            $this->echo_error('请填写退款原因（100 字以内）');
+        }
+        $n = $this->db->update('order',"where id=$order->id and status in (2,3,4) and paid_at is not null and refund_status=0",
+            ['refund_status'=>1,'refund_amount'=>(int)$order->pay_total,'refund_reason'=>'顾客申请：'.$reason]);
         if($n !== 1){
-            $this->echo_error('订单当前状态不能取消，请联系商家');
+            $this->echo_error('订单当前状态不能申请退款');
         }
-        //微信那边也关单，取消后就付不了款了
-        if($this->wxpay->enabled()){
-            $this->wxpay->close($order->order_no);
-        }
+        $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>'顾客申请退款：'.$reason,'operator'=>'顾客']);
         $this->echo_json(null);
+    }
+
+    /**
+     * 评价订单：已完成的订单，每单一次；写入总后台「用户评价」（qd_comment），默认审核通过
+     * POST /order/comment  {"orderNo": "订单号", "score": 1-5, "goodsScore": 1-5, "deliveryScore": 1-5, "content": "评价内容"}
+     */
+    public function comment(): void
+    {
+        $input = json();
+        $order = $this->findOrder($input->orderNo ?? null,true);
+        if((int)$order->status !== 4){
+            $this->echo_error('订单送达后才能评价');
+        }
+        if(isset($order->cm_score)){
+            $this->echo_error('这个订单已经评价过了');
+        }
+        $scores = [];
+        foreach (['score'=>'score','goods_score'=>'goodsScore','delivery_score'=>'deliveryScore'] as $field=>$key){
+            $val = $input->$key ?? null;
+            if(!is_int($val) || $val < 1 || $val > 5){
+                $this->echo_error('请给每一项打分');
+            }
+            $scores[$field] = $val;
+        }
+        $content = cls_qindian::text($input->content ?? '',500);
+        if($content === null){
+            $this->echo_error('评价内容不能超过 500 字');
+        }
+        $this->db->insert('comment',$scores + [
+            'order_id'=>(int)$order->id,
+            'store_id'=>(int)$order->shop_id,
+            'deliveryer_id'=>(int)$order->deliveryer_id,
+            'mobile'=>(string)$order->contact_phone,
+            'content'=>$content,
+            'status'=>1,
+        ]);
+        $this->echo_json(null);
+    }
+
+    /**
+     * 订单状态通知用的订阅消息模板 id（最多 3 个），小程序提交订单时请用户授权；没配置时为空数组
+     * GET /order/templates
+     */
+    public function templates(): void
+    {
+        $this->echo_json(inClass('notice')->templateIds());
+    }
+
+    /**
+     * 能否申请退款：已付款、没申请过，商家已接单、配送中，或送达 REFUND_HOURS 小时内
+     * @param object $order ORDER_FIELDS 查询结果
+     * @return bool
+     */
+    private function canRefund(object $order): bool
+    {
+        $status = (int)$order->status;
+        return $order->paid === 't' && (int)$order->refund_status === 0
+            && (in_array($status,[2,3],true) || ($status === 4 && (int)($order->finished_ts ?? 0) > time() - self::REFUND_HOURS * 3600));
     }
 
     /**
@@ -337,12 +444,15 @@ class clr_order extends controller
         ."extract(epoch from o.created_at)::bigint as created_ts,d.realname as rider_name,d.mobile as rider_phone,"
         ."to_char(o.created_at,'YYYY-MM-DD HH24:MI') as created_at,to_char(o.paid_at,'YYYY-MM-DD HH24:MI') as paid_at,"
         ."to_char(o.accepted_at,'YYYY-MM-DD HH24:MI') as accepted_at,to_char(o.picked_at,'YYYY-MM-DD HH24:MI') as picked_at,"
-        ."to_char(o.finished_at,'YYYY-MM-DD HH24:MI') as finished_at,to_char(o.canceled_at,'YYYY-MM-DD HH24:MI') as canceled_at";
+        ."to_char(o.finished_at,'YYYY-MM-DD HH24:MI') as finished_at,to_char(o.canceled_at,'YYYY-MM-DD HH24:MI') as canceled_at,"
+        ."o.pay_type,o.transaction_id,extract(epoch from o.finished_at)::bigint as finished_ts,"
+        ."cm.score as cm_score,cm.goods_score as cm_goods_score,cm.delivery_score as cm_delivery_score,cm.content as cm_content,cm.reply as cm_reply";
 
     private function orderFrom(): string
     {
         $pre = $this->db->tablePre;
-        return "{$pre}order o join {$pre}shop s on s.id=o.shop_id left join {$pre}store x on x.id=o.shop_id left join {$pre}deliveryer d on d.id=o.deliveryer_id and o.deliveryer_id>0";
+        return "{$pre}order o join {$pre}shop s on s.id=o.shop_id left join {$pre}store x on x.id=o.shop_id left join {$pre}deliveryer d on d.id=o.deliveryer_id and o.deliveryer_id>0"
+            ." left join lateral (select score,goods_score,delivery_score,content,reply from {$pre}comment where order_id=o.id order by id limit 1) cm on true";
     }
 
     /**
@@ -414,6 +524,7 @@ class clr_order extends controller
             'itemCount'=>array_sum(array_column($items,'count')),
             'payTotal'=>(int)$order->pay_total,
             'status'=>$status,
+            'paid'=>$paid,
             //已接单并且骑手已接到单（指派或抢单）时显示「骑手取餐中」，与配送端联动
             'statusText'=>$rejected ? '商家已拒单' : ($status === 2 && (int)$order->deliveryer_id > 0 ? '骑手取餐中' : (self::STATUS_TEXT[$status] ?? '处理中')),
             'refundText'=>self::REFUND_TEXT[(int)$order->refund_status] ?? '',
@@ -421,8 +532,11 @@ class clr_order extends controller
             'deliveryTime'=>$order->delivery_time,
             //可以进行的操作
             'canPay'=>$status === 0 && $this->wxpay->enabled(),
-            'canCancel'=>$status === 0 || ($status === 1 && !$paid),
+            //待接单的已付款订单取消时全额退款（cancel()）
+            'canCancel'=>$status === 0 || ($status === 1 && (!$paid || (int)$order->refund_status === 0)),
             'canRemind'=>in_array($status,[1,2,3],true) && (int)$order->remind_count < self::MAX_REMIND,
+            'canRefund'=>$this->canRefund($order),
+            'canComment'=>$status === 4 && !isset($order->cm_score),
         ];
         if($detail){
             $data += [
@@ -445,6 +559,15 @@ class clr_order extends controller
                     'phone'=>in_array($status,[2,3],true) ? (string)$order->rider_phone : '',
                 ] : null,
                 'remindCount'=>(int)$order->remind_count,
+                //顾客自己的评价和商家回复，没评价时为 null
+                //查询结果里 NULL 和空字符串的字段不会设置，所以都用 ?? 取
+                'comment'=>!isset($order->cm_score) ? null : [
+                    'score'=>(int)$order->cm_score,
+                    'goodsScore'=>(int)($order->cm_goods_score ?? 0),
+                    'deliveryScore'=>(int)($order->cm_delivery_score ?? 0),
+                    'content'=>(string)($order->cm_content ?? ''),
+                    'reply'=>(string)($order->cm_reply ?? ''),
+                ],
                 //订单进度，没有发生的节点为 null
                 'times'=>[
                     'created'=>$order->created_at,

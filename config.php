@@ -47,6 +47,24 @@ $config = (object)[
         'appid'=>'wxce0b2ea36a6e6efd',
         'secret'=>'',
     ],
+    //订单状态通知（小程序订阅消息，cls_notice）：在小程序后台「订阅消息」里选好模板后，把模板 id 和字段对应关系填在这里
+    //data 的键是模板里的字段名（如 thing2、phrase3，后面的数字以模板详情为准），值里可以用：
+    //  {orderNo} 订单号  {shopName} 商家  {status} 状态（如 商家已接单）  {hint} 说明  {time} 状态变化时间  {amount} 实付金额  {items} 菜品  {remark} 备注
+    //id 为空的状态不发；几种状态可以共用一个模板（同一个 id 只请求一次授权，一次授权只能发一条）
+    'notice'=>(object)[
+        //点通知打开哪个版本：formal 正式版、trial 体验版、developer 开发版
+        'state'=>'formal',
+        'kinds'=>[
+            //商家已接单（打印机出单自动接单或商家手动接单）
+            'accepted'=>['id'=>'','data'=>['character_string1'=>'{orderNo}','thing2'=>'{shopName}','phrase3'=>'{status}','time4'=>'{time}','thing5'=>'{hint}']],
+            //骑手已取餐，配送中
+            'delivering'=>['id'=>'','data'=>['character_string1'=>'{orderNo}','thing2'=>'{shopName}','phrase3'=>'{status}','time4'=>'{time}','thing5'=>'{hint}']],
+            //已送达
+            'done'=>['id'=>'','data'=>['character_string1'=>'{orderNo}','thing2'=>'{shopName}','phrase3'=>'{status}','time4'=>'{time}','thing5'=>'{hint}']],
+            //已付款后取消（顾客取消、商家拒单、打印失败自动拒单、后台取消）
+            'canceled'=>['id'=>'','data'=>['character_string1'=>'{orderNo}','thing2'=>'{shopName}','phrase3'=>'{status}','time4'=>'{time}','thing5'=>'{hint}']],
+        ],
+    ],
     //顾客头像（cls_avatar）：和总后台、商户后台共用一个图片目录和访问地址，服务器上是 /www/qindian/ 下的兄弟目录
     'upload'=>(object)[
         'dir'=>__DIR__.'/../global_admin/external/static/uploads/',

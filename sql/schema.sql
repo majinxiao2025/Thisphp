@@ -175,6 +175,15 @@ create table qd_print_job (
 create index on qd_print_job (status, updated_at);
 create index on qd_print_job (order_id);
 
+-- 已发过的订单状态通知（订阅消息），每单每种状态一条，见 class/cls_notice.php
+create table qd_order_notice (
+    order_id   bigint      not null,
+    kind       varchar(10) not null, -- accepted 已接单 / delivering 配送中 / done 已送达 / canceled 已取消
+    errcode    int         not null, -- 微信返回的 errcode：0 成功，43101 用户没授权
+    created_at timestamptz not null default now(),
+    primary key (order_id, kind)
+);
+
 -- 打印机在线状态：tools/cron_print.php 每分钟向芯烨云查一次，店里启用的打印机都不在线时商家显示休息中（只能预约）
 create table qd_printer_status (
     printer_id int         primary key, -- qd_printer.id

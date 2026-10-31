@@ -45,7 +45,7 @@ class clr_shop extends controller
         $categories = $this->db->select('category',"where shop_id=$shopId and status=1 order by sort,id",'id,name');
         //菜品图优先用总后台生成的缩略图(thumb)，没有时用原图
         $dishes = $this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 order by d.sort,d.id",
-            "d.id,d.category_id,d.name,d.description,coalesce(nullif(d.thumb,''),d.image) as image,"
+            "d.id,d.category_id,d.name,d.description,coalesce(nullif(d.thumb,''),d.image) as image,d.image as big_image,"
             .cls_qindian::DISH_PRICE.' as price,'.cls_qindian::DISH_ORIGINAL_PRICE.' as original_price,d.monthly_sales,d.free_delivery');
 
         $dishGroup = [];
@@ -55,6 +55,7 @@ class clr_shop extends controller
                 'name'=>$dish->name,
                 'desc'=>$dish->description ?? '',
                 'image'=>$dish->image ?? '',
+                'bigImage'=>$dish->big_image ?? '', //原图，点菜品图放大看时用
                 'price'=>(int)$dish->price, //实际售价，促销中的为促销价
                 'originalPrice'=>(int)$dish->original_price, //促销前的原价（划线价），没有促销时为 0
                 'sales'=>(int)$dish->monthly_sales,
@@ -70,6 +71,38 @@ class clr_shop extends controller
                     'dishes'=>$dishGroup[$category->id],
                 ];
             }
+        }
+        $this->echo_json($data);
+    }
+
+    /**
+     * 按菜名搜本校的商家：首页搜索框除了按店名、食堂、标签在本地筛选，还用它找卖这道菜的店
+     * GET /shop/search?school_id=1&kw=鸡排
+     * 返回 [{"shopId": 1, "dishes": ["香酥鸡排", ...]}, ...]，每家店最多 3 个菜名，按商家排序
+     */
+    public function search(): void
+    {
+        $schoolId = cls_qindian::toId(get('school_id'));
+        $kw = cls_qindian::text(get('kw'),20);
+        if(!$schoolId || $kw === null){
+            $this->echo_error('参数错误');
+        }
+        if($kw === ''){
+            $this->echo_json([]);
+            return;
+        }
+        $shops = $this->qindian->shops($this->db,"and s.school_id=$schoolId");
+        //关键词里的 % _ \ 按普通字符匹配
+        $like = pg_escape_literal('%'.addcslashes($kw,'%_\\').'%');
+        $group = [];
+        foreach ($this->qindian->dishCards($this->db,$shops,"and d.name ilike $like") as $card){
+            if(count($group[$card['shopId']] ?? []) < 3){
+                $group[$card['shopId']][] = $card['title'];
+            }
+        }
+        $data = [];
+        foreach ($group as $shopId=>$dishes){
+            $data[] = ['shopId'=>$shopId,'dishes'=>$dishes];
         }
         $this->echo_json($data);
     }
