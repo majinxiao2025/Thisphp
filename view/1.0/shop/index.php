@@ -49,7 +49,7 @@ $img = function(string $key, string $label, string $dir) use ($r){
             <div class="cell"><span class="grow">学校</span><span class="muted"><?=h($r->school_name ?: '-')?></span></div>
             <div class="cell"><span class="grow">食堂 / 楼层</span><span class="muted"><?=h(trim($r->canteen.' '.$r->floor) ?: '-')?></span></div>
             <div class="cell"><span class="grow">配送费</span><span class="muted">¥<?=h($this->yuan($r->delivery_fee))?></span></div>
-            <div class="cell"><span class="grow">预计送达</span><span class="muted"><?=h($r->delivery_minutes ?? 45)?> 分钟</span></div>
+            <div class="cell"><span class="grow">预计送达</span><span class="muted"><?=h($r->delivery_minutes ?? 30)?> 分钟</span></div>
             <div class="cell"><span class="grow">起送价</span><span class="muted">¥<?=h($this->yuan($r->min_order))?></span></div>
             <div class="cell"><span class="grow">顾客端展示</span><span class="<?=(int)$r->shop_status===1?'ok':'danger'?>"><?=(int)$r->shop_status===1?'已上架':'已下架'?></span></div>
         </div>
