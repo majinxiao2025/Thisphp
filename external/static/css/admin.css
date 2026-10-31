@@ -76,6 +76,9 @@ td .ops{display:flex;flex-wrap:wrap;gap:4px 10px}
 .order{display:flex;flex-direction:column;gap:6px}
 .order-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .order .goods td{padding:6px 8px}
+.order.print-fail{border-left:4px solid var(--danger);background:#fff7f8}
+.print-alert{border-left:4px solid var(--danger);background:#fdecee;color:var(--danger)}
+.print-alert a{margin-left:8px}
 .order .ops{display:flex;flex-wrap:wrap;gap:4px 14px;padding-top:6px}
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px 24px}
 .kv span{display:inline-block;min-width:90px;margin-right:8px;color:var(--muted)}
@@ -112,3 +115,7 @@ td .ops{display:flex;flex-wrap:wrap;gap:4px 10px}
     .form .row>.preview{grid-column:1}
     .form .actions{padding-left:0}
 }
+
+/* 菜品规格编辑器（js/dish-options.js） */
+.dish-option-group{margin-bottom:12px;padding:10px;border:1px solid #eee;border-radius:6px}
+.dish-option-items{margin:6px 0 6px 16px}

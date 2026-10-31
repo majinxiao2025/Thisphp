@@ -70,8 +70,10 @@ class clr_order extends controller
         $this->data->o = $o;
         $this->data->shop = $this->db->select_one('shop',['id'=>(int)$o->shop_id],'id,name,canteen,floor');
         $this->data->deliveryer = $o->deliveryer_id ? $this->db->select_one('deliveryer',['id'=>(int)$o->deliveryer_id],'id,realname,mobile') : null;
-        $this->data->items = $this->db->select('order_item',"where order_id=$id order by id",'name,price,count');
+        $this->data->items = $this->db->select('order_item',"where order_id=$id order by id",'name,spec,price,count');
         $this->data->logs = $this->db->select('order_log',"where order_id=$id order by id desc",'content,operator,created_at');
+        $this->data->prints = $this->db->rows("select j.kind,j.status,j.tries,j.error,j.updated_at,p.sn,p.name from qd_print_job j
+            left join qd_printer p on p.id=j.printer_id where j.order_id=$id order by j.id");
         $this->data->deliveryers = $this->db->select('deliveryer','where deleted_at is null and is_audit=1 order by work_status desc,sort desc,id','id,realname,work_status');
         $this->page_view('订单详情');
     }
@@ -86,7 +88,7 @@ class clr_order extends controller
         $this->data->orders = $this->db->rows(
             "select o.id,o.order_no,o.serial_no,o.status,o.building_name,o.floor,o.room,o.pickup_address,o.delivery_time,o.created_at,s.name as shop_name
              from qd_order o left join qd_shop s on s.id=o.shop_id
-             where o.type in ('takeout','errand') and o.status=2 and o.deliveryer_id=0
+             where o.type in ('takeout','errand') and o.status=2 and o.deliveryer_id=0 and o.take_type<>2
              order by o.id limit 100"
         );
         $this->data->deliveryers = $this->db->rows(
@@ -124,7 +126,8 @@ class clr_order extends controller
         if((int)$d->takeout_limit > 0 && $this->db->select_count('order',"where deliveryer_id=$did and status in (2,3) and id<>$id") >= (int)$d->takeout_limit){
             $this->fail('该配送员已达同时配送上限');
         }
-        $n = $this->db->update('order',"where id=$id and type in ('takeout','errand') and status=2",['deliveryer_id'=>$did,'dispatched_at'=>date('c')]);
+        //到店自取的单（take_type=2）不派骑手
+        $n = $this->db->update('order',"where id=$id and type in ('takeout','errand') and status=2 and take_type<>2",['deliveryer_id'=>$did,'dispatched_at'=>date('c')]);
         if(!$n){
             $this->fail('订单状态已变化，请刷新');
         }
@@ -270,7 +273,7 @@ class clr_order extends controller
     private function orderList(string $type, string $preset, string $active, string $title, int $days = 7): void
     {
         $this->data->active = $active;
-        $f = $this->filters(['status','pay_status','pay_type','time_by','start','end','store_id','school_id','deliveryer_id','kw','errand_from']);
+        $f = $this->filters(['status','pay_status','pay_type','time_by','start','end','store_id','school_id','deliveryer_id','kw','errand_from','print_fail']);
         $f['start'] = isset($f['start']) && $this->isDate($f['start']) ? $f['start'] : date('Y-m-d',strtotime('-'.$days.' days'));
         $f['end'] = isset($f['end']) && $this->isDate($f['end']) ? $f['end'] : date('Y-m-d');
         $timeCol = ($f['time_by'] ?? '') === 'finished' ? 'o.finished_at' : 'o.created_at';
@@ -295,20 +298,33 @@ class clr_order extends controller
                 $where .= " and o.$col=".(int)$f[$k];
             }
         }
+        if(($f['print_fail'] ?? '') === '1'){
+            $where .= ' and '.cls_order::PRINT_FAILED_SQL;
+        }
         if(isset($f['kw'])){
             $like = $this->db->like($f['kw']);
             $where .= " and (o.order_no ilike $like or o.contact_phone ilike $like or o.contact_name ilike $like)";
         }
         $list = $this->db->select_page('qd_order o left join qd_shop s on s.id=o.shop_id left join qd_deliveryer d on d.id=o.deliveryer_id',$where,
             'o.*,s.name as shop_name,d.realname as deliveryer_name','order by o.id desc',15);
-        //一次查出本页订单的商品
+        //一次查出本页订单的商品和骑手联打印情况
         $items = [];
+        $prints = [];
         if($list){
             $ids = implode(',',array_map(fn($o)=>(int)$o->id,$list));
-            foreach ($this->db->select('order_item',"where order_id in ($ids) order by id",'order_id,name,price,count') as $g){
+            foreach ($this->db->select('order_item',"where order_id in ($ids) order by id",'order_id,name,spec,price,count') as $g){
                 $items[$g->order_id][] = $g;
             }
+            foreach ($this->db->rows("select order_id,bool_or(status=1) as printed,bool_or(status in (0,2,3,4)) as pending,
+                    max(error) filter (where status in (2,9)) as error
+                    from qd_print_job where kind='rider' and order_id in ($ids) group by order_id") as $p){
+                $prints[$p->order_id] = $p;
+            }
         }
+        $this->data->prints = $prints;
+        //近 7 天小票打印失败（被自动拒单）的订单数，列表顶部标红提醒
+        $this->data->printFailed = (int)($this->db->rows('select count(*) as n from qd_order o where o.type='.$this->db->quote($type)
+            ." and o.created_at >= current_date - 7 and ".cls_order::PRINT_FAILED_SQL)[0]->n ?? 0);
         $this->data->list = $list;
         $this->data->items = $items;
         $this->data->type = $type;

@@ -20,6 +20,16 @@ class cls_order
     public array $errandFrom = [1=>'顾客发单',2=>'商户发单'];
     //订单类型 => 查看/操作需要的权限
     public array $typePerm = ['takeout'=>'order/takeout','dinein'=>'order/dinein','errand'=>'plugin/errand_order'];
+    //小票打印任务状态（顾客端 qd_print_job，见 api 的 cls_printer）
+    public array $printStatus = [0=>'待打印',1=>'已打印',2=>'发送失败待重试',3=>'发送中',4=>'等打印机出单',9=>'打印失败'];
+    //后厨联 2026-10-30 起不再打印，保留名称用于显示历史打印记录
+    public array $printKind = ['kitchen'=>'后厨联','rider'=>'骑手联'];
+    //骑手联付款 10 分钟内（预约单到预约送达时间）没打出来，api 的定时任务自动拒单（取消并原路退款）时记的退款原因，与 api 的 cls_printer::REJECT_REASON 一致
+    public const PRINT_REJECT_REASON = '商家未接单（小票打印失败），自动退款';
+    //小票打印失败的订单：已被自动拒单的，以及骑手联全部失败、定时任务还没来得及拒单的；o 是 qd_order 的别名
+    public const PRINT_FAILED_SQL = "((o.status=9 and o.refund_reason='".self::PRINT_REJECT_REASON."')
+        or (o.status=1 and exists (select 1 from qd_print_job j where j.order_id=o.id and j.kind='rider')
+        and not exists (select 1 from qd_print_job j where j.order_id=o.id and j.kind='rider' and j.status<>9)))";
     public array $channel = ['wxmp'=>'微信公众号','wxapp'=>'微信小程序','alipay'=>'支付宝小程序','app'=>'顾客APP','cashier'=>'收银台'];
 
     public function __construct($params = '')

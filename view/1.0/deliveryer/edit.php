@@ -5,6 +5,7 @@
         <input type="hidden" name="id" value="<?=h($r->id ?? 0)?>">
         <label class="row"><span>配送员名称</span><input name="realname" value="<?=h($r->realname ?? '')?>" required maxlength="50"></label>
         <label class="row"><span>手机号</span><input name="mobile" value="<?=h($r->mobile ?? '')?>" required maxlength="11" inputmode="numeric"></label>
+        <label class="row"><span>配送端登录密码</span><input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="32" placeholder="<?=!empty($r->has_password)?'已设置，留空不修改':'未设置，设置后配送员才能登录配送端（6-32 位）'?>"></label>
         <div class="row"><span>性别</span>
             <div class="checks">
                 <?php foreach ([1=>'男',2=>'女',0=>'未知'] as $k => $v): ?>

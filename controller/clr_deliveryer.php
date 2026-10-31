@@ -36,6 +36,11 @@ class clr_deliveryer extends controller
         if($id && !$row){
             $this->not404();
         }
+        //密码哈希不送到页面，只告诉页面有没有设置过
+        if($row){
+            $row->has_password = ($row->password ?? '') !== '';
+            unset($row->password);
+        }
         $this->data->row = $row;
         $this->data->groups = $this->groups();
         $this->page_view($row ? '编辑配送员' : '添加配送员');
@@ -77,6 +82,14 @@ class clr_deliveryer extends controller
         $dup = $this->db->select_one('deliveryer','where mobile='.$this->db->quote($data['mobile']).' and deleted_at is null','id');
         if($dup && (int)$dup !== $id){
             $this->fail('该手机号已是配送员');
+        }
+        //配送端登录密码：留空不修改；改密码后配送员已登录的会话会失效(配送端核对密码指纹)
+        $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+        if($password !== ''){
+            if(mb_strlen($password) < 6 || mb_strlen($password) > 32){
+                $this->fail('登录密码为 6-32 位');
+            }
+            $data['password'] = password_hash($password,PASSWORD_DEFAULT);
         }
         $id ? $this->db->update('deliveryer',['id'=>$id],$data) : $this->db->insert('deliveryer',$data);
         $this->echo_json(['url'=>'/deliveryer'],'已保存');

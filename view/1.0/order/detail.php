@@ -16,7 +16,11 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
         <div><span>支付</span><?=h($d->payType[$o->pay_type] ?? $o->pay_type)?> <?=$o->paid_at?'已支付':'未支付'?> · <?=h($d->channel[$o->channel] ?? $o->channel)?></div>
         <?php if($takeout): ?>
             <?php if($errand): ?><div><span>取货地址</span><?=h($o->pickup_address ?: '-')?></div><?php endif; ?>
+            <?php if((int)($o->take_type ?? 1)===2): ?>
+            <div><span>到店自取</span>取餐号 #<?=h($o->serial_no)?> · 取餐人 <?=h($o->contact_name)?> <?=h($o->contact_phone)?></div>
+            <?php else: ?>
             <div><span>收货</span><?=h($o->contact_name)?> <?=h($o->contact_phone)?> <?=h($o->building_name)?> <?=(int)$o->floor?h($o->floor).'层':''?> <?=h($o->room)?></div>
+            <?php endif; ?>
             <div><span>期望送达</span><?=h($o->delivery_time ?: '尽快送达')?></div>
             <div><span>配送员</span><?=$this->data->deliveryer?h($this->data->deliveryer->realname.' '.$this->data->deliveryer->mobile):'未指派'?></div>
         <?php endif; ?>
@@ -29,12 +33,13 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
     <table>
         <tr><th>商品</th><th>单价</th><th>数量</th><th>小计</th></tr>
         <?php foreach ($this->data->items as $g): ?>
-            <tr><td><?=h($g->name)?></td><td>¥<?=h($y($g->price))?></td><td><?=h($g->count)?></td><td>¥<?=h($y($g->count*$g->price))?></td></tr>
+            <tr><td><?=h($g->name)?><?=($g->spec ?? '')!=='' ? ' <span class="muted">('.h($g->spec).')</span>' : ''?></td><td>¥<?=h($y($g->price))?></td><td><?=h($g->count)?></td><td>¥<?=h($y($g->count*$g->price))?></td></tr>
         <?php endforeach; ?>
     </table>
     <div class="kv" style="margin-top:12px">
         <div><span>商品金额</span>¥<?=h($y($o->items_total))?></div>
         <div><span>配送费</span>¥<?=h($y($o->delivery_fee))?></div>
+        <?php if((int)($o->reduce_amount ?? 0) || (int)($o->coupon_amount ?? 0)): ?><div><span>满减 / 红包（商户承担）</span>-¥<?=h($y($o->reduce_amount ?? 0))?> / -¥<?=h($y($o->coupon_amount ?? 0))?></div><?php endif; ?>
         <div><span>顾客实际支付</span><b>¥<?=h($y($o->pay_total))?></b></div>
         <div><span>商户收入</span>¥<?=h($y($o->store_income))?></div>
         <div><span>平台抽佣 / 配送费</span>¥<?=h($y($o->agent_fee))?> / ¥<?=h($y($o->agent_delivery_income))?></div>
@@ -43,7 +48,7 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
         <div><span>平台实际到账</span>¥<?=h($y($agentIncome))?> <?=(int)$o->is_settled?'<span class="tag ok">已入账</span>':''?></div>
     </div>
 </div>
-<?php if($takeout && $s===2 && $this->can('order/dispatch')): ?>
+<?php if($takeout && $s===2 && (int)($o->take_type ?? 1)!==2 && $this->can('order/dispatch')): ?>
 <div class="card" id="assign">
     <h2><?=(int)$o->deliveryer_id?'改派':'指派'?>配送员</h2>
     <form class="filter" method="post" action="/order/assign" data-ajax>
@@ -62,6 +67,12 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
 <div class="card" id="refund">
     <h2>退款申请 <span class="tag danger">¥<?=h($y($o->refund_amount))?></span></h2>
     <p>退款原因：<?=h($o->refund_reason ?: '-')?></p>
+    <?php $ri = is_array($o->refund_items ?? null) ? $o->refund_items : []; if($ri): ?>
+        <p>部分退款：<?=h(implode('、',array_map(fn($i)=>$i->name.(($i->spec ?? '')!==''?'('.$i->spec.')':'').' x'.$i->count,$ri)))?>（满减、红包按比例扣除，不退配送费）</p>
+    <?php endif; ?>
+    <?php $rimg = is_array($o->refund_images ?? null) ? $o->refund_images : []; if($rimg): ?>
+        <p><?php foreach ($rimg as $u): ?><a href="<?=h($u)?>" target="_blank"><img class="preview" src="<?=h($u)?>" alt="" loading="lazy" style="width:72px;height:72px"></a><?php endforeach; ?></p>
+    <?php endif; ?>
     <?php if((int)$o->is_settled): ?>
         <p class="muted">该订单已完成分账，退款金额需要由一方承担，从其余额扣回；余额不足时不会执行。配送员配送费不扣回。</p>
         <form class="filter" method="post" action="/order/refund_agree" data-ajax data-confirm="确定同意退款 ¥<?=h($y($o->refund_amount))?>，并从所选承担方余额扣回？">
@@ -83,6 +94,13 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
             <div><span><?=h($label)?></span><?=h(substr($o->$k,0,19))?></div>
         <?php endforeach; ?>
     </div>
+    <h2 style="margin-top:16px">小票打印</h2>
+    <?php foreach ($this->data->prints as $p): $ps = (int)$p->status; ?>
+        <p><span class="muted"><?=h(substr($p->updated_at,0,19))?></span> <?=h($d->printKind[$p->kind] ?? $p->kind)?> · <?=h($p->name ?: $p->sn)?>
+            <span class="tag <?=$ps===1?'ok':($ps===9?'danger':'warn')?>"><?=h($d->printStatus[$ps] ?? $ps)?></span>
+            <?php if($p->error && $ps!==1): ?><span class="muted"><?=h($p->error)?>（尝试 <?=h($p->tries)?> 次）</span><?php endif; ?></p>
+    <?php endforeach; ?>
+    <?php if(!$this->data->prints): ?><p class="muted">没有打印任务（商户没有启用的打印机或订单未支付）</p><?php endif; ?>
     <h2 style="margin-top:16px">操作记录</h2>
     <?php foreach ($this->data->logs as $l): ?>
         <p><span class="muted"><?=h(substr($l->created_at,0,19))?> <?=h($l->operator)?></span> <?=h($l->content)?></p>

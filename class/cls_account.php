@@ -76,6 +76,7 @@ class cls_account
 
     /**
      * 订单完成并分账：商户、配送员、代理三方入账，同一个事务里完成，is_settled 防重复
+     * 外卖单入账前先按设置算出分账金额写回订单（split()），顾客端下单时不算这些字段
      * @param cls_postgresql $db
      * @param int $orderId
      * @param string $operator
@@ -86,7 +87,7 @@ class cls_account
     {
         $db->query('BEGIN');
         //qd_order 金额单位是分，入账前换算成元
-        $q = $db->query("select id,order_no,shop_id,deliveryer_id,status,paid_at,refund_status,is_settled,store_income,deliveryer_fee,
+        $q = $db->query("select id,order_no,type,shop_id,deliveryer_id,status,paid_at,refund_status,refund_amount,is_settled,items_total,delivery_fee,pay_total,store_income,deliveryer_fee,
             agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee as agent_income
             from qd_order where id=$orderId for update");
         $o = $q ? pg_fetch_object($q) : null;
@@ -102,6 +103,13 @@ class cls_account
             $db->query('ROLLBACK');
             return '订单有未处理的退款申请，请先处理';
         }
+        if((int)$o->is_settled !== 1 && $o->type === 'takeout'){
+            $o = $this->split($db,$o);
+            if(!$o){
+                $db->query('ROLLBACK');
+                return '计算分账金额失败';
+            }
+        }
         $remark = '订单 '.$o->order_no.' 完成入账';
         $parts = [['store',(int)$o->shop_id,cls_order::yuan($o->store_income)],['agent',1,cls_order::yuan($o->agent_income)]];
         if((int)$o->deliveryer_id > 0){
@@ -110,7 +118,8 @@ class cls_account
         if((int)$o->is_settled !== 1){
             foreach ($parts as [$type,$id,$amount]){
                 if((float)$amount == 0)continue;
-                $err = $this->change($db,$type,$id,(string)$amount,$remark);
+                //平台付给配送员的配送费可能多于平台这单的收入，平台账户允许为负
+                $err = $this->change($db,$type,$id,(string)$amount,$remark,$type === 'agent');
                 if($err !== ''){
                     $db->query('ROLLBACK');
                     return ['store'=>'商户','agent'=>'平台','deliveryer'=>'配送员'][$type].'入账失败：'.$err;
@@ -124,6 +133,79 @@ class cls_account
         $db->query("insert into qd_order_log (order_id,content,operator) values ($orderId,'订单完成，已分账入账',".$db->quote($operator).')');
         $db->query('COMMIT');
         return '';
+    }
+
+    /**
+     * 外卖单的分账金额（单位分），按总后台「商户批量设置」「配送员批量设置」写在商户、配送员上的设置计算，没设置的用默认值
+     * - 平台抽佣 agent_fee：商户佣金设置，按商品金额百分比或每单固定金额，不低于最低抽成，不超过商品金额
+     *   （顾客端没有餐盒费、包装费；抽成项目勾了配送费时，店内配送模式的配送费也参与百分比抽成）
+     * - 平台配送费收入 agent_delivery_income：平台配送模式下顾客付的配送费，加上商家额外承担的配送费；店内配送模式配送费归商户
+     * - 配送员配送费 deliveryer_fee：配送员的「平台给配送员每单支付金额」，加上商户设置里平台额外补贴配送员的金额
+     * - 商户收入 store_income = 实付 - 平台抽佣 - 平台配送费收入，不小于 0
+     * 平台实际到账 = agent_fee + agent_delivery_income - agent_subsidy - platform_fee - deliveryer_fee
+     * @param cls_postgresql $db 调用方已开启事务
+     * @param object $o settleOrder() 查出的订单
+     * @return object|null 写回订单后重新查出的订单（字段同 settleOrder()），失败返回 null
+     */
+    private function split(cls_postgresql $db, object $o): ?object
+    {
+        $fen = fn($yuan) => (int)round((float)$yuan * 100);
+        $q = $db->query('select delivery_mode,settings from qd_store where id='.(int)$o->shop_id);
+        $store = $q ? pg_fetch_object($q) : null;
+        $ss = ($store && $store->settings) ? (json_decode($store->settings,true) ?: []) : [];
+        $ds = [];
+        if((int)$o->deliveryer_id > 0){
+            $q = $db->query('select settings from qd_deliveryer where id='.(int)$o->deliveryer_id);
+            $d = $q ? pg_fetch_object($q) : null;
+            $ds = ($d && $d->settings) ? (json_decode($d->settings,true) ?: []) : [];
+        }
+        //完成前已经部分退款（顾客申请退部分菜品并已退款）的，退掉的钱不再分给商户，抽佣也按退款后的菜品金额算 2026-10-31
+        $refunded = (int)$o->refund_status === 2 ? min((int)$o->pay_total,(int)($o->refund_amount ?? 0)) : 0;
+        $items = max(0,(int)$o->items_total - $refunded);
+        $delivery = (int)$o->delivery_fee;
+        $pay = (int)$o->pay_total - $refunded;
+        $storeDelivers = (int)($store->delivery_mode ?? 1) === 2;
+
+        //平台抽佣
+        if(($ss['commission_type'] ?? 'percent') === 'fixed'){
+            $commission = $fen($ss['commission_rate'] ?? 0);
+        }else{
+            $base = 0;
+            $chosen = (array)($ss['commission_items'] ?? ['goods']);
+            if(in_array('goods',$chosen,true)){
+                $base += $items;
+            }
+            if($storeDelivers && in_array('delivery',$chosen,true)){
+                $base += $delivery;
+            }
+            $commission = (int)round($base * (float)($ss['commission_rate'] ?? 0) / 100);
+        }
+        $commission = min($items,max($commission,$fen($ss['commission_min'] ?? 0)));
+
+        //平台配送费收入
+        $deliveryIncome = ($storeDelivers ? 0 : $delivery) + $fen($ss['store_extra_fee'] ?? 0);
+
+        //配送员配送费：没有配送员（店内配送等）就没有
+        $rider = 0;
+        if((int)$o->deliveryer_id > 0){
+            $value = (float)($ds['fee_value'] ?? 0);
+            $rider = match($ds['fee_mode'] ?? 'fixed'){
+                'delivery_percent'=>(int)round($delivery * $value / 100),
+                'order_percent'=>(int)round($pay * $value / 100),
+                default=>$fen($value),
+            } + $fen($ss['rider_subsidy'] ?? 0);
+        }
+
+        $storeIncome = max(0,$pay - $commission - $deliveryIncome);
+        $ok = $db->query("update qd_order set agent_fee=$commission,agent_delivery_income=$deliveryIncome,deliveryer_fee=$rider,"
+            ."store_income=$storeIncome,agent_subsidy=0,platform_fee=0 where id=".(int)$o->id);
+        if(!$ok){
+            return null;
+        }
+        $o->store_income = $storeIncome;
+        $o->deliveryer_fee = $rider;
+        $o->agent_income = $commission + $deliveryIncome - $rider;
+        return $o;
     }
 
     /**
@@ -210,9 +292,9 @@ class cls_account
     }
 
     /**
-     * 改余额 + 写明细，必须在事务里调用；余额不允许变成负数
+     * 改余额 + 写明细，必须在事务里调用；余额不允许变成负数（订单分账给平台账户入账时 $allowNegative 允许）
      */
-    private function change(cls_postgresql $db, string $ownerType, int $ownerId, string $amount, string $remark): string
+    private function change(cls_postgresql $db, string $ownerType, int $ownerId, string $amount, string $remark, bool $allowNegative = false): string
     {
         if(!is_numeric($amount) || (float)$amount == 0){
             return '金额不正确';
@@ -223,7 +305,8 @@ class cls_account
             $db->query("insert into qd_store (id,status) select id,1 from qd_shop where id=$ownerId on conflict (id) do nothing");
         }
         $amt = $db->quote(number_format((float)$amount,2,'.',''));
-        $q = $db->query("update $table set balance=balance+$amt::numeric where id=$ownerId and balance+$amt::numeric>=0 returning balance");
+        $check = $allowNegative ? '' : " and balance+$amt::numeric>=0";
+        $q = $db->query("update $table set balance=balance+$amt::numeric where id=$ownerId$check returning balance");
         $row = $q ? pg_fetch_object($q) : null;
         if(!$row){
             return '账户不存在或余额不足';

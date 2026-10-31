@@ -18,9 +18,10 @@ class clr_index extends controller
         $this->data->active = 'dashboard';
         $db = $this->db;
         //qd_order 金额单位分，这里直接换算成元；状态 4 已完成
+        //营业额：已付款、没取消的订单，顾客一付款就算（减去已退的部分退款）；商户、平台收入要订单完成分账后才有
         $today = $db->rows("select count(*) as num,
             count(*) filter (where status=4) as done,
-            round(coalesce(sum(pay_total) filter (where status=4),0)/100.0,2) as turnover,
+            round(coalesce(sum(pay_total-case when refund_status=2 then refund_amount else 0 end) filter (where paid_at is not null and status<>9),0)/100.0,2) as turnover,
             round(coalesce(sum(store_income) filter (where status=4),0)/100.0,2) as store_income,
             round(coalesce(sum(agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee) filter (where status=4),0)/100.0,2) as agent_income
             from qd_order where created_at >= current_date")[0] ?? null;
@@ -28,8 +29,8 @@ class clr_index extends controller
             '今日订单'=>$today->num ?? 0,
             '今日完成'=>$today->done ?? 0,
             '今日营业额(元)'=>$today->turnover ?? '0.00',
-            '今日商户收入(元)'=>$today->store_income ?? '0.00',
-            '今日平台收入(元)'=>$today->agent_income ?? '0.00',
+            '今日商户收入(已完成,元)'=>$today->store_income ?? '0.00',
+            '今日平台收入(已完成,元)'=>$today->agent_income ?? '0.00',
             '待接单'=>$db->select_count('order','where status=1'),
             '待配送'=>$db->select_count('order','where status=2'),
             //商户以 qd_shop 为准，扩展表 qd_store 没有记录的视为已审核
