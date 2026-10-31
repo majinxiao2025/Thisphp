@@ -35,6 +35,10 @@ class cls_menu
             ]],
             ['title'=>'售后','items'=>[
                 ['key'=>'service/comment','title'=>'用户评价','url'=>'/comment'],
+                ['key'=>'service/complaint','title'=>'顾客投诉','url'=>'/complaint'],
+            ]],
+            ['title'=>'营销','items'=>[
+                ['key'=>'marketing/coupon','title'=>'本店红包','url'=>'/coupon'],
             ]],
             ['title'=>'财务','items'=>[
                 ['key'=>'finance/trade','title'=>'交易记录','url'=>'/finance'],

@@ -19,6 +19,12 @@
         </div></div>
         <div class="row"><span>预览</span><div><img id="dish-preview" class="logo" style="width:120px;height:120px" src="<?=h($r->image ?? '')?>" alt="" <?=empty($r->image)?'hidden':''?>></div></div>
         <label class="row"><span>描述</span><input name="description" value="<?=h($r->description ?? '')?>" maxlength="100"></label>
+        <div class="row"><span>规格/口味</span><div>
+            <input type="hidden" name="options" id="dish-options" value="<?=h(json_encode($r->options ?? [],JSON_UNESCAPED_UNICODE))?>">
+            <div data-dish-options="dish-options"></div>
+            <p class="muted small">如 份量（小份/大份 +3 元）、辣度（不辣/微辣/中辣）、加料（可多选：加蛋 +1 元）。必选的单选分组，顾客端默认选第一项；价格 + 加价 就是顾客实付单价。</p>
+        </div></div>
+        <label class="row"><span>每日限量</span><input name="daily_limit" type="number" min="0" value="<?=h($r->daily_limit ?? 0)?>" placeholder="0 为不限"> <span class="muted">0 为不限，每天按北京时间从 0 点重新计数</span></label>
         <label class="row"><span>月销量</span><input name="monthly_sales" type="number" min="0" value="<?=h($r->monthly_sales ?? 0)?>"></label>
         <label class="row"><span>排序</span><input name="sort" type="number" value="<?=h($r->sort ?? 0)?>" placeholder="数字越小越靠前"></label>
         <div class="row"><span>状态</span><div class="checks">
@@ -29,6 +35,7 @@
         <div class="actions"><button class="btn primary" type="submit">保存</button> <a class="btn" href="/dish?shop_id=<?=h($shop->id)?>">返回</a></div>
     </form>
 </div>
+<script src="<?=h($this->asset('js/dish-options.js'))?>"></script>
 <script>
 // 图片地址改了就刷新预览
 document.getElementById('dish-image').addEventListener('input', function () {

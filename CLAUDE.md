@@ -108,3 +108,10 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 缩略图：顾客端小程序的菜品图、商户 logo 用 `qd_dish.thumb`、`qd_shop.logo_thumb`（`sql/batch8_thumb.sql`）。`class/cls_thumb.php` 生成 240x240 居中裁剪的 JPEG，原图名加 `_s`；`forUrl()` 只处理本站上传目录里的图片，外链或超过 5000 万像素的图返回空字符串，顾客端退回用原图。上传 dish/shop 图片时预先生成，`clr_dish`/`clr_merchant` 保存时写入字段；已有图片用 `sudo -u daemon php tools/make_thumbs.php` 补齐（只处理缩略图为空的记录，可重复执行）。以后新增写菜品图或 logo 的地方，也要同时写缩略图字段。
 - 改线上库前先备份到服务器 `/root/db_backup/`，SQL 以 `SET ROLE daemon` 在单个事务里执行（见各 `sql/batch*.sql` 文件头）。
 
+## 外卖功能（2026-10-31，sql/batch15_takeout_features.sql）
+
+- 菜品管理：规格/口味编辑器（`external/static/js/dish-options.js`，商户后台有一份相同的，存 `qd_dish.options`，加价单位分）、每日限量、列表「今日售罄」开关（`sold_out_date`=今天，过了今天自动恢复）。
+- 商户编辑：满减（文字「20-3, 40-8」，`clr_merchant::fullReduce()` 转成 `qd_shop.full_reduce`）、「允许到店自取」（`pickup_allowed`，商户在商户后台自己打开 `pickup_on`）。
+- 营销 → 本店红包（`clr_coupon`，权限 `marketing/coupon`）：给某家店建红包（商户出钱），按手机号发给用户（从收货地址和订单的手机号找用户）、领取记录；发放规则与 api 的 cls_coupon 一致。
+- 售后 → 顾客投诉（`clr_complaint`，权限 `service/complaint`）：填处理结果即已处理，顾客在订单详情能看到。
+- 订单：明细显示规格，金额显示满减/红包，到店自取单显示取餐号；调度中心和指派都排除 `take_type=2`；退款单显示部分退款的菜品和凭证图片。`cls_account::split()` 会扣掉完成前已部分退款的金额。

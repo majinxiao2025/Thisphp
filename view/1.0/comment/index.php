@@ -46,7 +46,10 @@ $stars = fn($n) => str_repeat('★',max(0,min(5,(int)$n))).str_repeat('☆',5-ma
             · 评论时间：<?=h(substr($c->created_at,0,19))?>
         </div>
         <div><?=h($c->content)?></div>
-        <?php $imgs = array_filter((array)($c->images ?? []),fn($u)=>is_string($u) && $u!==''); if($imgs): ?>
+        <?php //images 是 text[]：空数组 {} 会被解析成空对象，有图时是 {url1,url2} 字符串，要自己拆
+            $raw = $c->images ?? [];
+            $imgs = array_filter(is_string($raw) ? explode(',',trim($raw,'{}')) : (array)$raw,fn($u)=>is_string($u) && trim($u,'"')!=='');
+            $imgs = array_map(fn($u)=>trim($u,'"'),$imgs); if($imgs): ?>
             <div class="checks"><?php foreach ($imgs as $u): ?><img class="preview" src="<?=h($u)?>" alt="" loading="lazy" style="width:72px;height:72px;margin:0"><?php endforeach; ?></div>
         <?php endif; ?>
         <?php if($c->reply): ?><div class="muted">商家回复：<?=h($c->reply)?></div><?php endif; ?>
