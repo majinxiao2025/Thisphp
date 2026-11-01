@@ -15,7 +15,7 @@
     </form>
 </div>
 <div class="card">
-    <h2>全部分类 <span class="muted">排序小的在前；停用后顾客看不到这个分类；勾了「必点」的分类（如麻辣烫的锅底），顾客至少要选一份才能下单</span></h2>
+    <h2>全部分类 <span class="muted">排序小的在前；停用后顾客看不到这个分类；勾了「必点」的分类算一组，顾客至少要从其中一个分类选一份收钱的菜才能下单（如番茄麻辣烫、麻辣拌、麻辣烫都勾上就是三选一）</span></h2>
     <?php foreach ($this->data->categories as $c): ?>
         <form class="cate-form form" method="post" action="/dish/category_save" data-ajax style="padding:10px 0;border-bottom:1px solid var(--line)">
             <input type="hidden" name="id" value="<?=h($c->id)?>">
