@@ -99,7 +99,8 @@ class cls_printer
         $this->reject($db);
         $this->refund($db);
         return $this->run($db,"(status=0 and created_at < now() - interval '30 seconds')"
-            ." or (status=2 and updated_at < now() - interval '1 minute')"
+            //发送失败的下一轮就重发（隔开 20 秒，刚在付款时失败的不会马上又发一次）；每个任务每分钟最多发一次，最多 MAX_TRIES 次
+            ." or (status=2 and updated_at < now() - interval '20 seconds')"
             ." or (status=3 and updated_at < now() - interval '5 minutes')");
     }
 
@@ -177,7 +178,7 @@ class cls_printer
     {
         $pre = $db->tablePre;
         $orderId = (int)$job->order_id;
-        $res = $db->query("update {$pre}print_job set status=1,error='',updated_at=now() where id=".(int)$job->id." and status=4");
+        $res = $db->query("update {$pre}print_job set status=1,updated_at=now() where id=".(int)$job->id." and status=4");
         if(!$res || pg_affected_rows($res) !== 1){
             return;
         }
@@ -220,12 +221,14 @@ class cls_printer
                 $expiresIn = (int)$order->deadline_ts - time();
                 $res = $this->xpyun->print($printer->sn,$this->ticket($order,$job->kind),(int)$printer->copies,$expiresIn,'qd-job-'.(int)$job->id);
                 if($res['ok']){
-                    $db->update('print_job',['id'=>(int)$job->id],['status'=>4,'error'=>'','xp_order_id'=>mb_substr($res['id'],0,64),'updated_at'=>date('c')]);
+                    //error 不清空：重试成功的还能看到之前失败的原因
+                    $db->update('print_job',['id'=>(int)$job->id],['status'=>4,'xp_order_id'=>mb_substr($res['id'],0,64),'updated_at'=>date('c')]);
                     continue;
                 }
                 $error = $res['msg'];
             }
             //打印机停用、订单不存在、小票种类已停用（如原来的后厨联）不用再试；其余失败等定时任务重试
+            error_log("[printer] 任务 {$job->id}（订单 {$job->order_id}）第 {$job->tries} 次发送失败: $error");
             $final = (int)$job->tries >= self::MAX_TRIES || !$printer || !$order || (int)$printer->status !== 1 || !isset(self::KINDS[$job->kind]);
             $db->update('print_job',['id'=>(int)$job->id],['status'=>$final ? 9 : 2,'error'=>mb_substr($error,0,255),'updated_at'=>date('c')]);
         }
