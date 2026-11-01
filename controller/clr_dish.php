@@ -146,13 +146,14 @@ class clr_dish extends controller
     }
 
     /**
-     * 分类：新增/修改(名称、排序、启停)
+     * 分类：新增/修改(名称、排序、启停、必点)
+     * 必点：顾客要从这个分类选至少一份才能下单（如麻辣烫的锅底），分类下的菜都下架或售罄时不要求
      */
     public function category_save()
     {
         $this->mustPost();
         $id = $this->int('id');
-        $data = ['name'=>$this->str('name',20),'sort'=>$this->int('sort'),'status'=>$this->int('status') ? 1 : 0];
+        $data = ['name'=>$this->str('name',20),'sort'=>$this->int('sort'),'status'=>$this->int('status') ? 1 : 0,'required'=>$this->int('required') ? 1 : 0];
         if($data['name'] === ''){
             $this->fail('请填写分类名称');
         }
@@ -193,7 +194,7 @@ class clr_dish extends controller
      */
     private function categories(): array
     {
-        return $this->db->rows("select c.id,c.name,c.sort,c.status,(select count(*) from qd_dish d where d.category_id=c.id) as dish_num
+        return $this->db->rows("select c.id,c.name,c.sort,c.status,c.required,(select count(*) from qd_dish d where d.category_id=c.id) as dish_num
             from qd_category c where c.shop_id=$this->sid order by c.sort,c.id");
     }
 
