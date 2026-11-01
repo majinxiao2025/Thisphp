@@ -128,21 +128,32 @@ class clr_order extends controller
                 $allFreeDelivery = false;
             }
         }
-        //必点分类（商户后台设置，如麻辣烫的锅底）：每个都要选至少一份；分类下没有能卖的菜（都下架、售罄或今天限量卖完）时不要求
+        //必点分类（商户后台设置，如麻辣烫店的番茄麻辣烫、麻辣拌、麻辣烫）：勾了必点的分类算一组，至少从其中一个选一份收钱的菜（0 元的说明类菜品不算）；
+        //必点分类里没有能卖的菜（都下架、售罄或今天限量卖完）时不要求
         $pickedCategories = [];
         foreach ($dishes as $dish){
-            $pickedCategories[(int)$dish->category_id] = true;
+            if((int)$dish->price > 0){
+                $pickedCategories[(int)$dish->category_id] = true;
+            }
         }
         $pre = $this->db->tablePre;
         $required = $this->db->fetch_object($this->db->query("select c.id,c.name,d.id as dish_id,d.daily_limit from {$pre}category c "
-            ."join {$pre}dish d on d.category_id=c.id and d.status=1 and not (".cls_qindian::DISH_SOLD_OUT.") "
+            ."join {$pre}dish d on d.category_id=c.id and d.status=1 and ".cls_qindian::DISH_PRICE." > 0 and not (".cls_qindian::DISH_SOLD_OUT.") "
             ."where c.shop_id=$shopId and c.status=1 and c.required=1 order by c.sort,c.id"));
         $sold = $required ? $qindian->soldToday($this->db,$shopId) : [];
+        $requiredNames = [];
+        $picked = false;
+        $available = false;
         foreach ($required as $row){
-            $available = (int)$row->daily_limit === 0 || ($sold[(int)$row->dish_id] ?? 0) < (int)$row->daily_limit;
-            if($available && empty($pickedCategories[(int)$row->id])){
-                $this->echo_error('请选择'.$row->name);
+            $requiredNames[(int)$row->id] = $row->name;
+            $picked = $picked || !empty($pickedCategories[(int)$row->id]);
+            if((int)$row->daily_limit > 0 && ($sold[(int)$row->dish_id] ?? 0) >= (int)$row->daily_limit){
+                continue;
             }
+            $available = true;
+        }
+        if($available && !$picked){
+            $this->echo_error('请选择必点项：'.implode('、',array_unique($requiredNames)).'（选一份）');
         }
         $itemsTotal = 0;
         foreach ($lines as $line){
