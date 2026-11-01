@@ -7,16 +7,14 @@
  */
 class cls_qindian
 {
-    //多份加配送费（见 extraDeliveryFee()）：单价 5 元及以上的菜第 2 份起每份加 1 元（分）
-    public const EXTRA_FEE_PRICE = 500;
-    public const EXTRA_FEE = 100;
-
     //商家查询字段（表别名 s=qd_shop、x=qd_store）：tags 转成 JSON 才能被 fetch_object 正确解析成数组
     //logo 优先用总后台生成的缩略图(logo_thumb)，没有时用原图
     public const SHOP_FIELDS = "s.id,s.school_id,s.name,coalesce(nullif(s.logo_thumb,''),s.logo) as logo,s.rating,s.monthly_sales,s.avg_price,s.canteen,s.floor,to_json(s.tags) as tags,"
         ."to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,s.delivery_fee,s.min_order,s.is_open,"
         ."s.description,s.notice,s.notice_on,s.delivery_minutes,coalesce(x.show_sales,1) as show_sales,"
-        ."s.full_reduce,s.pickup_allowed,s.pickup_on";
+        ."s.full_reduce,s.pickup_allowed,s.pickup_on,"
+        //一单多餐费（代理后台营销插件，表别名 m=qd_multi_fee，只连启用的）：基础配送费、叠加费、起始叠加费，单位元
+        ."m.base_fee as multi_base,m.extra_fee as multi_extra,m.start_price as multi_start";
 
     //顾客端可见的商家：上架（总后台审核不通过、隐藏、注销、删除时会同步下架），并且没有被总后台审核拦下或删除
     //总后台的「显示」开关(x.is_show)暂不使用：导入的数据大多是关闭状态，等后台核对后再启用 2026-10-23
@@ -43,7 +41,7 @@ class cls_qindian
      */
     public static function shopFrom(cls_postgresql $db): string
     {
-        return 'shop s left join '.$db->tablePre.'store x on x.id=s.id';
+        return 'shop s left join '.$db->tablePre.'store x on x.id=s.id left join '.$db->tablePre.'multi_fee m on m.store_id=s.id and m.status=1';
     }
 
     /**
@@ -210,20 +208,24 @@ class cls_qindian
     }
 
     /**
-     * 多份加配送费：一单里单价不低于 EXTRA_FEE_PRICE 的菜，最贵的一份不算，其余每份加 EXTRA_FEE（同一道菜多份按份数算）
+     * 一单多餐费的叠加费：单价达到起始叠加费的菜，最贵的一份不算，其余每份加叠加费（同一道菜多份按份数算）
      * 只在收配送费时加（到店自取、免配送费的不加，由调用方判断）；规则与小程序 utils/util.js 的 extraDeliveryFee() 一致
      * @param array $lines 订单明细 [['price'=>单价(分),'count'=>份数], ...]
+     * @param array|null $multiFee 商家的 multiFee（formatShop()），没启用一单多餐费时为 null
      * @return int 加多少（分）
      */
-    public static function extraDeliveryFee(array $lines): int
+    public static function extraDeliveryFee(array $lines, ?array $multiFee): int
     {
+        if(!$multiFee || $multiFee['extra'] <= 0){
+            return 0;
+        }
         $n = 0;
         foreach ($lines as $line){
-            if((int)$line['price'] >= self::EXTRA_FEE_PRICE){
+            if((int)$line['price'] >= $multiFee['startPrice']){
                 $n += (int)$line['count'];
             }
         }
-        return max(0,$n - 1) * self::EXTRA_FEE;
+        return max(0,$n - 1) * $multiFee['extra'];
     }
 
     /**
@@ -398,7 +400,10 @@ class cls_qindian
             'tags'=>is_array($shop->tags) ? $shop->tags : [],
             'businessHours'=>implode(' ',array_map(fn($p)=>$p['start'].'-'.$p['end'],$periods)),
             'businessPeriods'=>$periods,
-            'deliveryFee'=>(int)$shop->delivery_fee,
+            //启用了一单多餐费的按它的基础配送费，否则按商户资料的配送费
+            'deliveryFee'=>isset($shop->multi_base) ? (int)round($shop->multi_base * 100) : (int)$shop->delivery_fee,
+            //一单多餐费：extra 叠加费、startPrice 起始叠加费（分），没启用时为 null，见 extraDeliveryFee()
+            'multiFee'=>isset($shop->multi_base) ? ['extra'=>(int)round(($shop->multi_extra ?? 0) * 100),'startPrice'=>(int)round(($shop->multi_start ?? 0) * 100)] : null,
             'minOrder'=>(int)$shop->min_order,
             'isOpen'=>$shop->is_open === 't' && $this->inPeriods($periods) && !$printerOffline,
             'description'=>$shop->description ?? '',
