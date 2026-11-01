@@ -164,7 +164,8 @@ class clr_order extends controller
             $this->echo_error('未达到起送价');
         }
 
-        //收货信息：外卖配送要宿舍楼（必须属于商家所在学校），到店自取只要联系人
+        //收货信息：外卖配送要宿舍楼（必须属于商家所在学校）或手动填写的地点（address.place），到店自取只要联系人
+        //手动填写的地点：building_id=0、building_name=地点、floor=0、room 为空
         $schoolId = $shop['schoolId'];
         if($pickup){
             $contact = $input->contact ?? null;
@@ -177,20 +178,30 @@ class clr_order extends controller
             if(!is_object($contact)){
                 $this->echo_error('请填写收货信息');
             }
-            $buildingId = cls_qindian::toId($contact->buildingId ?? null);
+            if(isset($contact->place)){
+                $customPlace = cls_qindian::text($contact->place,50);
+                if($customPlace === null || mb_strlen($customPlace) < 2){
+                    $this->echo_error('请填写详细地点（2~50 个字）');
+                }
+            }
+            $buildingId = isset($customPlace) ? null : cls_qindian::toId($contact->buildingId ?? null);
             $building = $buildingId ? $this->db->select_one('building',"where id=$buildingId and school_id=$schoolId and status=1",'id,name,floors') : null;
-            if(!$building){
-                $this->echo_error('请选择宿舍楼');
+            if(isset($customPlace)){
+                $place = ['building_id'=>0,'building_name'=>$customPlace,'floor'=>0,'room'=>''];
+            }else{
+                if(!$building){
+                    $this->echo_error('请选择宿舍楼');
+                }
+                $floor = $contact->floor ?? null;
+                if(!is_int($floor) || $floor < 1 || $floor > (int)$building->floors){
+                    $this->echo_error('请选择楼层');
+                }
+                $room = cls_qindian::text($contact->room ?? null,10);
+                if(!$room){
+                    $this->echo_error('请填写房间号');
+                }
+                $place = ['building_id'=>(int)$building->id,'building_name'=>$building->name,'floor'=>$floor,'room'=>$room];
             }
-            $floor = $contact->floor ?? null;
-            if(!is_int($floor) || $floor < 1 || $floor > (int)$building->floors){
-                $this->echo_error('请选择楼层');
-            }
-            $room = cls_qindian::text($contact->room ?? null,10);
-            if(!$room){
-                $this->echo_error('请填写房间号');
-            }
-            $place = ['building_id'=>(int)$building->id,'building_name'=>$building->name,'floor'=>$floor,'room'=>$room];
         }
         $name = cls_qindian::text($contact->name ?? null,20);
         if(!$name){

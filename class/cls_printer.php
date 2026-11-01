@@ -335,7 +335,8 @@ class cls_printer
             $t .= '<B>到店自取 取餐号'.$serial.'</B><BR>';
             $t .= '取餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
         }else{
-            $t .= '<B>'.self::text($o->building_name).' '.(int)$o->floor.'层 '.self::text($o->room).'</B><BR>';
+            //手动填写的地点 floor 为 0，只印地点
+            $t .= '<B>'.self::text($o->building_name).((int)$o->floor > 0 ? ' '.(int)$o->floor.'层 '.self::text($o->room) : '').'</B><BR>';
             $t .= '收餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
         }
         $t .= $line;

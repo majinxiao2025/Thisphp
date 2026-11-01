@@ -116,9 +116,10 @@ create table qd_address (
     id            serial primary key,
     user_id       int         not null references qd_user (id),
     school_id     int         not null references qd_school (id),
-    building_id   int         not null references qd_building (id),
-    floor         smallint    not null check (floor > 0),
+    building_id   int         not null, -- qd_building.id，手动填写的地址为 0
+    floor         smallint    not null check (floor >= 0), -- 手动填写的地址为 0
     room          varchar(10) not null,
+    place         varchar(50) not null default '', -- 手动填写的地点（选「其他地点」时），如「图书馆一楼门口」
     contact_name  varchar(20) not null,
     contact_phone varchar(11) not null,
     is_default    boolean     not null default false, -- 每个用户最多一个默认地址

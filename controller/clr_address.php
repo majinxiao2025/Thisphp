@@ -25,6 +25,7 @@ class clr_address extends controller
     /**
      * 我的收货地址，默认地址排在最前
      * available 为 false 表示宿舍楼或学校已停用，不能再用来下单
+     * 手动填写的地址（选「其他地点」）：buildingId 为 0、floor 为 0、room 为空，buildingName 和 place 都是填写的地点
      * GET /address/list
      */
     public function list(): void
@@ -33,9 +34,9 @@ class clr_address extends controller
         $building = $this->db->tablePre.'building';
         $school = $this->db->tablePre.'school';
         //uid 来自签名校验过的 token，是整数
-        $rows = $this->db->fetch_object($this->db->query("select a.id,a.school_id,s.name as school_name,a.building_id,b.name as building_name,"
-            ."a.floor,a.room,a.contact_name,a.contact_phone,a.is_default,(b.status=1 and s.status=1) as available "
-            ."from $address a join $building b on b.id=a.building_id join $school s on s.id=a.school_id "
+        $rows = $this->db->fetch_object($this->db->query("select a.id,a.school_id,s.name as school_name,a.building_id,coalesce(b.name,a.place) as building_name,"
+            ."a.floor,a.room,a.place,a.contact_name,a.contact_phone,a.is_default,(coalesce(b.status,1)=1 and s.status=1) as available "
+            ."from $address a left join $building b on b.id=a.building_id join $school s on s.id=a.school_id "
             ."where a.user_id=$this->uid order by a.is_default desc,a.updated_at desc,a.id desc"));
         $this->echo_json(array_map(fn($row)=>[
             'id'=>(int)$row->id,
@@ -44,7 +45,8 @@ class clr_address extends controller
             'buildingId'=>(int)$row->building_id,
             'buildingName'=>$row->building_name,
             'floor'=>(int)$row->floor,
-            'room'=>$row->room,
+            'room'=>$row->room ?? '',
+            'place'=>$row->place ?? '',
             'name'=>$row->contact_name,
             'phone'=>$row->contact_phone,
             'isDefault'=>$row->is_default === 't',
@@ -53,9 +55,10 @@ class clr_address extends controller
     }
 
     /**
-     * 新增或修改收货地址，学校由宿舍楼决定
+     * 新增或修改收货地址，学校由宿舍楼决定；手动填写的地址传 schoolId 和 place（地点，2~50 个字），不传宿舍楼
      * POST /address/save
      * {"id": 1(修改时传), "buildingId": 1, "floor": 3, "room": "302", "name": "张同学", "phone": "13800000000", "isDefault": true}
+     * {"schoolId": 1, "place": "图书馆一楼门口", "name": "张同学", "phone": "13800000000"}
      * 返回 {"id": 地址 id}
      */
     public function save(): void
@@ -75,20 +78,34 @@ class clr_address extends controller
             }
         }
 
-        $buildingId = cls_qindian::toId($input->buildingId ?? null);
         $schoolTable = $this->db->tablePre.'school';
-        $building = $buildingId ? $this->db->select_one('building',
-            "where id=$buildingId and status=1 and school_id in (select id from $schoolTable where status=1)",'id,school_id,floors') : null;
-        if(!$building){
-            $this->echo_error('请选择宿舍楼');
-        }
-        $floor = $input->floor ?? null;
-        if(!is_int($floor) || $floor < 1 || $floor > (int)$building->floors){
-            $this->echo_error('请选择楼层');
-        }
-        $room = cls_qindian::text($input->room ?? null,10);
-        if(!$room){
-            $this->echo_error('请填写房间号');
+        if(isset($input->place)){
+            //手动填写的地点
+            $schoolId = cls_qindian::toId($input->schoolId ?? null);
+            if(!$schoolId || !$this->db->select_one('school',"where id=$schoolId and status=1",'id')){
+                $this->echo_error('请选择学校');
+            }
+            $place = cls_qindian::text($input->place,50);
+            if($place === null || mb_strlen($place) < 2){
+                $this->echo_error('请填写详细地点（2~50 个字）');
+            }
+            $location = ['school_id'=>$schoolId,'building_id'=>0,'floor'=>0,'room'=>'','place'=>$place];
+        }else{
+            $buildingId = cls_qindian::toId($input->buildingId ?? null);
+            $building = $buildingId ? $this->db->select_one('building',
+                "where id=$buildingId and status=1 and school_id in (select id from $schoolTable where status=1)",'id,school_id,floors') : null;
+            if(!$building){
+                $this->echo_error('请选择宿舍楼');
+            }
+            $floor = $input->floor ?? null;
+            if(!is_int($floor) || $floor < 1 || $floor > (int)$building->floors){
+                $this->echo_error('请选择楼层');
+            }
+            $room = cls_qindian::text($input->room ?? null,10);
+            if(!$room){
+                $this->echo_error('请填写房间号');
+            }
+            $location = ['school_id'=>(int)$building->school_id,'building_id'=>(int)$building->id,'floor'=>$floor,'room'=>$room,'place'=>''];
         }
         $name = cls_qindian::text($input->name ?? null,20);
         if(!$name){
@@ -106,11 +123,7 @@ class clr_address extends controller
         //第一个地址自动设为默认
         $isDefault = ($input->isDefault ?? false) === true || $count === 0;
 
-        $data = [
-            'school_id'=>(int)$building->school_id,
-            'building_id'=>(int)$building->id,
-            'floor'=>$floor,
-            'room'=>$room,
+        $data = $location + [
             'contact_name'=>$name,
             'contact_phone'=>$phone,
             'updated_at'=>date('c'),
