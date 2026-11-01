@@ -69,12 +69,13 @@ class cls_plugin
             'multi_fee'=>[
                 'title'=>'一单多餐费','table'=>'multi_fee','order'=>'order by id desc','unique'=>['store_id'],'filters'=>['status'],
                 'fields'=>[
-                    ['key'=>'store_id','label'=>'门店','type'=>'ref','ref'=>'shop','required'=>true,'help'=>'每个门店最多一个活动'],
-                    ['key'=>'base_fee','label'=>'基础','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0'],
-                    ['key'=>'extra_fee','label'=>'叠加','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0'],
+                    ['key'=>'store_id','label'=>'门店','type'=>'ref','ref'=>'shop','required'=>true,'help'=>'每个门店最多一个；启用后顾客下单按这里的配送费收，停用时按商户资料里的配送费收、不加叠加费'],
+                    ['key'=>'base_fee','label'=>'基础配送费','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'2.3','help'=>'0 为免配送费，免配送费时也不加叠加费'],
+                    ['key'=>'extra_fee','label'=>'叠加费','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'1','help'=>'单价达到起始叠加费的菜，最贵的一份不算，其余每份加这么多'],
+                    ['key'=>'start_price','label'=>'起始叠加费','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'5','help'=>'菜品单价达到这个金额才算叠加（含规格加价），如 5 表示 5 元及以上'],
                     ['key'=>'status','label'=>'状态','type'=>'radio','options'=>self::STATUS,'default'=>'1'],
                 ],
-                'list'=>['store_id'=>'商户','base_fee'=>'基础','extra_fee'=>'叠加','status'=>'状态'],
+                'list'=>['store_id'=>'商户','base_fee'=>'基础配送费','extra_fee'=>'叠加费','start_price'=>'起始叠加费','status'=>'状态'],
             ],
             'discount'=>[
                 'title'=>'全场打折','table'=>'discount','order'=>'order by id desc','unique'=>['store_id'],
