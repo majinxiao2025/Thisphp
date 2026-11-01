@@ -190,6 +190,10 @@ class clr_order extends controller
 
         //优惠：满减（按菜品金额取最高一档）和本店红包，都由商户承担；实付至少 1 分钱（微信支付的下限）
         $deliveryFee = ($pickup || $allFreeDelivery) ? 0 : $shop['deliveryFee'];
+        //单价 5 元及以上的菜第 2 份起每份加 1 元配送费，免配送费的不加
+        if($deliveryFee > 0){
+            $deliveryFee += cls_qindian::extraDeliveryFee($lines);
+        }
         $reduce = cls_qindian::reduceFor($shop['fullReduce'],$itemsTotal);
         $couponAmount = 0;
         $couponId = cls_qindian::toId($input->couponId ?? null);

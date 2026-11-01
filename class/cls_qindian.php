@@ -7,6 +7,10 @@
  */
 class cls_qindian
 {
+    //多份加配送费（见 extraDeliveryFee()）：单价 5 元及以上的菜第 2 份起每份加 1 元（分）
+    public const EXTRA_FEE_PRICE = 500;
+    public const EXTRA_FEE = 100;
+
     //商家查询字段（表别名 s=qd_shop、x=qd_store）：tags 转成 JSON 才能被 fetch_object 正确解析成数组
     //logo 优先用总后台生成的缩略图(logo_thumb)，没有时用原图
     public const SHOP_FIELDS = "s.id,s.school_id,s.name,coalesce(nullif(s.logo_thumb,''),s.logo) as logo,s.rating,s.monthly_sales,s.avg_price,s.canteen,s.floor,to_json(s.tags) as tags,"
@@ -203,6 +207,23 @@ class cls_qindian
         }
         ksort($tiers);
         return array_values($tiers);
+    }
+
+    /**
+     * 多份加配送费：一单里单价不低于 EXTRA_FEE_PRICE 的菜，最贵的一份不算，其余每份加 EXTRA_FEE（同一道菜多份按份数算）
+     * 只在收配送费时加（到店自取、免配送费的不加，由调用方判断）；规则与小程序 utils/util.js 的 extraDeliveryFee() 一致
+     * @param array $lines 订单明细 [['price'=>单价(分),'count'=>份数], ...]
+     * @return int 加多少（分）
+     */
+    public static function extraDeliveryFee(array $lines): int
+    {
+        $n = 0;
+        foreach ($lines as $line){
+            if((int)$line['price'] >= self::EXTRA_FEE_PRICE){
+                $n += (int)$line['count'];
+            }
+        }
+        return max(0,$n - 1) * self::EXTRA_FEE;
     }
 
     /**
