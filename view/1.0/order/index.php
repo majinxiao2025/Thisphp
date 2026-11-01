@@ -23,7 +23,7 @@ $t = $this->data->t; $c = $this->data->counts;
         </div>
         <?php if($o->remark !== ''): ?><div class="order-remark">备注：<?=h($o->remark)?></div><?php endif; ?>
         <div class="order-foot">
-            <span class="muted small"><?php if((int)($o->take_type ?? 1)===2): ?>到店自取 · <?=h($o->contact_name)?> · <?=$o->delivery_time==='now'?'尽快备餐':'预约 '.h($o->delivery_time).' 取餐'?><?php else: ?><?=h($o->building_name)?> <?=h($o->floor)?>楼 <?=h($o->room)?> · <?=$o->delivery_time==='now'?'尽快送达':'预约 '.h($o->delivery_time)?><?php endif; ?><?=(int)$o->is_remind===1?' · <span class="danger">顾客催单</span>':''?></span>
+            <span class="muted small"><?php if((int)($o->take_type ?? 1)===2): ?>到店自取 · <?=h($o->contact_name)?> · <?=$o->delivery_time==='now'?'尽快备餐':'预约 '.h($o->delivery_time).' 取餐'?><?php else: ?><?=h($o->building_name)?><?=(int)$o->floor > 0 ? ' '.h($o->floor).'楼 '.h($o->room) : ''?> · <?=$o->delivery_time==='now'?'尽快送达':'预约 '.h($o->delivery_time)?><?php endif; ?><?=(int)$o->is_remind===1?' · <span class="danger">顾客催单</span>':''?></span>
             <b class="price">¥<?=h($this->yuan($o->pay_total))?></b>
         </div>
     </a>
