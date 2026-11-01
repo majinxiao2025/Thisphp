@@ -42,7 +42,7 @@ class clr_shop extends controller
     public function menu(): void
     {
         $shopId = $this->findShop()['id'];
-        $categories = $this->db->select('category',"where shop_id=$shopId and status=1 order by sort,id",'id,name');
+        $categories = $this->db->select('category',"where shop_id=$shopId and status=1 order by sort,id",'id,name,required');
         //菜品图优先用总后台生成的缩略图(thumb)，没有时用原图
         $dishes = $this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 order by d.sort,d.id",
             "d.id,d.category_id,d.name,d.description,coalesce(nullif(d.thumb,''),d.image) as image,d.image as big_image,"
@@ -77,6 +77,7 @@ class clr_shop extends controller
                 $data[] = [
                     'id'=>(int)$category->id,
                     'name'=>$category->name,
+                    'required'=>(int)($category->required ?? 0) === 1, //必点：至少选一份才能下单（分类下的菜都售罄时不要求，见 clr_order::create()）
                     'dishes'=>$dishGroup[$category->id],
                 ];
             }

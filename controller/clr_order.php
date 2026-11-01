@@ -101,7 +101,7 @@ class clr_order extends controller
         //按实际售价（促销中的按促销价）计算，订单明细里记的是加上规格加价后的单价
         $dishes = [];
         foreach ($this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 and d.id in (".implode(',',array_keys($dishIds)).')',
-            'd.id,d.name,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery,d.options,d.daily_limit,('.cls_qindian::DISH_SOLD_OUT.') as sold_out') as $dish){
+            'd.id,d.category_id,d.name,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery,d.options,d.daily_limit,('.cls_qindian::DISH_SOLD_OUT.') as sold_out') as $dish){
             $dishes[(int)$dish->id] = $dish;
         }
         if(count($dishes) !== count($dishIds)){
@@ -126,6 +126,22 @@ class clr_order extends controller
             $dishCounts[(int)$dish->id] = ($dishCounts[(int)$dish->id] ?? 0) + $item->count;
             if((int)$dish->free_delivery !== 1){
                 $allFreeDelivery = false;
+            }
+        }
+        //必点分类（商户后台设置，如麻辣烫的锅底）：每个都要选至少一份；分类下没有能卖的菜（都下架、售罄或今天限量卖完）时不要求
+        $pickedCategories = [];
+        foreach ($dishes as $dish){
+            $pickedCategories[(int)$dish->category_id] = true;
+        }
+        $pre = $this->db->tablePre;
+        $required = $this->db->fetch_object($this->db->query("select c.id,c.name,d.id as dish_id,d.daily_limit from {$pre}category c "
+            ."join {$pre}dish d on d.category_id=c.id and d.status=1 and not (".cls_qindian::DISH_SOLD_OUT.") "
+            ."where c.shop_id=$shopId and c.status=1 and c.required=1 order by c.sort,c.id"));
+        $sold = $required ? $qindian->soldToday($this->db,$shopId) : [];
+        foreach ($required as $row){
+            $available = (int)$row->daily_limit === 0 || ($sold[(int)$row->dish_id] ?? 0) < (int)$row->daily_limit;
+            if($available && empty($pickedCategories[(int)$row->id])){
+                $this->echo_error('请选择'.$row->name);
             }
         }
         $itemsTotal = 0;

@@ -73,7 +73,8 @@ create table qd_category (
     shop_id int         not null references qd_shop (id),
     name    varchar(20) not null,
     sort    int         not null default 0,
-    status  smallint    not null default 1 -- 1 显示 0 隐藏
+    status  smallint    not null default 1, -- 1 显示 0 隐藏
+    required smallint   not null default 0  -- 1 必点：顾客要从这个分类选至少一份才能下单（商户后台设置）
 );
 create index on qd_category (shop_id);
 
