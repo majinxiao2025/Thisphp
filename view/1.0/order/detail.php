@@ -98,7 +98,8 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
     <?php foreach ($this->data->prints as $p): $ps = (int)$p->status; ?>
         <p><span class="muted"><?=h(substr($p->updated_at,0,19))?></span> <?=h($d->printKind[$p->kind] ?? $p->kind)?> · <?=h($p->name ?: $p->sn)?>
             <span class="tag <?=$ps===1?'ok':($ps===9?'danger':'warn')?>"><?=h($d->printStatus[$ps] ?? $ps)?></span>
-            <?php if($p->error && $ps!==1): ?><span class="muted"><?=h($p->error)?>（尝试 <?=h($p->tries)?> 次）</span><?php endif; ?></p>
+            <?php if($p->error && $ps!==1): ?><span class="muted"><?=h($p->error)?>（尝试 <?=h($p->tries)?> 次）</span><?php endif; ?>
+            <?php if($p->error && $ps===1): ?><span class="muted">发送 <?=h($p->tries)?> 次才打出，之前失败：<?=h($p->error)?></span><?php endif; ?></p>
     <?php endforeach; ?>
     <?php if(!$this->data->prints): ?><p class="muted">没有打印任务（商户没有启用的打印机或订单未支付）</p><?php endif; ?>
     <h2 style="margin-top:16px">操作记录</h2>
