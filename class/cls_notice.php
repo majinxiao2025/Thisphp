@@ -71,12 +71,20 @@ class cls_notice
         }
         $pre = $db->tablePre;
         $window = self::WINDOW_MINUTES;
-        //每单取最新的状态：已取消 > 已送达 > 配送中 > 已接单
+        //每单取配了模板的状态里最新的一个：已取消 > 已送达 > 配送中 > 已接单
+        //没配模板的状态跳过，比如骑手在定时任务两轮之间就取了餐，订单已经是「配送中」，照样发「接单成功」；
+        //已取消的单没配模板时什么都不发，不能退回去发「接单成功」
+        $kindCase = 'case when o.status=9 then '.($this->enabled('canceled') ? "'canceled'" : 'null');
+        $timeCase = 'case when o.status=9 then o.canceled_at';
+        foreach (['done'=>'o.finished_at','delivering'=>'o.picked_at','accepted'=>'o.accepted_at'] as $kind=>$column){
+            if($this->enabled($kind)){
+                $kindCase .= " when $column is not null then '$kind'";
+                $timeCase .= " when $column is not null then $column";
+            }
+        }
         $orders = $db->fetch_object($db->query("select * from (select o.id,o.order_no,o.pay_total,o.remark,o.take_type,o.serial_no,u.openid,s.name as shop_name,"
             ."(select string_agg(i.name||'x'||i.count,'、' order by i.id) from {$pre}order_item i where i.order_id=o.id) as items,"
-            ."case when o.status=9 then 'canceled' when o.finished_at is not null then 'done' when o.picked_at is not null then 'delivering' "
-            ."when o.accepted_at is not null then 'accepted' end as kind,"
-            ."case when o.status=9 then o.canceled_at else coalesce(o.finished_at,o.picked_at,o.accepted_at) end as changed_at "
+            ."$kindCase end as kind,$timeCase end as changed_at "
             ."from {$pre}order o join {$pre}user u on u.id=o.user_id join {$pre}shop s on s.id=o.shop_id "
             ."where o.type='takeout' and o.paid_at is not null) t "
             ."where kind is not null and changed_at > now() - interval '$window minutes' "
@@ -97,6 +105,16 @@ class cls_notice
             }
         }
         return $sent;
+    }
+
+    /**
+     * 这种状态配了模板 id
+     * @param string $kind
+     * @return bool
+     */
+    private function enabled(string $kind): bool
+    {
+        return (string)($this->cfg->kinds[$kind]['id'] ?? '') !== '';
     }
 
     /**
