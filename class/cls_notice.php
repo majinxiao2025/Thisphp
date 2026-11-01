@@ -2,7 +2,8 @@
 /**
  * 订单状态通知（微信小程序订阅消息）
  * 小程序提交订单时请用户授权 templateIds() 里的模板（一次授权只能发一条），之后由 tools/cron_notice.php 每分钟检查一次：
- * 最近 WINDOW_MINUTES 分钟内状态有变化的已付款订单，按最新的状态（商家已接单 / 骑手配送中 / 已送达 / 已取消）发一条，
+ * 最近 WINDOW_MINUTES 分钟内状态有变化的已付款订单，按最新的状态（商家已接单 / 骑手配送中 / 已送达或已取餐 / 已取消）发一条，
+ * 现在配了模板的是「外卖接单成功通知」（accepted）和「订单完成通知」（done），状态跳过了的（如接单后很快送达）只发最新的那条
  * 每单每种状态只发一次，发过的（包括用户没授权、被拒收的）记在 qd_order_notice；网络错误、access_token 失效等下一轮再试
  * 模板 id 和模板字段对应关系在 config.php 的 notice 里配置，各状态 id 为空的不发
  * 2026-10-30
@@ -16,6 +17,8 @@ class cls_notice
         'accepted'=>['status'=>'商家已接单','hint'=>'商家正在备餐，请耐心等待'],
         'delivering'=>['status'=>'骑手配送中','hint'=>'骑手已取餐，请保持电话畅通'],
         'done'=>['status'=>'订单已送达','hint'=>'祝您用餐愉快，欢迎评价'],
+        //到店自取的订单商家确认取餐后完成，done 的状态文字换成这个
+        'picked'=>['status'=>'已取餐','hint'=>'祝您用餐愉快，欢迎评价'],
         'canceled'=>['status'=>'订单已取消','hint'=>'已付金额将原路退回'],
     ];
     //只给这么多分钟内状态有变化的订单发，刚开启通知或定时任务停过时不会补发很久以前的
@@ -69,7 +72,7 @@ class cls_notice
         $pre = $db->tablePre;
         $window = self::WINDOW_MINUTES;
         //每单取最新的状态：已取消 > 已送达 > 配送中 > 已接单
-        $orders = $db->fetch_object($db->query("select * from (select o.id,o.order_no,o.pay_total,o.remark,u.openid,s.name as shop_name,"
+        $orders = $db->fetch_object($db->query("select * from (select o.id,o.order_no,o.pay_total,o.remark,o.take_type,o.serial_no,u.openid,s.name as shop_name,"
             ."(select string_agg(i.name||'x'||i.count,'、' order by i.id) from {$pre}order_item i where i.order_id=o.id) as items,"
             ."case when o.status=9 then 'canceled' when o.finished_at is not null then 'done' when o.picked_at is not null then 'delivering' "
             ."when o.accepted_at is not null then 'accepted' end as kind,"
@@ -108,15 +111,21 @@ class cls_notice
         if(!$token){
             return null;
         }
+        $pickup = (int)($o->take_type ?? 1) === 2;
+        $kind = $pickup && $o->kind === 'done' ? 'picked' : $o->kind;
+        $remark = trim((string)($o->remark ?? ''));
+        if($pickup && $o->kind === 'accepted'){
+            $remark = '到店自取，取餐号'.(int)($o->serial_no ?? 0).($remark !== '' ? '，'.$remark : '');
+        }
         $vars = [
             '{orderNo}'=>$o->order_no,
             '{shopName}'=>$o->shop_name,
-            '{status}'=>self::KINDS[$o->kind]['status'],
-            '{hint}'=>self::KINDS[$o->kind]['hint'],
-            '{time}'=>date('Y年n月j日 H:i'),
+            '{status}'=>self::KINDS[$kind]['status'],
+            '{hint}'=>self::KINDS[$kind]['hint'],
+            '{time}'=>date('Y年n月j日 H:i',strtotime($o->changed_at)),
             '{amount}'=>number_format((int)$o->pay_total / 100,2,'.','').'元',
-            '{items}'=>(string)$o->items,
-            '{remark}'=>trim((string)$o->remark) !== '' ? (string)$o->remark : '无',
+            '{items}'=>(string)($o->items ?? ''),
+            '{remark}'=>$remark !== '' ? $remark : '无',
         ];
         $data = [];
         foreach ($tpl['data'] as $key=>$value){

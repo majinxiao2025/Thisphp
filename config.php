@@ -55,14 +55,14 @@ $config = (object)[
         //点通知打开哪个版本：formal 正式版、trial 体验版、developer 开发版
         'state'=>'formal',
         'kinds'=>[
-            //商家已接单（打印机出单自动接单或商家手动接单）
-            'accepted'=>['id'=>'','data'=>['character_string1'=>'{orderNo}','thing2'=>'{shopName}','phrase3'=>'{status}','time4'=>'{time}','thing5'=>'{hint}']],
-            //骑手已取餐，配送中
-            'delivering'=>['id'=>'','data'=>['character_string1'=>'{orderNo}','thing2'=>'{shopName}','phrase3'=>'{status}','time4'=>'{time}','thing5'=>'{hint}']],
-            //已送达
-            'done'=>['id'=>'','data'=>['character_string1'=>'{orderNo}','thing2'=>'{shopName}','phrase3'=>'{status}','time4'=>'{time}','thing5'=>'{hint}']],
-            //已付款后取消（顾客取消、商家拒单、打印失败自动拒单、后台取消）
-            'canceled'=>['id'=>'','data'=>['character_string1'=>'{orderNo}','thing2'=>'{shopName}','phrase3'=>'{status}','time4'=>'{time}','thing5'=>'{hint}']],
+            //商家已接单（打印机出单自动接单或商家手动接单）：外卖接单成功通知，自取订单的备注前面加「到店自取，取餐号 x」
+            'accepted'=>['id'=>'dEZ-6ITh-nMBlH1YrfrRrSYJsvkwChIdpdijjmxDlWg','data'=>['thing1'=>'{shopName}','thing2'=>'{items}','character_string6'=>'{orderNo}','thing5'=>'{remark}']],
+            //骑手已取餐，配送中（没有模板，不发）
+            'delivering'=>['id'=>'','data'=>[]],
+            //已送达，或到店自取的订单商家确认已取餐：订单完成通知，订单状态为「订单已送达」或「已取餐」
+            'done'=>['id'=>'A_VDfVHc-Tubz0ZQAetu2Ww7bJTL15fDz88CjHsVKj8','data'=>['thing1'=>'{shopName}','thing9'=>'{items}','character_string2'=>'{orderNo}','phrase14'=>'{status}','date7'=>'{time}']],
+            //已付款后取消（顾客取消、商家拒单、打印失败自动拒单、后台取消）（没有模板，不发）
+            'canceled'=>['id'=>'','data'=>[]],
         ],
     ],
     //顾客头像（cls_avatar）：和总后台、商户后台共用一个图片目录和访问地址，服务器上是 /www/qindian/ 下的兄弟目录
