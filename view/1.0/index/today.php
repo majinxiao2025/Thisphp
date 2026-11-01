@@ -1,15 +1,26 @@
 <?php
 /**
- * 某一天各商户的订单数、完成数、完成营业额，概述页点「今日订单」进来
+ * 一段日期内各商户的订单数、完成数、完成营业额，概述页点「今日订单」进来
  * 2026-11-01
  */
-$date = $this->data->date; $t = $this->data->total;
-$prev = date('Y-m-d',strtotime($date.' -1 day')); $next = date('Y-m-d',strtotime($date.' +1 day'));
+$start = $this->data->start; $end = $this->data->end; $t = $this->data->total;
+$today = date('Y-m-d');
+$quick = [
+    '今天'=>[$today,$today],
+    '昨天'=>[date('Y-m-d',strtotime('-1 day')),date('Y-m-d',strtotime('-1 day'))],
+    '近7天'=>[date('Y-m-d',strtotime('-6 days')),$today],
+    '近30天'=>[date('Y-m-d',strtotime('-29 days')),$today],
+    '本月'=>[date('Y-m-01'),$today],
+    '上月'=>[date('Y-m-01',strtotime('first day of last month')),date('Y-m-t',strtotime('first day of last month'))],
+];
 ?>
 <form class="filter card" method="get" action="/index/today">
-    <a class="btn sm" href="/index/today?date=<?=h($prev)?>">‹ 前一天</a>
-    <input type="date" name="date" value="<?=h($date)?>" onchange="this.form.submit()">
-    <?php if($date < date('Y-m-d')): ?><a class="btn sm" href="/index/today?date=<?=h($next)?>">后一天 ›</a><?php endif; ?>
+    <input type="date" name="start" value="<?=h($start)?>" max="<?=h($today)?>" aria-label="开始日期"> 至
+    <input type="date" name="end" value="<?=h($end)?>" max="<?=h($today)?>" aria-label="结束日期">
+    <button class="btn primary sm" type="submit">查询</button>
+    <?php foreach ($quick as $label => [$a,$b]): ?>
+        <a class="btn sm <?=$a===$start && $b===$end ? 'primary' : ''?>" href="/index/today?start=<?=h($a)?>&end=<?=h($b)?>"><?=h($label)?></a>
+    <?php endforeach; ?>
     <a class="small" href="/">返回概述</a>
     <span class="muted small">按下单时间统计；完成营业额 = 已完成订单的实付金额 - 部分退款</span>
 </form>
@@ -33,10 +44,10 @@ $prev = date('Y-m-d',strtotime($date.' -1 day')); $next = date('Y-m-d',strtotime
                     <td><?=h($s->canceled)?></td>
                     <td><b><?=h($s->turnover)?></b></td>
                     <td><?=h($s->store_income)?></td>
-                    <td><?php if($this->can('order/takeout')): ?><a class="small" href="/order?store_id=<?=h($s->shop_id)?>&start=<?=h($date)?>&end=<?=h($date)?>&status=4">已完成订单</a><?php endif; ?></td>
+                    <td><?php if($this->can('order/takeout')): ?><a class="small" href="/order?store_id=<?=h($s->shop_id)?>&start=<?=h($start)?>&end=<?=h($end)?>&status=4">已完成订单</a><?php endif; ?></td>
                 </tr>
             <?php endforeach; ?>
         </table>
-        <?php if(!$this->data->shops): ?><div class="empty">这一天没有订单</div><?php endif; ?>
+        <?php if(!$this->data->shops): ?><div class="empty">这段时间没有订单</div><?php endif; ?>
     </div>
 </div>
