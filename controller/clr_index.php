@@ -23,12 +23,15 @@ class clr_index extends controller
             count(*) filter (where status=4) as done,
             round(coalesce(sum(pay_total-case when refund_status=2 then refund_amount else 0 end) filter (where paid_at is not null and status<>9),0)/100.0,2) as turnover,
             round(coalesce(sum(store_income) filter (where status=4),0)/100.0,2) as store_income,
+            round(coalesce(sum(delivery_fee) filter (where paid_at is not null and status<>9),0)/100.0,2) as delivery_fee,
             round(coalesce(sum(agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee) filter (where status=4),0)/100.0,2) as agent_income
             from qd_order where created_at >= current_date")[0] ?? null;
         $this->data->stats = [
             '今日订单'=>$today->num ?? 0,
             '今日完成'=>$today->done ?? 0,
             '今日营业额(元)'=>$today->turnover ?? '0.00',
+            //顾客付的配送费，口径同营业额（已付款、没取消）
+            '今日配送费(元)'=>$today->delivery_fee ?? '0.00',
             '今日商户收入(已完成,元)'=>$today->store_income ?? '0.00',
             '今日平台收入(已完成,元)'=>$today->agent_income ?? '0.00',
             '待接单'=>$db->select_count('order','where status=1'),
@@ -42,7 +45,7 @@ class clr_index extends controller
             '接单中配送员'=>$db->select_count('deliveryer','where work_status=1 and deleted_at is null'),
         ];
         //点了跳到各商户明细的数字
-        $this->data->links = ['今日订单'=>'/index/today','今日完成'=>'/index/today','今日营业额(元)'=>'/index/today'];
+        $this->data->links = ['今日订单'=>'/index/today','今日完成'=>'/index/today','今日营业额(元)'=>'/index/today','今日配送费(元)'=>'/index/delivery'];
         $this->data->todo = [
             ['商家提现','merchant/cash','/merchant/cash',$db->select_count('cash',"where owner_type='store' and status=0")],
             ['配送员提现','deliveryer/cash','/deliveryer/cash',$db->select_count('cash',"where owner_type='deliveryer' and status=0")],
@@ -57,12 +60,51 @@ class clr_index extends controller
     /**
      * 概述页点「今日订单」进来：一段日期内（默认今天，按下单时间）各商户的订单数、完成数和完成的营业额
      * 完成营业额：已完成订单的实付金额减去部分退款；商户收入为完成分账后商户实得；口径与概述页、数据统计一致
-     * GET /index/today?start=2026-11-01&end=2026-11-07（只看一天也可以传 date=2026-11-01），最长一年
+     * GET /index/today?start=2026-11-01&end=2026-11-07（只看一天也可以传 date=2026-11-01），最长一年，见 range()
      */
     public function today()
     {
         $this->need('dashboard');
         $this->data->active = 'dashboard';
+        [$start,$end,$where] = $this->range();
+        $y = fn($expr) => "round(coalesce($expr,0)/100.0,2)";
+        $done = 'filter (where o.status=4)';
+        $sum = "count(*) as num,count(*) $done as done,count(*) filter (where o.status=9) as canceled,"
+            .$y("sum(o.pay_total-case when o.refund_status=2 then o.refund_amount else 0 end) $done").' as turnover,'
+            .$y("sum(o.store_income) $done").' as store_income,'
+            .$y("sum(o.delivery_fee) $done").' as delivery_fee';
+        $this->data->shops = $this->db->rows("select o.shop_id,s.name,$sum from qd_order o left join qd_shop s on s.id=o.shop_id $where "
+            ."group by o.shop_id,s.name order by turnover desc,done desc,num desc");
+        $this->data->total = $this->db->rows("select $sum from qd_order o $where")[0] ?? null;
+        $this->page_view(self::rangeTitle($start,$end).'各商户订单');
+    }
+
+    /**
+     * 概述页点「今日配送费」进来：一段日期内（默认今天，按下单时间）已完成订单的配送费和分账，以及每个配送员的单数和收入
+     * 配送费：顾客付的配送费（含一单多餐费的叠加费）；配送员收入、平台配送收入是订单完成分账的结果（cls_account）
+     * GET /index/delivery?start=2026-11-01&end=2026-11-07
+     */
+    public function delivery()
+    {
+        $this->need('dashboard');
+        $this->data->active = 'dashboard';
+        [$start,$end,$where] = $this->range();
+        $y = fn($expr) => "round(coalesce($expr,0)/100.0,2)";
+        $where .= ' and o.status=4 and o.take_type<>2';
+        $sum = 'count(*) as num,'.$y('sum(o.delivery_fee)').' as delivery_fee,'.$y('sum(o.deliveryer_fee)').' as deliveryer_fee,'
+            .$y('sum(o.agent_delivery_income)').' as agent_delivery_income,'.$y('sum(o.agent_delivery_income-o.deliveryer_fee)').' as agent_delivery_net';
+        $this->data->total = $this->db->rows("select $sum from qd_order o $where")[0] ?? null;
+        $this->data->riders = $this->db->rows("select o.deliveryer_id,d.realname,d.mobile,$sum from qd_order o left join qd_deliveryer d on d.id=o.deliveryer_id $where "
+            ."group by o.deliveryer_id,d.realname,d.mobile order by deliveryer_fee desc,num desc");
+        $this->page_view(self::rangeTitle($start,$end).'配送费');
+    }
+
+    /**
+     * 统计页的日期区间（GET start、end，只看一天也可以传 date），默认今天，最长一年；结果也放进 $this->data 给 index/range 视图用
+     * @return array [开始日期, 结束日期, where 条件（表别名 o=qd_order，按下单时间）]
+     */
+    private function range(): array
+    {
         $date = (string)get('date');
         $start = $this->isDate($date) ? $date : (string)get('start');
         $end = $this->isDate($date) ? $date : (string)get('end');
@@ -74,20 +116,17 @@ class clr_index extends controller
         if(strtotime($end) - strtotime($start) > 366 * 86400){
             $start = date('Y-m-d',strtotime($end.' -365 days'));
         }
-        $y = fn($expr) => "round(coalesce($expr,0)/100.0,2)";
-        $done = 'filter (where o.status=4)';
-        $sum = "count(*) as num,count(*) $done as done,count(*) filter (where o.status=9) as canceled,"
-            .$y("sum(o.pay_total-case when o.refund_status=2 then o.refund_amount else 0 end) $done").' as turnover,'
-            .$y("sum(o.store_income) $done").' as store_income';
-        //和概述页一样统计所有订单（外卖为主），按下单时间
-        $where = 'where o.created_at >= '.$this->db->quote($start).'::date and o.created_at < '.$this->db->quote($end).'::date + 1';
-        $this->data->shops = $this->db->rows("select o.shop_id,s.name,$sum from qd_order o left join qd_shop s on s.id=o.shop_id $where "
-            ."group by o.shop_id,s.name order by turnover desc,done desc,num desc");
-        $this->data->total = $this->db->rows("select $sum from qd_order o $where")[0] ?? null;
         $this->data->start = $start;
         $this->data->end = $end;
-        $title = $start === $end ? ($start === date('Y-m-d') ? '今日' : $start.' ') : "$start 至 $end ";
-        $this->page_view($title.'各商户订单');
+        return [$start,$end,'where o.created_at >= '.$this->db->quote($start).'::date and o.created_at < '.$this->db->quote($end).'::date + 1'];
+    }
+
+    /**
+     * 页面标题前缀：今日 / 2026-10-31 / 2026-10-01 至 2026-10-31
+     */
+    private static function rangeTitle(string $start, string $end): string
+    {
+        return $start === $end ? ($start === date('Y-m-d') ? '今日' : $start.' ') : "$start 至 $end ";
     }
 
 }
