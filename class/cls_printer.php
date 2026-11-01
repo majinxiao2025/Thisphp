@@ -278,8 +278,13 @@ class cls_printer
     }
 
     /**
-     * 小票内容（骑手联）：宿舍楼房间放大，收餐人、打码的电话、菜品（含规格）、优惠、金额、备注、订单号二维码
-     * 到店自取的单：不印宿舍楼，放大印「到店自取」，取餐号就是开头的流水号
+     * 小票内容（骑手联），按外卖平台常见的版式从上到下：
+     *   亲点 LOGO、#流水号 + 送达方式（放大）、店名、下单时间 → 备注（放大，商家最要看）→ 菜品（含规格）→ 费用和优惠、实付
+     *   → 收餐地址（放大）、收餐人和打码电话 → 订单号二维码（居中）、订单号 → 「#流水号 完」
+     * 到店自取的单：不印宿舍楼，放大印「到店自取 取餐号」，取餐号就是流水号
+     * 芯烨云排版：<C>…</C> 居中时 <BR> 要写在闭合标签前；<B> 放大一倍，<BOLD> 加粗；
+     *   LOGO 用 <IMG></IMG>，图片要先在芯烨云开放平台【打印管理 ➜ 设备管理】里给每台打印机上传（没上传的打印机不印）；
+     *   二维码用 <QRCODE l=center>，标签前不能有空格
      * @param object $o loadOrder() 的结果
      * @param string $kind KINDS 里的种类
      * @return string
@@ -287,25 +292,25 @@ class cls_printer
     public function ticket(object $o, string $kind): string
     {
         $line = str_repeat('-',self::WIDTH).'<BR>';
-        $serial = (int)$o->serial_no ? '#'.(int)$o->serial_no.' ' : '';
+        $serial = (int)$o->serial_no ? '#'.(int)$o->serial_no : '';
         $pickup = (int)($o->take_type ?? 1) === 2;
-        $delivery = $pickup ? ($o->delivery_time === 'now' ? '尽快备餐' : '预约 '.$o->delivery_time.' 取餐')
-            : ($o->delivery_time === 'now' ? '立即送出' : '预约 '.$o->delivery_time.' 送达');
+        $delivery = $pickup ? ($o->delivery_time === 'now' ? '尽快备餐' : '预约'.$o->delivery_time.'取餐')
+            : ($o->delivery_time === 'now' ? '立即送出' : '预约'.$o->delivery_time.'送达');
         $remark = trim((string)$o->remark);
 
-        //芯烨云没有飞鹅的 <CB>，居中放大要写成 <C><B>…</B></C>
-        $t = '<C><B>'.$serial.self::KINDS[$kind].'</B></C><BR>';
-        $t .= '<C>'.self::text($o->shop_name).'</C><BR>';
-        $t .= '<B>'.$delivery.'</B><BR>';
-        $t .= $line;
-        if($pickup){
-            $t .= '<B>到店自取 取餐号'.$serial.'</B><BR>';
-            $t .= '取餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
-        }else{
-            $t .= '<B>'.self::text($o->building_name).' '.(int)$o->floor.'层 '.self::text($o->room).'</B><BR>';
-            $t .= '收餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
+        $t = '<C><IMG></IMG><BR></C>';
+        //放大后一行只有 16 个字符宽，流水号和送达方式分两行
+        if($serial !== ''){
+            $t .= '<C><B>'.$serial.'</B><BR></C>';
         }
+        $t .= '<C><B>'.$delivery.'</B><BR></C>';
+        $t .= '<C>'.self::text($o->shop_name).' · '.self::KINDS[$kind].'<BR></C>';
+        $t .= '<C>下单时间 '.$o->paid_at.'<BR></C>';
         $t .= $line;
+        if($remark !== ''){
+            $t .= '<B>备注：'.self::text($remark).'</B><BR>';
+            $t .= $line;
+        }
         foreach ($o->items as $item){
             $t .= self::row(self::text($item->name),'x'.(int)$item->count.'  '.self::yuan((int)$item->price * (int)$item->count)).'<BR>';
             //规格单独一行，前面空两格
@@ -313,6 +318,8 @@ class cls_printer
                 $t .= '  '.self::text($item->spec).'<BR>';
             }
         }
+        $t .= $line;
+        $t .= self::row('商品小计',self::yuan((int)$o->items_total)).'<BR>';
         if(!$pickup){
             $t .= self::row('配送费',self::yuan((int)$o->delivery_fee)).'<BR>';
         }
@@ -324,12 +331,18 @@ class cls_printer
         }
         $t .= '<BOLD>'.self::row('实付',self::yuan((int)$o->pay_total)).'</BOLD><BR>';
         $t .= $line;
-        if($remark !== ''){
-            $t .= '备注：'.self::text($remark).'<BR>';
+        if($pickup){
+            $t .= '<B>到店自取 取餐号'.$serial.'</B><BR>';
+            $t .= '取餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
+        }else{
+            $t .= '<B>'.self::text($o->building_name).' '.(int)$o->floor.'层 '.self::text($o->room).'</B><BR>';
+            $t .= '收餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
         }
-        $t .= '付款时间：'.$o->paid_at.'<BR>';
-        $t .= '订单号：'.$o->order_no.'<BR>';
-        $t .= '<QR>'.$o->order_no.'</QR><BR>';
+        $t .= $line;
+        $t .= '<QRCODE s=6 e=L l=center>'.$o->order_no.'</QRCODE><BR>';
+        $t .= '<C>订单号 '.$o->order_no.'<BR></C>';
+        $t .= '<C><B>'.($serial !== '' ? $serial.' ' : '').'完</B><BR></C>';
+        $t .= '<C>亲点 · 校园外卖<BR></C>';
         return $t;
     }
 
