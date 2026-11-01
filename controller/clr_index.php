@@ -41,6 +41,8 @@ class clr_index extends controller
             '配送员总数'=>$db->select_count('deliveryer','where deleted_at is null'),
             '接单中配送员'=>$db->select_count('deliveryer','where work_status=1 and deleted_at is null'),
         ];
+        //点了跳到各商户明细的数字
+        $this->data->links = ['今日订单'=>'/index/today','今日完成'=>'/index/today','今日营业额(元)'=>'/index/today'];
         $this->data->todo = [
             ['商家提现','merchant/cash','/merchant/cash',$db->select_count('cash',"where owner_type='store' and status=0")],
             ['配送员提现','deliveryer/cash','/deliveryer/cash',$db->select_count('cash',"where owner_type='deliveryer' and status=0")],
@@ -50,6 +52,32 @@ class clr_index extends controller
             ['待审核评价','service/comment','/comment?status=0',$db->select_count('comment','where status=0')],
         ];
         $this->page_view('运营概述');
+    }
+
+    /**
+     * 概述页点「今日订单」进来：某一天（默认今天，按下单时间）各商户的订单数、完成数和完成的营业额
+     * 完成营业额：已完成订单的实付金额减去部分退款；商户收入为完成分账后商户实得；口径与概述页、数据统计一致
+     * GET /index/today?date=2026-11-01
+     */
+    public function today()
+    {
+        $this->need('dashboard');
+        $this->data->active = 'dashboard';
+        $date = (string)get('date');
+        $date = $this->isDate($date) ? $date : date('Y-m-d');
+        $day = $this->db->quote($date);
+        $y = fn($expr) => "round(coalesce($expr,0)/100.0,2)";
+        $done = 'filter (where o.status=4)';
+        $sum = "count(*) as num,count(*) $done as done,count(*) filter (where o.status=9) as canceled,"
+            .$y("sum(o.pay_total-case when o.refund_status=2 then o.refund_amount else 0 end) $done").' as turnover,'
+            .$y("sum(o.store_income) $done").' as store_income';
+        //和概述页一样统计所有订单（外卖为主），按下单时间
+        $where = "where o.created_at >= $day::date and o.created_at < $day::date + 1";
+        $this->data->shops = $this->db->rows("select o.shop_id,s.name,$sum from qd_order o left join qd_shop s on s.id=o.shop_id $where "
+            ."group by o.shop_id,s.name order by turnover desc,done desc,num desc");
+        $this->data->total = $this->db->rows("select $sum from qd_order o $where")[0] ?? null;
+        $this->data->date = $date;
+        $this->page_view(($date === date('Y-m-d') ? '今日' : $date.' ').'各商户订单');
     }
 
 }

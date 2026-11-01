@@ -1,6 +1,10 @@
 <div class="stats">
     <?php foreach ($this->data->stats as $label => $num): ?>
-        <div class="stat"><span class="muted"><?=h($label)?></span><b><?=h($num)?></b></div>
+        <?php if(isset($this->data->links[$label])): ?>
+            <a class="stat stat-link" href="<?=h($this->data->links[$label])?>" title="查看各商户明细"><span class="muted"><?=h($label)?> ›</span><b><?=h($num)?></b></a>
+        <?php else: ?>
+            <div class="stat"><span class="muted"><?=h($label)?></span><b><?=h($num)?></b></div>
+        <?php endif; ?>
     <?php endforeach; ?>
 </div>
 <div class="card" style="margin-top:16px">
