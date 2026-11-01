@@ -1,8 +1,7 @@
 <?php
 /**
- * 定时任务：发订单状态通知（订阅消息，见 class/cls_notice.php），每分钟一次
- *   * * * * * php /www/qindian/api/tools/cron_notice.php >> /tmp/qindian_notice.log 2>&1
- * 用 daemon 用户的 crontab 执行（与 php-fpm 同一用户，能读 config.local.php 里的小程序 secret）
+ * 发订单状态通知（订阅消息，见 class/cls_notice.php）
+ * 线上已经由 tools/cron_print.php 每分钟顺便发送，不用再单独装这个定时任务；这里留着手动执行（用 daemon 用户）
  * 2026-10-30
  */
 if(PHP_SAPI !== 'cli'){
