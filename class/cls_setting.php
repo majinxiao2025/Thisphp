@@ -63,7 +63,7 @@ class cls_setting
                 ],
                 '自动完成(分钟，0为不自动完成)'=>[
                     ['key'=>'auto_finish_unmade','label'=>'未出餐是否自动完成','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
-                    ['key'=>'takeout_auto_finish','label'=>'外卖订单自动完成','type'=>'number','min'=>0,'max'=>100000,'unit'=>'分钟','default'=>'0','help'=>'仅限商家已接单的订单'],
+                    ['key'=>'takeout_auto_finish','label'=>'外卖订单自动完成','type'=>'number','min'=>0,'max'=>100000,'unit'=>'分钟','default'=>'0','help'=>'骑手取餐（配送中）后多少分钟自动送达完成；「未出餐是否自动完成」选是时，还没取餐的从商家接单起算；0 为不自动完成'],
                     ['key'=>'dinein_auto_finish','label'=>'店内订单自动完成','type'=>'number','min'=>0,'max'=>100000,'unit'=>'分钟','default'=>'0','help'=>'仅限商家已接单的订单'],
                 ],
                 '退款与打印'=>[
@@ -254,7 +254,6 @@ class cls_setting
                 ]],
                 'delivery_fee'=>['配送模式设置',[
                     ['key'=>'delivery_mode','label'=>'配送模式','type'=>'radio','options'=>['1'=>'平台配送员','2'=>'店内配送员'],'default'=>'1','col'=>'delivery_mode'],
-                    ['key'=>'delivery_fee','label'=>'每单配送费(固定金额)','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'0','shop_col'=>'delivery_fee'],
                     ['key'=>'min_price','label'=>'起送价','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0'],
                     ['key'=>'free_over','label'=>'满多少免配送费','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'0','help'=>'0为不免'],
                     ['key'=>'free_bearer','label'=>'满金额免配送费由谁承担','type'=>'radio','options'=>['platform'=>'平台','store'=>'商家'],'default'=>'platform'],
@@ -294,8 +293,8 @@ class cls_setting
                     ['key'=>'errand_limit','label'=>'最多可抢(跑腿单)','type'=>'number','min'=>0,'max'=>1000,'unit'=>'单','default'=>'0','col'=>'errand_limit'],
                 ]],
                 'fee'=>['平台给配送员每单支付金额(外卖单)',[
-                    ['key'=>'fee_mode','label'=>'计算方式','type'=>'radio','options'=>['fixed'=>'每单固定','delivery_percent'=>'按订单配送费提成','order_percent'=>'按订单金额提成'],'default'=>'fixed'],
-                    ['key'=>'fee_value','label'=>'金额 / 比例','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','default'=>'0','help'=>'每单固定填元，提成填 %'],
+                    ['key'=>'fee_mode','label'=>'计算方式','type'=>'radio','options'=>['fixed'=>'每单固定','delivery_percent'=>'按订单配送费提成','order_percent'=>'按订单金额提成'],'default'=>'delivery_percent'],
+                    ['key'=>'fee_value','label'=>'金额 / 比例','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','default'=>'100','help'=>'每单固定填元，提成填 %；配送费归骑手就是按订单配送费提成 100%'],
                 ]],
                 'cash'=>['配送员提现设置',[
                     ['key'=>'cash_audit','label'=>'提现到账周期','type'=>'radio','options'=>['audit'=>'管理员审核','instant'=>'极速到账'],'default'=>'audit'],

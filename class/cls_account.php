@@ -140,7 +140,8 @@ class cls_account
      * - 平台抽佣 agent_fee：商户佣金设置，按商品金额百分比或每单固定金额，不低于最低抽成，不超过商品金额
      *   （顾客端没有餐盒费、包装费；抽成项目勾了配送费时，店内配送模式的配送费也参与百分比抽成）
      * - 平台配送费收入 agent_delivery_income：平台配送模式下顾客付的配送费，加上商家额外承担的配送费；店内配送模式配送费归商户
-     * - 配送员配送费 deliveryer_fee：配送员的「平台给配送员每单支付金额」，加上商户设置里平台额外补贴配送员的金额
+     * - 配送员配送费 deliveryer_fee：配送员的「平台给配送员每单支付金额」，加上商户设置里平台额外补贴配送员的金额；
+     *   没设置的按订单配送费提成 100%（配送费归骑手，2026-11-01）
      * - 商户收入 store_income = 实付 - 平台抽佣 - 平台配送费收入，不小于 0
      * 平台实际到账 = agent_fee + agent_delivery_income - agent_subsidy - platform_fee - deliveryer_fee
      * @param cls_postgresql $db 调用方已开启事务
@@ -188,8 +189,8 @@ class cls_account
         //配送员配送费：没有配送员（店内配送等）就没有
         $rider = 0;
         if((int)$o->deliveryer_id > 0){
-            $value = (float)($ds['fee_value'] ?? 0);
-            $rider = match($ds['fee_mode'] ?? 'fixed'){
+            $value = (float)($ds['fee_value'] ?? 100);
+            $rider = match($ds['fee_mode'] ?? 'delivery_percent'){
                 'delivery_percent'=>(int)round($delivery * $value / 100),
                 'order_percent'=>(int)round($pay * $value / 100),
                 default=>$fen($value),

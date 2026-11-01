@@ -9,7 +9,7 @@
                 <label><input type="radio" name="delivery_mode" value="2" <?=(int)$r->delivery_mode===2?'checked':''?>> 商家自配送</label>
             </div>
         </div>
-        <label class="row"><span>固定配送费(元)</span><input name="delivery_fee" type="number" step="0.01" min="0" value="<?=h($r->delivery_fee)?>"></label>
+        <div class="row"><span>配送费</span><div class="checks"><b><?=h($r->delivery_fee)?> 元</b> <span class="muted">在「应用 → 骑手 → <a href="/plugin/items?r=multi_fee">一单多餐费</a>」设置</span></div></div>
         <label class="row"><span>提现费率(%)</span><input name="cash_fee_rate" type="number" step="0.01" min="0" max="100" value="<?=h($r->cash_fee_rate)?>"></label>
         <label class="row"><span>提现周期(天)</span><input name="cash_cycle_days" type="number" min="0" value="<?=h($r->cash_cycle_days)?>"></label>
         <label class="row"><span>最低提现(元)</span><input name="cash_min" type="number" step="0.01" min="0" value="<?=h($r->cash_min)?>"></label>

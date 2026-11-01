@@ -81,7 +81,7 @@ class clr_merchant extends controller
             'tags'=>array_slice(array_values(array_filter(array_map(fn($t)=>mb_substr(trim($t),0,10),preg_split('/[,，]/',$this->str('tags',200))),fn($t)=>$t!=='')),0,10),
             'open_time'=>$this->str('open_time',5),
             'close_time'=>$this->str('close_time',5),
-            'delivery_fee'=>cls_order::cents($this->money('delivery_fee')),
+            //配送费只在「应用 → 骑手 → 一单多餐费」设置，启用时由数据库触发器同步到 qd_shop.delivery_fee（sql/batch20）
             'min_order'=>cls_order::cents($this->money('min_order')),
             'avg_price'=>cls_order::cents($this->money('avg_price')),
             'monthly_sales'=>max(0,$this->int('monthly_sales')),
@@ -296,7 +296,6 @@ class clr_merchant extends controller
         if((float)$rate > 100){
             $this->fail('提现费率不能超过 100%');
         }
-        $this->db->update('shop',['id'=>$id],['delivery_fee'=>cls_order::cents($this->money('delivery_fee'))]);
         $this->saveExt($id,[
             'delivery_mode'=>$this->int('delivery_mode') === 2 ? 2 : 1,
             'cash_fee_rate'=>$rate,
