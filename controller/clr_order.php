@@ -131,9 +131,10 @@ class clr_order extends controller
         //必点分类（商户后台设置，如麻辣烫店的番茄麻辣烫、麻辣拌、麻辣烫）：勾了必点的分类算一组，至少从其中一个选一份收钱的菜（0 元的说明类菜品不算）；
         //必点分类里没有能卖的菜（都下架、售罄或今天限量卖完）时不要求
         $pickedCategories = [];
-        foreach ($dishes as $dish){
-            if((int)$dish->price > 0){
-                $pickedCategories[(int)$dish->category_id] = true;
+        foreach ($lines as $line){
+            //单价含规格加价，与小程序菜单页的判断一致
+            if($line['price'] > 0){
+                $pickedCategories[(int)$dishes[$line['dish_id']]->category_id] = true;
             }
         }
         $pre = $this->db->tablePre;
