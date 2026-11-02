@@ -340,7 +340,8 @@ class cls_printer
             $t .= '收餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
         }
         $t .= $line;
-        $t .= '<QRCODE s=6 e=L l=center>'.$o->order_no.'</QRCODE><BR>';
+        //s 是二维码大小（0~16）：订单号 20 位数字是 21×21 的二维码，s=10 约占 58mm 纸宽的一半多
+        $t .= '<QRCODE s=10 e=L l=center>'.$o->order_no.'</QRCODE><BR>';
         $t .= '<C>订单号 '.$o->order_no.'<BR></C>';
         $t .= '<C><B>'.($serial !== '' ? $serial.' ' : '').'完</B><BR></C>';
         $t .= '<C>亲点 · 校园外卖<BR></C>';
