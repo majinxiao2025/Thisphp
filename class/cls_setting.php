@@ -51,6 +51,18 @@ class cls_setting
                     ['key'=>'sxf_sub_mch','label'=>'天阙随行付子商户号','type'=>'text','max_len'=>64],
                 ],
             ]],
+            //商户、配送员提现时用支付宝「单笔转账到支付宝账户」打款，见 cls_alipay；资金类接口要用公钥证书模式
+            'alipay'=>['支付宝转账（提现打款）',[
+                '接口'=>[
+                    ['key'=>'enabled','label'=>'是否开启','type'=>'radio','options'=>self::YES_NO,'default'=>'0','help'=>'开启后，提现申请里收款账户是支付宝的，可以点「支付宝打款」直接转账到对方支付宝'],
+                    ['key'=>'app_id','label'=>'APPID','type'=>'text','max_len'=>32,'help'=>'支付宝开放平台应用的 APPID，应用要开通「转账到支付宝账户」产品'],
+                    ['key'=>'app_private_key','label'=>'应用私钥','type'=>'secret','max_len'=>4096,'help'=>'用支付宝密钥工具生成的 RSA2 应用私钥，粘贴一整行即可'],
+                    ['key'=>'app_cert','label'=>'应用公钥证书','type'=>'textarea','max_len'=>10000,'help'=>'appCertPublicKey_APPID.crt 的全部内容'],
+                    ['key'=>'alipay_cert','label'=>'支付宝公钥证书','type'=>'textarea','max_len'=>10000,'help'=>'alipayCertPublicKey_RSA2.crt 的全部内容'],
+                    ['key'=>'root_cert','label'=>'支付宝根证书','type'=>'textarea','max_len'=>20000,'help'=>'alipayRootCert.crt 的全部内容'],
+                    ['key'=>'order_title','label'=>'转账标题','type'=>'text','max_len'=>30,'default'=>'亲点提现','help'=>'收款人在支付宝账单里看到的标题'],
+                ],
+            ]],
             'order'=>['订单相关设置',[
                 '配送模式'=>[
                     ['key'=>'show_unpaid','label'=>'未支付的订单是否在待接单列表中显示','type'=>'radio','options'=>['1'=>'显示','0'=>'隐藏'],'default'=>'0','help'=>'仅对微信端以及APP端有效'],
@@ -351,7 +363,7 @@ class cls_setting
     public function get(cls_postgresql $db, string $page): array
     {
         $q = $db->query('select value from qd_setting where key='.$db->quote($page));
-        $raw = $q ? pg_fetch_result($q,0,0) : false;
+        $raw = $q && pg_num_rows($q) ? pg_fetch_result($q,0,0) : false;
         $saved = is_string($raw) ? json_decode($raw,true) : null;
         $values = [];
         foreach ($this->fields($page) as $f){
@@ -368,7 +380,7 @@ class cls_setting
     public function storeDefault(cls_postgresql $db): array
     {
         $q = $db->query("select value from qd_setting where key='store_default'");
-        $raw = $q ? pg_fetch_result($q,0,0) : false;
+        $raw = $q && pg_num_rows($q) ? pg_fetch_result($q,0,0) : false;
         $saved = is_string($raw) ? (json_decode($raw,true) ?: []) : [];
         $values = [];
         foreach ($this->batch()['store'] as [$title,$fields]){
@@ -521,7 +533,7 @@ class cls_setting
                     if($v === ''){
                         $v = (string)($old[$f['key']] ?? '');
                     }
-                    $v = mb_substr($v,0,255);
+                    $v = mb_substr($v,0,$f['max_len'] ?? 255);
                     break;
                 case 'lines':
                     $lines = is_string($v) ? array_values(array_filter(array_map('trim',explode("\n",$v)),fn($l)=>$l!=='')) : [];

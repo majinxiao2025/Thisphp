@@ -585,6 +585,9 @@ class controller extends core
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
         $this->data->handleUrl = '/'.$GLOBALS['route']->class.'/cash_handle';
+        //支付宝转账开了的话，商户、配送员收款账户是支付宝的申请可以直接点「支付宝打款」（cash_handle 的 act=alipay）
+        require_once __DIR__.'/class/cls_alipay.php';
+        $this->data->alipayOn = in_array($type,['store','deliveryer'],true) && (new cls_alipay($this->db))->enabled();
     }
 
     /**

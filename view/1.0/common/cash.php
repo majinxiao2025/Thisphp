@@ -32,9 +32,14 @@ $types = ['wechat'=>'微信','alipay'=>'支付宝','bank'=>'银行卡'];
                     <td><?=h(number_format((float)$r->amount-(float)$r->fee,2,'.',''))?></td>
                     <td><?=h($types[$r->account_type] ?? $r->account_type)?><br><span class="muted"><?=h($r->account_name)?> <?=h($r->account_no)?></span></td>
                     <td><span class="tag <?=$st[$s][1] ?? ''?>"><?=h($st[$s][0] ?? '')?></span>
-                        <?php if($r->remark): ?><br><span class="muted"><?=h($r->remark)?></span><?php endif; ?></td>
+                        <?php if($r->remark): ?><br><span class="muted"><?=h($r->remark)?></span><?php endif; ?>
+                        <?php if($s===0 && ($r->transfer_error ?? '') !== ''): ?><br><span class="danger small">支付宝打款失败：<?=h($r->transfer_error)?></span><?php endif; ?>
+                        <?php if(($r->transfer_no ?? '') !== ''): ?><br><span class="muted small">支付宝单号 <?=h($r->transfer_no)?></span><?php endif; ?></td>
                     <td><?=h(substr($r->created_at,0,16))?></td>
                     <td><?php if($s===0 && ($this->data->canHandle ?? true)): ?><div class="ops">
+                        <?php if(!empty($this->data->alipayOn) && $r->account_type === 'alipay'): ?>
+                            <button class="link" data-post="<?=h($this->data->handleUrl)?>" data-id="<?=h($r->id)?>" data-act="alipay" data-confirm="确定转账 <?=h(number_format((float)$r->amount-(float)$r->fee,2,'.',''))?> 元到支付宝 <?=h($r->account_no)?>（<?=h($r->account_name)?>）？">支付宝打款</button>
+                        <?php endif; ?>
                         <button class="link" data-post="<?=h($this->data->handleUrl)?>" data-id="<?=h($r->id)?>" data-act="pass" data-confirm="确认已经线下打款？">已打款</button>
                         <button class="link danger" data-post="<?=h($this->data->handleUrl)?>" data-id="<?=h($r->id)?>" data-act="reject" data-prompt="驳回原因(金额会退回余额)">驳回</button>
                     </div><?php elseif($s===0): ?><span class="muted">等待平台处理</span><?php else: ?><span class="muted"><?=h(substr((string)$r->handled_at,0,16))?></span><?php endif; ?></td>

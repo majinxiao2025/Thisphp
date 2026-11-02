@@ -423,6 +423,12 @@ class clr_merchant extends controller
     {
         $this->need('merchant/cash');
         $this->mustPost();
+        //act：pass 已线下打款、reject 驳回、alipay 用支付宝转账打款
+        if($this->str('act') === 'alipay'){
+            $err = inClass('account')->payAlipay($this->db,'store',$this->int('id'));
+            $err === '' ? $this->echo_json([],'已转账到对方支付宝') : $this->fail($err);
+            return;
+        }
         $err = inClass('account')->handleCash($this->db,'store',$this->int('id'),$this->str('act') === 'pass',$this->str('remark'));
         $err === '' ? $this->echo_json([],'已处理') : $this->fail($err);
     }

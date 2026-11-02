@@ -7,7 +7,7 @@
 class clr_setting extends controller
 {
     //本控制器负责的普通设置页 => 权限 key
-    private array $pagePerm = ['basic'=>'setting/basic','order'=>'setting/order','store_app'=>'setting/store_app','webhook'=>'setting/webhook'];
+    private array $pagePerm = ['basic'=>'setting/basic','order'=>'setting/order','store_app'=>'setting/store_app','webhook'=>'setting/webhook','alipay'=>'setting/alipay'];
 
     public function __construct()
     {
@@ -70,6 +70,14 @@ class clr_setting extends controller
     public function webhook()
     {
         $this->settingPage('webhook');
+    }
+
+    /**
+     * 支付宝转账（提现打款）配置，见 cls_alipay
+     */
+    public function alipay()
+    {
+        $this->settingPage('alipay');
     }
 
     /**

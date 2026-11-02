@@ -84,6 +84,7 @@ class cls_menu
                 ['key'=>'setting/store_default','title'=>'商户默认配置','url'=>'/setting/store_default'],
                 ['key'=>'setting/store_app','title'=>'商户APP设置','url'=>'/setting/store_app'],
                 ['key'=>'setting/webhook','title'=>'消息推送','url'=>'/setting/webhook'],
+                ['key'=>'setting/alipay','title'=>'支付宝转账','url'=>'/setting/alipay'],
             ]],
             ['title'=>'权限管理','items'=>[
                 ['key'=>'auth/operator','title'=>'操作员列表','url'=>'/operator'],

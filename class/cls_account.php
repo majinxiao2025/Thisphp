@@ -55,6 +55,53 @@ class cls_account
     }
 
     /**
+     * 提现打款到支付宝（cls_alipay 单笔转账），收款账户是支付宝的待处理申请才能用
+     * 到账金额 = 提现金额 - 手续费；同一笔提现的支付宝单号固定为 qdcash+id，重复点不会重复打款，结果不确定时再点会查询
+     * 转账请求期间锁住这条申请，并发点击只有一个在打款
+     * @param cls_postgresql $db
+     * @param string $ownerType store|deliveryer
+     * @param int $cashId
+     * @return string 空串表示已到账，否则是原因（申请仍是待处理，可以重试或驳回）
+     */
+    public function payAlipay(cls_postgresql $db, string $ownerType, int $cashId): string
+    {
+        if(!isset($this->owners[$ownerType])){
+            return '类型错误';
+        }
+        require_once __DIR__.'/cls_alipay.php';
+        $alipay = new cls_alipay($db);
+        if(!$alipay->enabled()){
+            return '支付宝转账没有开启或没配置好，请到「系统设置 → 支付宝转账」配置';
+        }
+        $db->query('BEGIN');
+        $q = $db->query("select id,amount,fee,account_type,account_no,account_name,status from qd_cash where id=$cashId and owner_type=".$db->quote($ownerType).' for update');
+        $cash = $q ? pg_fetch_object($q) : null;
+        if(!$cash || (int)$cash->status !== 0){
+            $db->query('ROLLBACK');
+            return '该申请不存在或已处理';
+        }
+        if($cash->account_type !== 'alipay' || trim($cash->account_no) === '' || trim($cash->account_name) === ''){
+            $db->query('ROLLBACK');
+            return '收款账户不是支付宝，或没有填支付宝账号和真实姓名';
+        }
+        $amount = number_format((float)$cash->amount - (float)$cash->fee,2,'.','');
+        if((float)$amount < 0.1){
+            $db->query('ROLLBACK');
+            return '到账金额不足 0.1 元，支付宝不能转账';
+        }
+        $res = $alipay->transfer('qdcash'.$cashId,$amount,trim($cash->account_no),trim($cash->account_name),'亲点提现 #'.$cashId);
+        if($res['status'] === 'success'){
+            $ok = $db->query("update qd_cash set status=1,transfer_no=".$db->quote($res['orderId']).",transfer_error='',remark=".$db->quote('支付宝转账 '.$amount.' 元').",handled_at=now() where id=$cashId");
+            $db->query($ok ? 'COMMIT' : 'ROLLBACK');
+            //钱已经转出去了，状态没改成功时提示人工核对
+            return $ok ? '' : '支付宝已到账，但保存状态失败，请点「已打款」标记';
+        }
+        $db->query("update qd_cash set transfer_error=".$db->quote(mb_substr($res['msg'],0,255))." where id=$cashId");
+        $db->query('COMMIT');
+        return $res['msg'];
+    }
+
+    /**
      * 调整余额(后台手动加减款)，自带事务
      * @param cls_postgresql $db
      * @param string $ownerType
@@ -260,6 +307,69 @@ class cls_account
         }
         $db->query("insert into qd_order_log (order_id,content,operator) values ($orderId,".$db->quote('同意退款 ¥'.$amount.'，由'.$who.'承担，已从'.$who.'余额扣回').','.$db->quote($operator).')');
         $db->query('COMMIT');
+        return '';
+    }
+
+    /**
+     * 商户（商户后台）、配送员（配送端）申请提现到自己的支付宝，规则按代理后台的提现设置：
+     *   商户：qd_store 的 cash_min、cash_fee_rate、cash_cycle_days 列，settings 的 cash_fee_min、cash_fee_max（商户批量设置 → 商户账户提现设置）
+     *   配送员：settings 的 cash_min、cash_fee_rate、cash_fee_min、cash_fee_max、cash_audit（配送员批量设置 → 配送员提现设置）
+     * 同一时间只能有一笔待处理的申请；配送员设置为「极速到账」并且支付宝转账已开启时，申请后马上打款
+     * @param cls_postgresql $db
+     * @param string $ownerType store|deliveryer
+     * @param int $ownerId
+     * @param string $amount 提现金额（元）
+     * @return string 空串成功，否则是原因
+     */
+    public function applyAlipayCash(cls_postgresql $db, string $ownerType, int $ownerId, string $amount): string
+    {
+        $table = ['store'=>'qd_store','deliveryer'=>'qd_deliveryer'][$ownerType] ?? null;
+        if(!$table || !preg_match('/^\d{1,8}(\.\d{1,2})?$/',$amount) || (float)$amount <= 0){
+            return '请填写正确的提现金额';
+        }
+        $cols = $ownerType === 'store' ? 'balance,alipay_account,alipay_name,settings,cash_min,cash_fee_rate,cash_cycle_days' : 'balance,alipay_account,alipay_name,settings';
+        $q = $db->query("select $cols from $table where id=$ownerId");
+        $o = $q ? pg_fetch_object($q) : null;
+        if(!$o){
+            return '账户不存在';
+        }
+        if(trim($o->alipay_account) === '' || trim($o->alipay_name) === ''){
+            return '请先填写支付宝收款账号和真实姓名';
+        }
+        $set = json_decode((string)$o->settings,true) ?: [];
+        $min = (float)($o->cash_min ?? $set['cash_min'] ?? 0);
+        $rate = (float)($o->cash_fee_rate ?? $set['cash_fee_rate'] ?? 0);
+        $feeMin = (float)($set['cash_fee_min'] ?? 0);
+        $feeMax = (float)($set['cash_fee_max'] ?? 0);
+        if((float)$amount < max($min,0.1)){
+            return '最低提现 '.number_format(max($min,0.1),2,'.','').' 元';
+        }
+        if((float)$amount > (float)$o->balance){
+            return '余额不足，可提现 '.number_format((float)$o->balance,2,'.','').' 元';
+        }
+        if($db->select_count('cash',"where owner_type='$ownerType' and owner_id=$ownerId and status=0")){
+            return '还有一笔提现在处理中，处理完再申请';
+        }
+        $days = (int)($o->cash_cycle_days ?? 0);
+        if($days > 0 && $db->select_count('cash',"where owner_type='$ownerType' and owner_id=$ownerId and status<>2 and created_at > now() - interval '$days days'")){
+            return "每 $days 天只能提现一次";
+        }
+        $fee = round((float)$amount * $rate / 100,2);
+        $fee = max($fee,$feeMin);
+        if($feeMax > 0){
+            $fee = min($fee,$feeMax);
+        }
+        if($fee >= (float)$amount){
+            return '提现金额要大于手续费 '.number_format($fee,2,'.','').' 元';
+        }
+        $err = $this->applyCash($db,$ownerType,$ownerId,$amount,number_format($fee,2,'.',''),
+            ['type'=>'alipay','no'=>trim($o->alipay_account),'name'=>trim($o->alipay_name)]);
+        if($err !== '' || $ownerType !== 'deliveryer' || ($set['cash_audit'] ?? 'audit') !== 'instant'){
+            return $err;
+        }
+        //极速到账：马上打款，打款失败的留在待处理，平台在代理后台处理
+        $id = (int)pg_fetch_result($db->query("select max(id) from qd_cash where owner_type='deliveryer' and owner_id=$ownerId and status=0"),0,0);
+        $this->payAlipay($db,'deliveryer',$id);
         return '';
     }
 
