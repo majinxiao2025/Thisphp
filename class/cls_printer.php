@@ -14,6 +14,7 @@
 include_once __DIR__.'/cls_xpyun.php';
 include_once __DIR__.'/cls_wxpay.php';
 
+require_once __DIR__.'/cls_qindian.php'; //定时任务里也要用 cls_qindian::deliveryDay()
 class cls_printer
 {
     //小票种类 => 标题
@@ -25,10 +26,8 @@ class cls_printer
     //付款超过这么久小票还没打出来就放弃并自动拒单，芯烨云的缓存也同时到期，不会以后再打出来
     private const GIVE_UP_MINUTES = 10;
     //放弃打印的时间（表别名 o=qd_order）：立即送出的单为付款后 GIVE_UP_MINUTES 分钟，
-    //预约单为预约送达时间（下单后最近的这个 HH:MM，北京时间），但不早于付款后 GIVE_UP_MINUTES 分钟
-    private const DEADLINE = "greatest(o.paid_at + interval '".self::GIVE_UP_MINUTES." minutes',case when o.delivery_time='now' then null else "
-        ."((o.created_at at time zone 'Asia/Shanghai')::date + o.delivery_time::time + case when o.delivery_time::time "
-        ."<= (o.created_at at time zone 'Asia/Shanghai')::time then interval '1 day' else interval '0' end) at time zone 'Asia/Shanghai' end)";
+    //预约单为预约送达时间（delivery_at，带日期），但不早于付款后 GIVE_UP_MINUTES 分钟；立即送出的单 delivery_at 为 null，greatest 会忽略
+    private const DEADLINE = "greatest(o.paid_at + interval '".self::GIVE_UP_MINUTES." minutes',o.delivery_at)";
     //自动拒单记在订单的 refund_reason 里，顾客端据此显示「商家已拒单」，总后台据此标红
     public const REJECT_REASON = '商家未接单（小票打印失败），自动退款';
     //付款后立即打印时，等打印机出单的最长秒数；没等到的由定时任务继续确认
@@ -115,11 +114,11 @@ class cls_printer
         $orders = $db->fetch_object($db->query("update {$pre}order o set status=9,is_remind=0,canceled_at=now(),refund_status=1,"
             ."refund_amount=o.pay_total,refund_reason='".self::REJECT_REASON."' where o.status=1 and o.paid_at is not null "
             ."and exists (select 1 from {$pre}print_job j where j.order_id=o.id and j.kind='".self::ACCEPT_KIND."') "
-            ."and not exists (select 1 from {$pre}print_job j where j.order_id=o.id and j.kind='".self::ACCEPT_KIND."' and j.status<>9) returning o.id,o.delivery_time"));
+            ."and not exists (select 1 from {$pre}print_job j where j.order_id=o.id and j.kind='".self::ACCEPT_KIND."' and j.status<>9) returning o.id,o.delivery_time,o.delivery_at"));
         foreach ($orders as $o){
             //其他还没打的小票（如上线前生成的后厨联）也不用打了
             $db->query("update {$pre}print_job set status=9,error='订单已拒单',updated_at=now() where order_id=".(int)$o->id." and status in (0,2,3,4)");
-            $when = $o->delivery_time === 'now' ? '付款 '.self::GIVE_UP_MINUTES.' 分钟内' : '到预约送达时间 '.$o->delivery_time.' 还';
+            $when = $o->delivery_time === 'now' ? '付款 '.self::GIVE_UP_MINUTES.' 分钟内' : '到预约送达时间 '.self::deliveryText($o).' 还';
             $db->insert('order_log',['order_id'=>(int)$o->id,'content'=>"小票{$when}没打出来，自动拒单并全额退款",'operator'=>'系统']);
         }
     }
@@ -268,13 +267,22 @@ class cls_printer
         $pre = $db->tablePre;
         $order = $db->fetch_object($db->query("select o.order_no,o.serial_no,o.items_total,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,"
             ."o.take_type,o.reduce_amount,o.coupon_amount,"
-            ."o.contact_name,o.contact_phone,o.delivery_time,o.remark,to_char(o.paid_at,'MM-DD HH24:MI') as paid_at,"
+            ."o.contact_name,o.contact_phone,o.delivery_time,o.delivery_at,o.remark,to_char(o.paid_at,'MM-DD HH24:MI') as paid_at,"
             ."extract(epoch from ".self::DEADLINE.")::bigint as deadline_ts,s.name as shop_name "
             ."from {$pre}order o join {$pre}shop s on s.id=o.shop_id where o.id=$orderId"))[0] ?? null;
         if($order){
             $order->items = $db->select('order_item',"where order_id=$orderId order by id",'name,spec,price,count');
         }
         return $order;
+    }
+
+    /**
+     * 预约时间：今天的只印 13:00，别的日子带上日期，如「明天 13:00」（按打印时的日期算）
+     */
+    private static function deliveryText(object $o): string
+    {
+        $day = cls_qindian::deliveryDay($o->delivery_at ?? null);
+        return ($day === '' ? '' : "$day ").$o->delivery_time;
     }
 
     /**
@@ -294,8 +302,8 @@ class cls_printer
         $line = str_repeat('-',self::WIDTH).'<BR>';
         $serial = (int)$o->serial_no ? '#'.(int)$o->serial_no : '';
         $pickup = (int)($o->take_type ?? 1) === 2;
-        $delivery = $pickup ? ($o->delivery_time === 'now' ? '尽快备餐' : '预约'.$o->delivery_time.'取餐')
-            : ($o->delivery_time === 'now' ? '立即送出' : '预约'.$o->delivery_time.'送达');
+        $delivery = $pickup ? ($o->delivery_time === 'now' ? '尽快备餐' : '预约'.self::deliveryText($o).'取餐')
+            : ($o->delivery_time === 'now' ? '立即送出' : '预约'.self::deliveryText($o).'送达');
         $remark = trim((string)$o->remark);
 
         $t = '<C><IMG></IMG><BR></C>';

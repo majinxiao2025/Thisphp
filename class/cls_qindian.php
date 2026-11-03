@@ -403,6 +403,23 @@ class cls_qindian
     }
 
     /**
+     * 预约单送达日期的显示：今天为空，明天「明天」，后天「后天」，再远或已经过去的显示「11-04」；立即送出的单（delivery_at 为空）为空
+     * 显示成 '预约 '.日期.' '.delivery_time，各端（小程序、小票、商户后台、配送端、代理后台）一致
+     * @param string|null $deliveryAt qd_order.delivery_at
+     * @return string
+     */
+    public static function deliveryDay(?string $deliveryAt): string
+    {
+        if(!$deliveryAt){
+            return '';
+        }
+        $tz = new DateTimeZone('Asia/Shanghai');
+        $at = (new DateTimeImmutable($deliveryAt))->setTimezone($tz);
+        $days = (int)(new DateTimeImmutable('today',$tz))->diff($at->setTime(0,0))->format('%r%a');
+        return match($days){0=>'',1=>'明天',2=>'后天',default=>$at->format('m-d')};
+    }
+
+    /**
      * 预约送达时间是否在营业时段内（含结束时间）
      * HH:MM 没有日期，表示下单后最近的这个时间：休息中的商家可以预订营业后送达，可能是第二天
      * @param array $periods [['start'=>'10:00','end'=>'22:00'], ...]

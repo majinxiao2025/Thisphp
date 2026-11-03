@@ -147,6 +147,7 @@ create table qd_order (
     contact_name  varchar(20)  not null,
     contact_phone varchar(11)  not null,
     delivery_time varchar(5)   not null, -- now 立即送出，或 HH:MM 预约送达
+    delivery_at   timestamptz,             -- 预约送达的完整时间（带日期），立即送出的为 null；打印放弃、自动派单、显示「明天 13:00」用它
     remark        varchar(50)  not null default '',
     status        smallint     not null default 0, -- 0 待支付 1 待接单 2 已接单 3 配送中 4 已完成 9 已取消
     created_at    timestamptz  not null default now(),

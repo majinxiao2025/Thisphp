@@ -222,6 +222,7 @@ class clr_order extends controller
         if($deliveryTime !== 'now' && !$qindian->inDeliveryPeriods($shop['businessPeriods'],$deliveryTime)){
             $this->echo_error('请选择营业时间内的时间');
         }
+        $deliveryAt = $deliveryTime === 'now' ? null : $this->deliveryAt($deliveryTime,$input->deliveryDate ?? null);
         $remark = cls_qindian::text($input->remark ?? '',50);
         if($remark === null){
             $this->echo_error('备注最多 50 个字');
@@ -279,7 +280,8 @@ class clr_order extends controller
             'contact_phone'=>$phone,
             'delivery_time'=>$deliveryTime,
             'remark'=>$remark,
-        ]);
+        //立即送出的单 delivery_at 为 null：不放进 insert，cls_postgresql 会把 null 写成空字符串
+        ] + ($deliveryAt === null ? [] : ['delivery_at'=>$deliveryAt]));
         $orderId = (int)$this->db->getInsertId;
         foreach ($lines as $line){
             $ok = $ok && $this->db->insert('order_item',$line + ['order_id'=>$orderId]);
@@ -698,9 +700,35 @@ class clr_order extends controller
         $this->echo_json(null);
     }
 
+    /**
+     * 预约单的完整送达时间（北京时间）
+     * 小程序按选的选项传日期 deliveryDate（YYYY-MM-DD，今天/明天/后天）；老版本小程序没传时按下单后最近的这个时间
+     * 选好后在页面上停留太久、时间已经过了的，提示重新选（以前会悄悄变成明天的这个时间）
+     * @param string $time HH:MM
+     * @param mixed $date
+     * @return string 'Y-m-d H:i:sP'，直接存 qd_order.delivery_at
+     */
+    private function deliveryAt(string $time, mixed $date): string
+    {
+        $tz = new DateTimeZone('Asia/Shanghai');
+        $now = new DateTimeImmutable('now',$tz);
+        if($date === null || $date === ''){
+            $at = new DateTimeImmutable($now->format('Y-m-d')." $time",$tz);
+            return ($at <= $now ? $at->modify('+1 day') : $at)->format('Y-m-d H:i:sP');
+        }
+        $at = is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/',$date) ? DateTimeImmutable::createFromFormat('!Y-m-d H:i',"$date $time",$tz) : false;
+        if(!$at || $at->format('Y-m-d') !== $date || $at > $now->modify('+3 days')){
+            $this->echo_error('送达时间错误');
+        }
+        if($at <= $now){
+            $this->echo_error('预约的时间已经过了，请重新选择送达时间');
+        }
+        return $at->format('Y-m-d H:i:sP');
+    }
+
     //订单查询字段（o=qd_order、s=qd_shop、x=qd_store、d=qd_deliveryer）
     private const ORDER_FIELDS = "o.id,o.order_no,o.shop_id,s.name as shop_name,coalesce(nullif(s.logo_thumb,''),s.logo) as shop_logo,x.phone as shop_phone,"
-        ."o.items_total,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,o.contact_name,o.contact_phone,o.delivery_time,o.remark,"
+        ."o.items_total,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,o.contact_name,o.contact_phone,o.delivery_time,o.delivery_at,o.remark,"
         ."o.status,o.deliveryer_id,o.refund_status,o.refund_amount,o.refund_reason,o.remind_count,o.paid_at is not null as paid,"
         ."extract(epoch from o.created_at)::bigint as created_ts,d.realname as rider_name,d.mobile as rider_phone,"
         ."to_char(o.created_at,'YYYY-MM-DD HH24:MI') as created_at,to_char(o.paid_at,'YYYY-MM-DD HH24:MI') as paid_at,"
@@ -799,6 +827,8 @@ class clr_order extends controller
             'refundText'=>self::REFUND_TEXT[(int)$order->refund_status] ?? '',
             'createdAt'=>$order->created_at,
             'deliveryTime'=>$order->delivery_time,
+            //预约单的日期：今天为空，否则「明天」「后天」或「11-04」，见 cls_qindian::deliveryDay()
+            'deliveryDay'=>cls_qindian::deliveryDay($order->delivery_at),
             //可以进行的操作
             'canPay'=>$status === 0 && $this->wxpay->enabled(),
             //待接单的已付款订单取消时全额退款（cancel()）
