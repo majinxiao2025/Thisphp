@@ -156,7 +156,7 @@ class cls_qindian
      * 首页商家下面横排显示的菜品（像淘宝、美团那样，可以左右滑动）：每家店最多 $limit 道，不够的有几道显示几道
      * 顺序：1. 热销：近 30 天真有人买过的主菜，买得多的在前；2. 店内推荐菜（商户在商户后台勾的，和首页最上面的推荐菜品 is_recommend 无关）；
      * 3. 其余的按销量（近 30 天没取消的订单份数 + 后台填的月销量），主菜在小料前；同样的再按菜品排序
-     * 0 元的说明类菜品、售罄的、分类停用的、必点分类里的（汤底、主食这类选项）不显示
+     * 0 元的说明类菜品、售罄的、分类停用的不显示；必点分类里 5 元以下的（汤底、主食这类选项）不显示，5 元及以上的是主菜（如金汤麻辣烫的麻辣烫三选一），照常显示
      * @param cls_postgresql $db
      * @param int[] $shopIds
      * @param int $limit
@@ -181,7 +181,7 @@ class cls_qindian
             ."from {$pre}dish d join {$pre}category c on c.id=d.category_id "
             ."left join (select i.dish_id,sum(i.count) as n from {$pre}order_item i join {$pre}order o on o.id=i.order_id "
             ."where o.shop_id in ($ids) and o.status<>9 and o.created_at >= now() - interval '30 days' group by i.dish_id) r on r.dish_id=d.id "
-            ."where d.shop_id in ($ids) and d.status=1 and c.status=1 and c.required=0 and not (".self::DISH_SOLD_OUT.") and ".self::DISH_PRICE." > 0) t "
+            ."where d.shop_id in ($ids) and d.status=1 and c.status=1 and (c.required=0 or $main) and not (".self::DISH_SOLD_OUT.") and ".self::DISH_PRICE." > 0) t "
             ."where rn <= $limit order by shop_id,rn");
         $group = [];
         foreach ($res ? $db->fetch_object($res) : [] as $row){
