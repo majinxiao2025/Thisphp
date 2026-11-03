@@ -33,6 +33,7 @@ $r = $this->data->row; $cat = $r ? (int)$r->category_id : $this->data->cat;
         <label class="row"><span>每日限量 <span class="muted">0 为不限</span></span><input name="daily_limit" type="number" inputmode="numeric" min="0" value="<?=h($r->daily_limit ?? 0)?>"></label>
         <div class="row"><span>状态</span><div class="checks">
             <label><input type="checkbox" name="status" value="1" <?=(int)($r->status ?? 1)===1?'checked':''?>> 上架在售</label>
+            <label><input type="checkbox" name="shop_recommend" value="1" <?=(int)($r->shop_recommend ?? 0)===1?'checked':''?>> 店内推荐 <span class="muted">（小程序首页本店下面优先显示，标「推荐」）</span></label>
         </div></div>
         <?php if((int)($r->free_delivery ?? 0)===1): ?><p class="muted small">此菜品由平台设为「免配送费」</p><?php endif; ?>
     </div>

@@ -32,7 +32,7 @@ class clr_dish extends controller
         if(isset($f['kw'])){
             $where .= ' and d.name ilike '.$this->db->like($f['kw']);
         }
-        $this->data->list = $this->db->rows("select d.id,d.name,d.description,d.image,coalesce(nullif(d.thumb,''),d.image) as thumb,d.price,d.promo_price,d.status,d.free_delivery,c.name as category_name,
+        $this->data->list = $this->db->rows("select d.id,d.name,d.description,d.image,coalesce(nullif(d.thumb,''),d.image) as thumb,d.price,d.promo_price,d.status,d.free_delivery,d.shop_recommend,c.name as category_name,
             d.options,d.daily_limit,d.sold_out_date is not distinct from (now() at time zone 'Asia/Shanghai')::date as sold_out_today
             from qd_dish d left join qd_category c on c.id=d.category_id $where order by c.sort,d.category_id,d.sort,d.id limit 500");
         $this->data->categories = $this->categories();
@@ -69,6 +69,8 @@ class clr_dish extends controller
             'price'=>self::cents($this->money('price')),
             'sort'=>$this->int('sort'),
             'status'=>$this->int('status') ? 1 : 0,
+            //店内推荐：小程序首页本店下面那一行菜里排在热销后面、标「推荐」（首页最上面的推荐菜品由平台设置，和这个无关）
+            'shop_recommend'=>$this->int('shop_recommend') ? 1 : 0,
             //打折促销价：不填表示不促销；顾客端按促销价卖，并显示在首页促销菜品里
             'promo_price'=>trim((string)($_POST['promo_price'] ?? '')) === '' ? null : self::cents($this->money('promo_price')),
             //每日限量，0 不限

@@ -28,7 +28,7 @@ $q = fn(array $p) => '/dish'.(($p = array_filter($p + $f, fn($v)=>$v!=='' && $v!
             <a class="info" href="/dish/edit?id=<?=h($d->id)?>">
                 <span class="name"><?=h($d->name)?></span>
                 <span class="desc"><?=h($d->category_name ?: '未分类')?><?=$d->description!==''?' · '.h($d->description):''?><?=is_array($d->options ?? null) && $d->options ? ' · 有规格' : ''?><?=(int)($d->daily_limit ?? 0) ? ' · 每日限 '.h($d->daily_limit).' 份' : ''?></span>
-                <span><?php if($d->promo_price !== null && (int)$d->promo_price < (int)$d->price): ?><span class="price">¥<?=h($this->yuan($d->promo_price))?></span> <s class="muted">¥<?=h($this->yuan($d->price))?></s> <span class="tag">促销</span><?php else: ?><span class="price">¥<?=h($this->yuan($d->price))?></span><?php endif; ?> <?php if((int)$d->free_delivery===1): ?><span class="tag">免配送费</span><?php endif; ?></span>
+                <span><?php if($d->promo_price !== null && (int)$d->promo_price < (int)$d->price): ?><span class="price">¥<?=h($this->yuan($d->promo_price))?></span> <s class="muted">¥<?=h($this->yuan($d->price))?></s> <span class="tag">促销</span><?php else: ?><span class="price">¥<?=h($this->yuan($d->price))?></span><?php endif; ?> <?php if((int)$d->shop_recommend===1): ?><span class="tag">推荐</span><?php endif; ?> <?php if((int)$d->free_delivery===1): ?><span class="tag">免配送费</span><?php endif; ?></span>
             </a>
             <div class="side">
                 <input class="switch" type="checkbox" data-toggle="/dish/toggle" data-id="<?=h($d->id)?>" data-field="status" <?=(int)$d->status===1?'checked':''?> aria-label="上架">
