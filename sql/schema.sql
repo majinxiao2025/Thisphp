@@ -93,6 +93,7 @@ create table qd_dish (
     status        smallint     not null default 1, -- 1 上架 0 下架
     free_delivery smallint     not null default 0, -- 1 免配送费：订单里全是这类菜品时不收配送费
     is_recommend  smallint     not null default 0, -- 1 首页推荐菜品，只有总后台能设置
+    shop_recommend smallint    not null default 0, -- 1 店内推荐菜，商户在商户后台设置：首页商家下面那一行菜里排在热销后面
     promo_price   int          check (promo_price >= 0), -- 打折促销价（分），null 表示不促销；低于 price 时按它卖，首页显示在促销菜品里
     options       jsonb        not null default '[]', -- 规格/口味 [{"name":"份量","multi":false,"required":true,"items":[{"name":"大份","price":300}]}]，price 为加价（分）
     sold_out_date date,                              -- 标记售罄的日期（北京时间），过了这天自动恢复

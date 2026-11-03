@@ -149,34 +149,35 @@ class cls_qindian
         return $stats;
     }
 
+    //首页商家下面的菜品里算主菜的售价下限（分）：加面、炸蛋、米饭这类小料不算热销、排在后面
+    private const HOT_MAIN_PRICE = 500;
+
     /**
-     * 首页商家下面显示的菜品（像淘宝、美团那样）：每家店最多 $limit 道
-     * 5 元及以上的菜（主菜）在前，加面、炸蛋、米饭这类小料只在不够 $limit 道时补上；
-     * 同一档里打折的在前（折扣大的优先），然后按销量（近 30 天没取消的订单份数 + 后台填的月销量）、菜品排序；
+     * 首页商家下面横排显示的菜品（像淘宝、美团那样，可以左右滑动）：每家店最多 $limit 道，不够的有几道显示几道
+     * 顺序：1. 热销：近 30 天真有人买过的主菜，买得多的在前；2. 店内推荐菜（商户在商户后台勾的，和首页最上面的推荐菜品 is_recommend 无关）；
+     * 3. 其余的按销量（近 30 天没取消的订单份数 + 后台填的月销量），主菜在小料前；同样的再按菜品排序
      * 0 元的说明类菜品、售罄的、分类停用的、必点分类里的（汤底、主食这类选项）不显示
      * @param cls_postgresql $db
      * @param int[] $shopIds
      * @param int $limit
-     * @return array 商家 id => [['dishId'=>,'title'=>,'image'=>,'price'=>分,'originalPrice'=>分,'hot'=>店里主菜销量第一],...]
+     * @return array 商家 id => [['dishId'=>,'title'=>,'image'=>,'price'=>分,'originalPrice'=>分,'hot'=>店里买得最多的,'recommend'=>推荐菜],...]
      */
-    //首页商家下面优先显示的主菜：售价不低于这个数（分）
-    private const HOT_MAIN_PRICE = 500;
-
-    public function hotDishes(cls_postgresql $db, array $shopIds, int $limit = 3): array
+    public function hotDishes(cls_postgresql $db, array $shopIds, int $limit = 10): array
     {
         if(!$shopIds){
             return [];
         }
         $pre = $db->tablePre;
         $ids = implode(',',$shopIds); //都是整数
-        $sales = "coalesce(r.n,0) + d.monthly_sales";
+        $bought = 'coalesce(r.n,0)';
+        $sales = "$bought + d.monthly_sales";
         $main = '('.self::DISH_PRICE.' >= '.self::HOT_MAIN_PRICE.')';
+        //分档：0 热销 1 推荐 2 其余
+        $tier = "case when $bought > 0 and $main then 0 when d.shop_recommend=1 then 1 else 2 end";
         $res = $db->query("select * from (select d.id,d.shop_id,d.name,coalesce(nullif(d.thumb,''),d.image) as image,"
-            .self::DISH_PRICE.' as price,'.self::DISH_ORIGINAL_PRICE." as original_price,$sales as sales,"
-            //promo_price 为 null（不促销）时比较结果是 null，用 coalesce 免得 desc 把它排到最前
-            ."row_number() over (partition by d.shop_id order by $main desc,coalesce(".self::DISH_PROMO.",false) desc,"
-            ."case when ".self::DISH_PROMO." then d.promo_price::numeric / d.price end,$sales desc,d.sort,d.id) as rn,"
-            ."max($sales) over (partition by d.shop_id,$main) as top_sales "
+            .self::DISH_PRICE.' as price,'.self::DISH_ORIGINAL_PRICE." as original_price,d.shop_recommend,$tier as tier,"
+            ."row_number() over (partition by d.shop_id order by $tier,case when $tier=0 then $bought end desc,"
+            ."case when $tier=2 then $main end desc,$sales desc,d.sort,d.id) as rn "
             ."from {$pre}dish d join {$pre}category c on c.id=d.category_id "
             ."left join (select i.dish_id,sum(i.count) as n from {$pre}order_item i join {$pre}order o on o.id=i.order_id "
             ."where o.shop_id in ($ids) and o.status<>9 and o.created_at >= now() - interval '30 days' group by i.dish_id) r on r.dish_id=d.id "
@@ -190,7 +191,8 @@ class cls_qindian
                 'image'=>(string)($row->image ?? ''),
                 'price'=>(int)$row->price,
                 'originalPrice'=>(int)$row->original_price,
-                'hot'=>(int)$row->sales > 0 && (int)$row->sales === (int)$row->top_sales,
+                'hot'=>(int)$row->tier === 0 && (int)$row->rn === 1,
+                'recommend'=>(int)$row->shop_recommend === 1,
             ];
         }
         return $group;
