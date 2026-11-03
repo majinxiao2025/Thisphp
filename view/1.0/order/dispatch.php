@@ -8,7 +8,7 @@
                     <td><a href="/order/detail?id=<?=h($o->id)?>"><?=(int)$o->serial_no?'#'.h($o->serial_no).' ':''?><?=h($o->order_no)?></a></td>
                     <td><?=h($o->shop_name ?: '-')?></td>
                     <td><?=$o->pickup_address?'取：'.h($o->pickup_address).'<br>送：':''?><?=h($o->building_name)?> <?=(int)$o->floor?h($o->floor).'层':''?> <?=h($o->room)?></td>
-                    <td><?=h($o->delivery_time ?: '尽快')?></td>
+                    <td><?=h($o->delivery_time === 'now' ? '尽快' : cls_order::deliveryText($o))?></td>
                     <td><?=h(substr($o->created_at,11,5))?></td>
                     <td>
                         <form class="filter" method="post" action="/order/assign" data-ajax>

@@ -75,7 +75,7 @@ $radio = function(string $name, array $opts) use ($f){
         <div class="muted">
             <?=$errand?h($d->errandFrom[(int)$o->errand_from] ?? '').((int)$o->tip?' · 小费 ¥'.h($y($o->tip)):'').' · ':(!$takeout?'桌号 '.h($o->table_no).' · ':'')?>
             <?=h($d->payType[$o->pay_type] ?? $o->pay_type)?><?=$o->paid_at?'':'(未支付)'?> · <?=h($d->channel[$o->channel] ?? $o->channel)?>下单
-            · <?=$o->delivery_time?'期望 '.h($o->delivery_time).' 送达 · ':''?><?=h(substr($o->created_at,0,16))?> 下单
+            · <?=$o->delivery_time !== 'now' ? '期望 '.h(cls_order::deliveryText($o)).' 送达 · ' : ''?><?=h(substr($o->created_at,0,16))?> 下单
         </div>
         <?php if($errand && $o->pickup_address): ?><div>取：<?=h($o->pickup_address)?></div><?php endif; ?>
         <?php if((int)($o->take_type ?? 1)===2): ?><div><span class="tag warn">到店自取</span> 取餐号 #<?=h($o->serial_no)?> · <?=h($o->contact_name)?> <?=h($o->contact_phone)?></div>

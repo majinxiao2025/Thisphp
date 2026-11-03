@@ -21,7 +21,7 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
             <?php else: ?>
             <div><span>收货</span><?=h($o->contact_name)?> <?=h($o->contact_phone)?> <?=h($o->building_name)?> <?=(int)$o->floor?h($o->floor).'层':''?> <?=h($o->room)?></div>
             <?php endif; ?>
-            <div><span>期望送达</span><?=h($o->delivery_time ?: '尽快送达')?></div>
+            <div><span>期望送达</span><?=h($o->delivery_time === 'now' ? '尽快送达' : cls_order::deliveryText($o))?></div>
             <div><span>配送员</span><?=$this->data->deliveryer?h($this->data->deliveryer->realname.' '.$this->data->deliveryer->mobile):'未指派'?></div>
         <?php endif; ?>
         <div><span>备注</span><?=h($o->remark ?: '-')?></div>

@@ -86,7 +86,7 @@ class clr_order extends controller
         $this->need('order/dispatch');
         $this->data->active = 'order/dispatch';
         $this->data->orders = $this->db->rows(
-            "select o.id,o.order_no,o.serial_no,o.status,o.building_name,o.floor,o.room,o.pickup_address,o.delivery_time,o.created_at,s.name as shop_name
+            "select o.id,o.order_no,o.serial_no,o.status,o.building_name,o.floor,o.room,o.pickup_address,o.delivery_time,o.delivery_at,o.created_at,s.name as shop_name
              from qd_order o left join qd_shop s on s.id=o.shop_id
              where o.type in ('takeout','errand') and o.status=2 and o.deliveryer_id=0 and o.take_type<>2
              order by o.id limit 100"
