@@ -38,7 +38,7 @@ class clr_order extends controller
         $t = is_string(get('t')) && isset($this->tabs[get('t')]) ? get('t') : 'new';
         $where = "where o.shop_id=$this->sid and o.paid_at is not null and ".$this->tabs[$t][1];
         $this->data->list = $this->db->select_page('qd_order o left join qd_deliveryer d on d.id=o.deliveryer_id',$where,
-            'o.id,o.order_no,o.serial_no,o.status,o.pay_total,o.building_name,o.floor,o.room,o.delivery_time,o.remark,o.paid_at,o.deliveryer_id,o.refund_status,o.is_remind,d.realname as deliveryer_name',
+            'o.id,o.order_no,o.serial_no,o.status,o.pay_total,o.building_name,o.floor,o.room,o.delivery_time,o.delivery_at,o.remark,o.paid_at,o.deliveryer_id,o.refund_status,o.is_remind,d.realname as deliveryer_name',
             $t === 'new' ? 'order by o.id' : 'order by o.id desc',20);
         $items = $this->items(array_map(fn($o)=>(int)$o->id,$this->data->list));
         foreach ($this->data->list as $o){

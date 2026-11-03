@@ -572,6 +572,30 @@ class controller extends core
     }
 
     /**
+     * 预约单送达日期的显示：今天为空，明天「明天」，后天「后天」，再远或已经过去的「11-04」；立即送出的单（delivery_at 为空）为空
+     * 与 api 的 cls_qindian::deliveryDay() 一致 2026-11-03
+     */
+    public static function deliveryDay(?string $deliveryAt): string
+    {
+        if(!$deliveryAt){
+            return '';
+        }
+        $tz = new DateTimeZone('Asia/Shanghai');
+        $at = (new DateTimeImmutable($deliveryAt))->setTimezone($tz);
+        $days = (int)(new DateTimeImmutable('today',$tz))->diff($at->setTime(0,0))->format('%r%a');
+        return match($days){0=>'',1=>'明天',2=>'后天',default=>$at->format('m-d')};
+    }
+
+    /**
+     * 预约时间：今天的只显示 13:00，别的日子带上日期，如「明天 13:00」
+     */
+    public static function deliveryText(object $o): string
+    {
+        $day = self::deliveryDay($o->delivery_at ?? null);
+        return ($day === '' ? '' : "$day ").$o->delivery_time;
+    }
+
+    /**
      * 分 → 元(两位小数)，页面显示金额用
      * 2026-10-25
      */
