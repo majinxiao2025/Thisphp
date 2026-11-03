@@ -16,6 +16,7 @@ class clr_shop extends controller
     /**
      * 某个学校的商家列表
      * GET /shop/list?school_id=1
+     * 每家店带上 hotDishes：首页商家下面显示的打折、热销菜品，见 cls_qindian::hotDishes()
      */
     public function list(): void
     {
@@ -23,7 +24,13 @@ class clr_shop extends controller
         if(!$schoolId){
             $this->echo_error('参数错误');
         }
-        $this->echo_json($this->qindian->shops($this->db,"and s.school_id=$schoolId"));
+        $shops = $this->qindian->shops($this->db,"and s.school_id=$schoolId");
+        $hot = $this->qindian->hotDishes($this->db,array_column($shops,'id'));
+        foreach ($shops as &$shop){
+            $shop['hotDishes'] = $hot[$shop['id']] ?? [];
+        }
+        unset($shop);
+        $this->echo_json($shops);
     }
 
     /**

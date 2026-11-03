@@ -150,6 +150,53 @@ class cls_qindian
     }
 
     /**
+     * 首页商家下面显示的菜品（像淘宝、美团那样）：每家店最多 $limit 道
+     * 5 元及以上的菜（主菜）在前，加面、炸蛋、米饭这类小料只在不够 $limit 道时补上；
+     * 同一档里打折的在前（折扣大的优先），然后按销量（近 30 天没取消的订单份数 + 后台填的月销量）、菜品排序；
+     * 0 元的说明类菜品、售罄的、分类停用的、必点分类里的（汤底、主食这类选项）不显示
+     * @param cls_postgresql $db
+     * @param int[] $shopIds
+     * @param int $limit
+     * @return array 商家 id => [['dishId'=>,'title'=>,'image'=>,'price'=>分,'originalPrice'=>分,'hot'=>店里主菜销量第一],...]
+     */
+    //首页商家下面优先显示的主菜：售价不低于这个数（分）
+    private const HOT_MAIN_PRICE = 500;
+
+    public function hotDishes(cls_postgresql $db, array $shopIds, int $limit = 3): array
+    {
+        if(!$shopIds){
+            return [];
+        }
+        $pre = $db->tablePre;
+        $ids = implode(',',$shopIds); //都是整数
+        $sales = "coalesce(r.n,0) + d.monthly_sales";
+        $main = '('.self::DISH_PRICE.' >= '.self::HOT_MAIN_PRICE.')';
+        $res = $db->query("select * from (select d.id,d.shop_id,d.name,coalesce(nullif(d.thumb,''),d.image) as image,"
+            .self::DISH_PRICE.' as price,'.self::DISH_ORIGINAL_PRICE." as original_price,$sales as sales,"
+            //promo_price 为 null（不促销）时比较结果是 null，用 coalesce 免得 desc 把它排到最前
+            ."row_number() over (partition by d.shop_id order by $main desc,coalesce(".self::DISH_PROMO.",false) desc,"
+            ."case when ".self::DISH_PROMO." then d.promo_price::numeric / d.price end,$sales desc,d.sort,d.id) as rn,"
+            ."max($sales) over (partition by d.shop_id,$main) as top_sales "
+            ."from {$pre}dish d join {$pre}category c on c.id=d.category_id "
+            ."left join (select i.dish_id,sum(i.count) as n from {$pre}order_item i join {$pre}order o on o.id=i.order_id "
+            ."where o.shop_id in ($ids) and o.status<>9 and o.created_at >= now() - interval '30 days' group by i.dish_id) r on r.dish_id=d.id "
+            ."where d.shop_id in ($ids) and d.status=1 and c.status=1 and c.required=0 and not (".self::DISH_SOLD_OUT.") and ".self::DISH_PRICE." > 0) t "
+            ."where rn <= $limit order by shop_id,rn");
+        $group = [];
+        foreach ($res ? $db->fetch_object($res) : [] as $row){
+            $group[(int)$row->shop_id][] = [
+                'dishId'=>(int)$row->id,
+                'title'=>$row->name,
+                'image'=>(string)($row->image ?? ''),
+                'price'=>(int)$row->price,
+                'originalPrice'=>(int)$row->original_price,
+                'hot'=>(int)$row->sales > 0 && (int)$row->sales === (int)$row->top_sales,
+            ];
+        }
+        return $group;
+    }
+
+    /**
      * 今天（北京时间）各菜品已经卖出的份数：没取消的订单（含待支付，超时会自动取消），算每日限量用
      * @param cls_postgresql $db
      * @param int $shopId
