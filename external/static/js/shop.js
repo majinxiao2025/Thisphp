@@ -62,10 +62,11 @@
         if (el.dataset.confirm && !confirm(el.dataset.confirm)) return;
         var body = new FormData();
         Object.keys(el.dataset).forEach(function (k) {
-            if (k !== 'post' && k !== 'confirm' && k !== 'prompt') body.append(k, el.dataset[k]);
+            if (k !== 'post' && k !== 'confirm' && k !== 'prompt' && k !== 'promptValue') body.append(k, el.dataset[k]);
         });
         if (el.dataset.prompt) {
-            var v = prompt(el.dataset.prompt, '');
+            // data-prompt-value 是输入框里预先填好的内容
+            var v = prompt(el.dataset.prompt, el.dataset.promptValue || '');
             if (v === null) return;
             body.append('remark', v);
         }

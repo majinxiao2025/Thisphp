@@ -1,6 +1,6 @@
 <?php
 /**
- * 订单详情：明细、金额、配送信息、操作记录；待接单可接单/拒单
+ * 订单详情：明细、金额、配送信息、操作记录；待接单可接单/拒单；顾客申请退款时可同意/拒绝
  * 2026-10-25
  */
 $o = $this->data->o; $s = (int)$o->status;
@@ -59,6 +59,23 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
     <?php foreach ($this->data->logs as $l): ?>
         <div class="log"><span><?=h($l->content)?></span><span class="muted small"><?=h($l->operator)?> · <?=h($t($l->created_at))?></span></div>
     <?php endforeach; ?>
+</div>
+<?php endif; ?>
+<?php if((int)$o->refund_status===1): ?>
+<div class="card">
+    <h2>顾客申请退款 <b class="price">¥<?=h($this->yuan($o->refund_amount))?></b></h2>
+    <p>原因：<?=h($o->refund_reason ?: '-')?></p>
+    <?php $ri = is_array($o->refund_items ?? null) ? $o->refund_items : []; if($ri): ?>
+        <p>只退：<?=h(implode('、',array_map(fn($i)=>$i->name.(($i->spec ?? '')!==''?'('.$i->spec.')':'').' x'.$i->count,$ri)))?>（满减、红包按比例扣除，不退配送费）</p>
+    <?php endif; ?>
+    <?php $rimg = is_array($o->refund_images ?? null) ? $o->refund_images : []; if($rimg): ?>
+        <p><?php foreach ($rimg as $u): ?><a href="<?=h($u)?>" target="_blank"><img src="<?=h($u)?>" alt="" loading="lazy" style="width:72px;height:72px;object-fit:cover;border-radius:6px;margin-right:6px"></a><?php endforeach; ?></p>
+    <?php endif; ?>
+    <?php if((int)$o->is_settled===1): ?><p class="muted small">订单已结算，同意后从本店余额扣回退款金额</p><?php endif; ?>
+    <div class="actions">
+        <button class="btn danger" type="button" data-post="/order/refund_reject" data-id="<?=h($o->id)?>" data-prompt="拒绝退款的原因（顾客能看到），订单会照常进行：" data-prompt-value="餐已做好，无法退款">拒绝退款</button>
+        <button class="btn primary" type="button" data-post="/order/refund_agree" data-id="<?=h($o->id)?>" data-confirm="确定同意退款 ¥<?=h($this->yuan($o->refund_amount))?>？钱会原路退回顾客">同意退款</button>
+    </div>
 </div>
 <?php endif; ?>
 <?php if($s===1): ?>

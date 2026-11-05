@@ -4,6 +4,7 @@
  * 状态与顾客端一致：1待接单 2已接单(已指派配送员显示待取货) 3配送中 4已完成 9已取消；0待支付的商户看不到
  * 骑手联小票打出来会自动接单(../api 的 cls_printer)，所有状态变更都带当前状态条件，和自动接单、平台操作同时发生也不会冲突
  * 拒单 = 取消 + 全额原路退款(微信支付)，退款没受理的保持「退款申请中」由平台处理
+ * 顾客付款 1 分钟后申请的退款（api 的 clr_order::refund()，同时给打印机打一张提醒小票）由商家在这里同意或拒绝，平台在代理后台退款单里也能处理
  * 金额单位分
  * 2026-10-25
  */
@@ -14,6 +15,7 @@ class clr_order extends controller
     private array $tabs = [
         'new'=>['待接单','o.status=1'],
         'doing'=>['进行中','o.status in (2,3)'],
+        'refund'=>['退款申请','o.refund_status=1'],
         'done'=>['已完成','o.status=4'],
         'cancel'=>['已取消','o.status=9'],
         'all'=>['全部','o.status<>0'],
@@ -46,7 +48,8 @@ class clr_order extends controller
         }
         $this->data->t = $t;
         $this->data->tabs = $this->tabs;
-        $this->data->counts = $this->db->rows("select count(*) filter (where status=1) as new,count(*) filter (where status in (2,3)) as doing
+        $this->data->counts = $this->db->rows("select count(*) filter (where status=1) as new,count(*) filter (where status in (2,3)) as doing,
+            count(*) filter (where refund_status=1) as refund
             from qd_order where shop_id=$this->sid and paid_at is not null")[0];
         $this->page_view('订单');
     }
@@ -60,7 +63,7 @@ class clr_order extends controller
         $this->data->o = $o;
         $this->data->items = $this->items([(int)$o->id])[(int)$o->id] ?? [];
         $this->data->logs = $this->db->select('order_log','where order_id='.(int)$o->id.' order by id desc','content,operator,created_at');
-        $this->data->back = '/order?t='.match((int)$o->status){1=>'new',2,3=>'doing',4=>'done',default=>'cancel'};
+        $this->data->back = '/order?t='.((int)$o->refund_status === 1 ? 'refund' : match((int)$o->status){1=>'new',2,3=>'doing',4=>'done',default=>'cancel'});
         $this->page_view('订单 #'.($o->serial_no ?: $o->id));
     }
 
@@ -131,6 +134,76 @@ class clr_order extends controller
             $msg = '已拒单，货款已原路退回顾客';
         }
         $this->echo_json([],$msg);
+    }
+
+    /**
+     * 同意顾客的退款申请，原路退回申请的金额（整单退款同时取消订单）
+     * 先退钱再改状态：微信没受理就不改，可以再点一次重试；退款单号与代理后台、顾客端相同（订单号R），重复点微信只退一次
+     * 已完成分账的订单从本店余额扣回（cls_account::refundSettled()，余额不足时不退）
+     */
+    public function refund_agree()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        $o = $this->order($id);
+        if(!$o || (int)$o->refund_status !== 1){
+            $this->fail('退款申请不存在或已处理，请刷新');
+        }
+        if((int)$o->refund_amount <= 0 || (int)$o->refund_amount > (int)$o->pay_total){
+            $this->fail('退款金额不正确，请联系平台处理');
+        }
+        $u = $this->data->user;
+        $operator = mb_substr('商户 '.($u->name !== '' ? $u->name : $u->phone),0,50);
+        if((int)$o->is_settled === 1){
+            require_once $this->config->admin_dir.'/class/cls_account.php';
+            $err = (new cls_account())->refundSettled($this->db,$id,'store',$operator,fn($order)=>$this->wxRefund($order) !== false);
+            $err === '' ? $this->echo_json([],'已同意退款，已原路退回顾客') : $this->fail($err);
+            return;
+        }
+        $res = $this->wxRefund($o);
+        if($res === false){
+            $this->fail('微信退款没有受理，请稍后重试');
+        }
+        $n = $this->db->update('order',"where id=$id and shop_id=$this->sid and refund_status=1 and is_settled=0",
+            'refund_status=2,status=case when refund_amount>=pay_total then 9 else status end,canceled_at=case when refund_amount>=pay_total then now() else canceled_at end');
+        if(!$n){
+            $this->fail('订单状态已变化，请刷新');
+        }
+        $this->log($id,'商家同意退款'.($res ? '，已原路退款 ¥' : '（非微信支付，请线下退款）¥').$this->yuan($o->refund_amount));
+        $this->echo_json([],$res ? '已同意退款，已原路退回顾客' : '已同意退款（非微信支付，请线下退给顾客）');
+    }
+
+    /**
+     * 拒绝顾客的退款申请，订单照常进行；原因存在 refund_reply，顾客端订单详情显示「商家拒绝退款：原因」
+     */
+    public function refund_reject()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        $reason = $this->str('remark',50);
+        if($reason === ''){
+            $this->fail('请填写拒绝原因');
+        }
+        $n = $this->db->update('order',"where id=$id and shop_id=$this->sid and refund_status=1",['refund_status'=>3,'refund_reply'=>$reason]);
+        if(!$n){
+            $this->fail('退款申请不存在或已处理，请刷新');
+        }
+        $this->log($id,'商家拒绝退款：'.$reason);
+        $this->echo_json([],'已拒绝退款');
+    }
+
+    /**
+     * 微信原路退款
+     * @param object $o 需含 order_no、pay_total、refund_amount、pay_type、transaction_id
+     * @return bool|null true 已受理；false 没受理；null 不是微信支付的订单，需要线下退款
+     */
+    private function wxRefund(object $o): ?bool
+    {
+        if(($o->pay_type ?? '') !== 'wechat' || (string)($o->transaction_id ?? '') === ''){
+            return null;
+        }
+        $wxpay = inClass('wxpay');
+        return $wxpay->enabled() && $wxpay->refund($o->order_no,(int)$o->pay_total,(int)$o->refund_amount,'商家同意退款');
     }
 
     /**

@@ -428,6 +428,11 @@ class controller extends core
                 http_response_code(401);
                 $this->fail('请先登录');
             }
+            //登录后回到原来要打开的页面（如退款提醒小票上扫码打开的订单）；只记站内地址
+            $uri = (string)($_SERVER['REQUEST_URI'] ?? '');
+            if($_SERVER['REQUEST_METHOD'] === 'GET' && str_starts_with($uri,'/') && !str_starts_with($uri,'//')){
+                $_SESSION['login_back'] = $uri;
+            }
             $this->location('/login');
         }
         unset($row->password);

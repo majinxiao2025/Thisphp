@@ -54,7 +54,9 @@ class clr_login extends controller
         $_SESSION['shop_user_id'] = (int)$row->id;
         $_SESSION['pwd_mark'] = $this->pwdMark($row->password);
         $this->db->update('shop_user',['id'=>(int)$row->id],['last_login_at'=>date('c'),'last_login_ip'=>(string)$this->getIp()]);
-        $this->echo_json(['url'=>'/'],'登录成功');
+        $back = (string)($_SESSION['login_back'] ?? '');
+        unset($_SESSION['login_back']);
+        $this->echo_json(['url'=>str_starts_with($back,'/') && !str_starts_with($back,'//') ? $back : '/'],'登录成功');
     }
 
     public function logout()

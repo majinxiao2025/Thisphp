@@ -81,7 +81,7 @@ php -l path/to/file.php
 - 页面用 `$this->page_view('标题')`（`common/header` 顶栏 + `common/footer` 底部导航），控制器设 `$this->data->tab` 高亮底部导航、`$this->data->back` 显示返回。视图是在 `core::view()` 里 include 的，视图里调用控制器方法用 `$this->`，不要用 `self::`。
 - 前端交互 `external/static/js/shop.js` 与代理后台 `admin.js` 相同：`data-ajax`、`data-post`、`data-toggle`、`data-upload`、`data-preview`；样式 `external/static/css/shop.css`（手机优先）。
 - 打印机（`clr_printer`，`qd_printer.store_id` = 店铺 id）：商户可增删改、启停本店打印机；机器号(sn)全库唯一，防止绑走别家的打印机；密钥编辑时留空不改。自动打印由顾客端 api 负责（`../api` 的 `cls_printer`，只支持芯烨云 brand=xinye），芯烨云打印机保存时由 `clr_printer::bind()` 自动添加到平台的芯烨开发者账号（`cls_xpyun`，与 api 同一账号；UserKEY 在服务器的 `config.local.php`，不进 git），再查一次状态，结果用一次性提示 `$_SESSION['flash']` 显示在列表页顶部（`page_view()` 取出、`common/header` 显示）。
-- 订单（`clr_order`）：只显示本店已付款（`paid_at is not null`）的订单，页签 待接单/进行中/已完成/已取消/全部，待接单页 30 秒自动刷新。商户可接单（1→2）、拒单（1→9，全额退款）；所有状态更新都带当前状态条件（小票打出来 api 会自动接单，两边同时发生不冲突），并写 `qd_order_log`（操作人「商户 xxx」）。拒单时先改订单为「退款申请中」并作废未打印的小票，再用 `cls_wxpay::refund()` 原路退款（退款单号「订单号R」，与 api 自动拒单退款同号，微信只退一次），微信受理后改为已退款；没受理的留给平台在代理后台退款单处理。微信支付配置与 api 相同，APIv3 密钥在服务器 `config.local.php`。顾客手机号中间打码显示。
+- 订单（`clr_order`）：只显示本店已付款（`paid_at is not null`）的订单，页签 待接单/进行中/退款申请/已完成/已取消/全部，待接单页 30 秒自动刷新。商户可接单（1→2）、拒单（1→9，全额退款）；所有状态更新都带当前状态条件（小票打出来 api 会自动接单，两边同时发生不冲突），并写 `qd_order_log`（操作人「商户 xxx」）。拒单时先改订单为「退款申请中」并作废未打印的小票，再用 `cls_wxpay::refund()` 原路退款（退款单号「订单号R」，与 api 自动拒单退款同号，微信只退一次），微信受理后改为已退款；没受理的留给平台在代理后台退款单处理。微信支付配置与 api 相同，APIv3 密钥在服务器 `config.local.php`。顾客手机号中间打码显示。顾客付款 1 分钟后申请的退款由商户处理：「退款申请」页签，订单详情里同意（`refund_agree`，原路退款，已分账的从本店余额扣回）或拒绝（`refund_reject`，原因存 `qd_order.refund_reply`，顾客端显示，订单照常进行）；顾客申请时店里的打印机会打一张提醒小票，二维码是这单的详情页，没登录时登录后回到这个页面（`$_SESSION['login_back']`）。
 
 ## 外卖功能（2026-10-31）
 

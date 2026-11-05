@@ -7,7 +7,7 @@ $t = $this->data->t; $c = $this->data->counts;
 ?>
 <nav class="cats">
     <?php foreach ($this->data->tabs as $k=>[$label]): ?>
-        <a class="<?=$t===$k?'on':''?>" href="/order?t=<?=h($k)?>"><?=h($label)?><?php if($k==='new' && (int)$c->new>0): ?> <b><?=h($c->new)?></b><?php elseif($k==='doing' && (int)$c->doing>0): ?> <?=h($c->doing)?><?php endif; ?></a>
+        <a class="<?=$t===$k?'on':''?>" href="/order?t=<?=h($k)?>"><?=h($label)?><?php if($k==='new' && (int)$c->new>0): ?> <b><?=h($c->new)?></b><?php elseif($k==='doing' && (int)$c->doing>0): ?> <?=h($c->doing)?><?php elseif($k==='refund' && (int)$c->refund>0): ?> <b><?=h($c->refund)?></b><?php endif; ?></a>
     <?php endforeach; ?>
 </nav>
 <?php foreach ($this->data->list as $o): ?>
