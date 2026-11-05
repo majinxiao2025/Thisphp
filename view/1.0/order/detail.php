@@ -84,7 +84,7 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
     <?php else: ?>
         <button class="btn primary" data-post="/order/refund_agree" data-id="<?=h($o->id)?>" data-confirm="确定同意退款 ¥<?=h($y($o->refund_amount))?>？">同意退款</button>
     <?php endif; ?>
-    <button class="btn danger" data-post="/order/refund_reject" data-id="<?=h($o->id)?>" data-prompt="拒绝原因">拒绝退款</button>
+    <button class="btn danger" data-post="/order/refund_reject" data-id="<?=h($o->id)?>" data-prompt="拒绝原因（顾客能看到）">拒绝退款</button>
 </div>
 <?php endif; ?>
 <div class="card">

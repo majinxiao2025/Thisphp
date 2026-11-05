@@ -258,7 +258,7 @@ class clr_order extends controller
         if($reason === ''){
             $this->fail('请填写拒绝原因');
         }
-        $n = $this->db->update('order',"where id=$id and refund_status=1",['refund_status'=>3]);
+        $n = $this->db->update('order',"where id=$id and refund_status=1",['refund_status'=>3,'refund_reply'=>mb_substr($reason,0,100)]);
         if(!$n){
             $this->fail('退款申请不存在或已处理');
         }
