@@ -49,14 +49,16 @@ $config = (object)[
     ],
     //订单状态通知（小程序订阅消息，cls_notice）：在小程序后台「订阅消息」里选好模板后，把模板 id 和字段对应关系填在这里
     //data 的键是模板里的字段名（如 thing2、phrase3，后面的数字以模板详情为准），值里可以用：
-    //  {orderNo} 订单号  {shopName} 商家  {status} 状态（如 商家已接单）  {hint} 说明  {time} 状态变化时间  {amount} 实付金额  {items} 菜品  {remark} 备注
+    //  {orderNo} 订单号  {shopName} 商家  {status} 状态（如 商家已接单）  {hint} 说明  {time} 状态变化时间  {amount} 实付金额  {items} 菜品  {remark} 备注  {pickupCode} 取餐号  {pickupRemark} 取餐号加备注（如 取餐号12，不要香菜）
     //id 为空的状态不发；几种状态可以共用一个模板（同一个 id 只请求一次授权，一次授权只能发一条）
     'notice'=>(object)[
         //点通知打开哪个版本：formal 正式版、trial 体验版、developer 开发版
         'state'=>'formal',
         'kinds'=>[
-            //商家已接单（打印机出单自动接单或商家手动接单）：外卖接单成功通知，自取订单的备注前面加「到店自取，取餐号 x」
+            //外卖配送的订单商家已接单（打印机出单自动接单或商家手动接单）：外卖接单成功通知
             'accepted'=>['id'=>'dEZ-6ITh-nMBlH1YrfrRrSYJsvkwChIdpdijjmxDlWg','data'=>['thing1'=>'{shopName}','thing2'=>'{items}','character_string6'=>'{orderNo}','thing5'=>'{remark}']],
+            //到店自取的订单商家已接单：下单成功通知，没有取餐号字段，取餐号写在备注前面
+            'pickup'=>['id'=>'QTHV4Sp4tKEhhnX3n5qnus1U3wT_6HDwgGg3uQUa3VA','data'=>['thing22'=>'{shopName}','thing5'=>'{items}','amount12'=>'{amount}','character_string37'=>'{orderNo}','thing26'=>'{pickupRemark}']],
             //骑手已取餐，配送中：订单配送通知，送出时间是骑手取餐的时间，订单状态为「骑手配送中」
             'delivering'=>['id'=>'D_mD69AHnidWea2TalAD2mdQMw2MF_aWz1zOzCjp_qE','data'=>['thing1'=>'{shopName}','thing6'=>'{items}','time4'=>'{time}','phrase15'=>'{status}']],
             //已送达，或到店自取的订单商家确认已取餐：订单完成通知，订单状态为「订单已送达」或「已取餐」

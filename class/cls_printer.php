@@ -81,6 +81,42 @@ class cls_printer
     }
 
     /**
+     * 顾客在付款后 1 分钟内取消了已接单的订单（见 clr_order::cancel()）：给已经打出这单小票的打印机再打一张「订单已取消」，免得商家照着出餐
+     * 只打一次，失败只写日志，不重试
+     * @param cls_postgresql $db
+     * @param int $orderId
+     */
+    public function printCancel(cls_postgresql $db, int $orderId): void
+    {
+        if(!$this->xpyun->enabled()){
+            return;
+        }
+        $pre = $db->tablePre;
+        $o = $this->loadOrder($db,$orderId);
+        $printers = $db->fetch_object($db->query("select distinct p.sn from {$pre}print_job j join {$pre}printer p on p.id=j.printer_id "
+            ."where j.order_id=$orderId and j.status=1 and p.status=1 and p.sn<>''"));
+        if(!$o || !$printers){
+            return;
+        }
+        $serial = (int)$o->serial_no ? '#'.(int)$o->serial_no.' ' : '';
+        $t = '<C><B>'.$serial.'订单已取消</B><BR></C>';
+        $t .= '<C><B>请勿出餐</B><BR></C>';
+        $t .= '<C>'.self::text($o->shop_name).'<BR></C>';
+        $t .= str_repeat('-',self::WIDTH).'<BR>';
+        foreach ($o->items as $item){
+            $t .= self::row(self::text($item->name),'x'.(int)$item->count).'<BR>';
+        }
+        $t .= str_repeat('-',self::WIDTH).'<BR>';
+        $t .= '顾客付款后 1 分钟内取消，已全额退款<BR>';
+        $t .= '<C>订单号 '.$o->order_no.'<BR></C>';
+        foreach ($printers as $p){
+            $res = $this->xpyun->print($p->sn,$t,1,300,'qd-cancel-'.$orderId);
+            if(!$res['ok']){
+                error_log("[printer] 订单 $orderId 的取消小票发送失败: ".$res['msg']);
+            }
+        }
+    }
+    /**
      * 定时任务：确认缓存在芯烨云的小票打出来没有，放弃太久的任务，重试发送失败的、卡住的、没来得及立即打印的
      * @param cls_postgresql $db
      * @return int 本轮发送的任务数

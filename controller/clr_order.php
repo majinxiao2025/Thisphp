@@ -26,6 +26,10 @@ class clr_order extends controller
     private const REFUND_TEXT = [1=>'退款申请中',2=>'已退款',3=>'退款被拒绝'];
     //顾客在商家接单前取消已付款的订单，直接全额退款时记的退款原因
     private const USER_CANCEL_REASON = '顾客在商家接单前取消订单';
+    //付款后这么多秒内，商家已接单（打印机出单自动接单）的也可以直接取消、全额退款，不用申请；这段时间里不发订单通知（见 cls_notice）
+    public const FREE_CANCEL_SECONDS = 60;
+    //付款后 FREE_CANCEL_SECONDS 秒内取消已接单的订单时记的退款原因
+    private const QUICK_CANCEL_REASON = '顾客付款后 1 分钟内取消订单';
     //订单送达后多久内还可以申请退款（小时）
     private const REFUND_HOURS = 24;
     //投诉对象
@@ -475,7 +479,8 @@ class clr_order extends controller
      * 取消订单
      * - 还没付款的（待支付，或待接单但没有付款记录）：直接取消，微信那边也关单
      * - 已付款、商家还没接单的：取消并全额原路退款，没打出来的小票作废；微信没受理的留在总后台「退款单」里处理
-     * 商家接单后不能取消，只能申请退款（refund()）
+     * - 付款后 FREE_CANCEL_SECONDS 秒内、商家已接单（打印机出单自动接单）但骑手还没取餐的：同样取消并全额退款，再给商家打一张「订单已取消」的小票
+     * 其余商家接单后的不能取消，只能申请退款（refund()）
      * POST /order/cancel  {"orderNo": "订单号"}
      * 返回 {"refunded": 是否已经原路退款}
      */
@@ -493,16 +498,22 @@ class clr_order extends controller
             $this->echo_json(['refunded'=>false]);
             return;
         }
-        //已付款待接单：带 status=1 条件，和打印机自动接单、商家手动接单同时发生时只有一边成功
+        //已付款待接单，或付款后 FREE_CANCEL_SECONDS 秒内已接单的：带 status 条件，和打印机自动接单、商家手动接单、骑手取餐同时发生时只有一边成功
         $pre = $this->db->tablePre;
+        $quick = (int)$order->status === 2;
+        $where = $quick ? "status=2 and paid_at > now() - interval '".self::FREE_CANCEL_SECONDS." seconds'" : 'status=1';
         $res = $this->db->query("update {$pre}order set status=9,is_remind=0,canceled_at=now(),refund_status=1,refund_amount=pay_total,"
-            ."refund_reason='".self::USER_CANCEL_REASON."' where id=$order->id and status=1 and paid_at is not null and refund_status=0");
+            ."refund_reason='".($quick ? self::QUICK_CANCEL_REASON : self::USER_CANCEL_REASON)."' where id=$order->id and $where and paid_at is not null and refund_status=0");
         if(!$res || pg_affected_rows($res) !== 1){
             $this->echo_error('商家已接单，不能直接取消，可以申请退款');
         }
         $this->db->query("update {$pre}print_job set status=9,error='订单已取消',updated_at=now() where order_id=$order->id and status in (0,2,3,4)");
         cls_qindian::returnCoupon($this->db,(int)$order->id);
-        $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>'顾客在商家接单前取消订单，全额退款','operator'=>'顾客']);
+        $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>$quick ? '顾客付款后 1 分钟内取消订单（商家已接单），全额退款' : '顾客在商家接单前取消订单，全额退款','operator'=>'顾客']);
+        //小票已经打出来了，再打一张取消的，免得商家照着做
+        if($quick){
+            inClass('printer')->printCancel($this->db,(int)$order->id);
+        }
         $refunded = false;
         if(($order->pay_type ?? '') === 'wechat' && ($order->transaction_id ?? '') !== '' && $this->wxpay->enabled()
             && $this->wxpay->refund($order->order_no,(int)$order->pay_total,(int)$order->pay_total,'顾客取消订单')){
@@ -664,11 +675,11 @@ class clr_order extends controller
 
     /**
      * 订单状态通知用的订阅消息模板 id（最多 3 个），小程序提交订单时请用户授权；没配置时为空数组
-     * GET /order/templates
+     * GET /order/templates?take=pickup  take 为 pickup 时是到店自取订单的，不传是外卖配送的
      */
     public function templates(): void
     {
-        $this->echo_json(inClass('notice')->templateIds());
+        $this->echo_json(inClass('notice')->templateIds(get('take') === 'pickup' ? 'pickup' : 'delivery'));
     }
 
     /**
@@ -681,6 +692,17 @@ class clr_order extends controller
         $status = (int)$order->status;
         return $order->paid === 't' && (int)$order->refund_status === 0
             && (in_array($status,[2,3],true) || ($status === 4 && (int)($order->finished_ts ?? 0) > time() - self::REFUND_HOURS * 3600));
+    }
+
+    /**
+     * 付款后 FREE_CANCEL_SECONDS 秒内、商家已接单、骑手还没取餐的订单，可以直接取消全额退款
+     * @param object $order ORDER_FIELDS 查询结果
+     * @return bool
+     */
+    private function quickCancel(object $order): bool
+    {
+        return (int)$order->status === 2 && $order->paid === 't' && (int)$order->refund_status === 0
+            && (int)($order->paid_ts ?? 0) > time() - self::FREE_CANCEL_SECONDS;
     }
 
     /**
@@ -734,7 +756,7 @@ class clr_order extends controller
         ."to_char(o.created_at,'YYYY-MM-DD HH24:MI') as created_at,to_char(o.paid_at,'YYYY-MM-DD HH24:MI') as paid_at,"
         ."to_char(o.accepted_at,'YYYY-MM-DD HH24:MI') as accepted_at,to_char(o.picked_at,'YYYY-MM-DD HH24:MI') as picked_at,"
         ."to_char(o.finished_at,'YYYY-MM-DD HH24:MI') as finished_at,to_char(o.canceled_at,'YYYY-MM-DD HH24:MI') as canceled_at,"
-        ."o.pay_type,o.transaction_id,extract(epoch from o.finished_at)::bigint as finished_ts,"
+        ."o.pay_type,o.transaction_id,extract(epoch from o.finished_at)::bigint as finished_ts,extract(epoch from o.paid_at)::bigint as paid_ts,"
         ."o.take_type,o.serial_no,o.reduce_amount,o.coupon_amount,o.user_coupon_id,o.refund_items,o.refund_images,"
         ."cm.score as cm_score,cm.goods_score as cm_goods_score,cm.delivery_score as cm_delivery_score,cm.content as cm_content,cm.reply as cm_reply,cm.images as cm_images";
 
@@ -831,10 +853,10 @@ class clr_order extends controller
             'deliveryDay'=>cls_qindian::deliveryDay($order->delivery_at),
             //可以进行的操作
             'canPay'=>$status === 0 && $this->wxpay->enabled(),
-            //待接单的已付款订单取消时全额退款（cancel()）
-            'canCancel'=>$status === 0 || ($status === 1 && (!$paid || (int)$order->refund_status === 0)),
+            //待接单的已付款订单、付款后 1 分钟内已接单的订单取消时全额退款（cancel()）
+            'canCancel'=>$status === 0 || ($status === 1 && (!$paid || (int)$order->refund_status === 0)) || $this->quickCancel($order),
             'canRemind'=>in_array($status,[1,2,3],true) && (int)$order->remind_count < self::MAX_REMIND,
-            'canRefund'=>$this->canRefund($order),
+            'canRefund'=>$this->canRefund($order) && !$this->quickCancel($order),
             'canComment'=>$status === 4 && !isset($order->cm_score),
             //已结束（完成或取消）的订单可以从列表里删除
             'canDelete'=>in_array($status,[4,9],true),
