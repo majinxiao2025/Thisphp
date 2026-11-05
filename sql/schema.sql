@@ -160,6 +160,7 @@ create table qd_order (
     user_coupon_id int         not null default 0,  -- 用的红包 qd_user_coupon.id
     refund_items  jsonb        not null default '[]', -- 部分退款选的菜品，整单为空
     refund_images jsonb        not null default '[]', -- 退款凭证图片
+    refund_reply  varchar(100) not null default '', -- 拒绝退款的原因（商家或平台填写），顾客端显示
     user_deleted  smallint     not null default 0   -- 1 顾客删除了（小程序不再显示）
 );
 create index on qd_order (user_id, created_at desc);

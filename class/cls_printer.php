@@ -81,6 +81,56 @@ class cls_printer
     }
 
     /**
+     * 顾客申请退款（见 clr_order::refund()）：给本店启用中的打印机打一张提醒，请商家到商户后台处理，印上商户后台网址和这单的二维码
+     * 只打一次，失败只写日志，不重试
+     * @param cls_postgresql $db
+     * @param int $orderId
+     * @param int $amount 申请退款金额（分）
+     * @param string $reason 退款原因
+     */
+    public function printRefund(cls_postgresql $db, int $orderId, int $amount, string $reason): void
+    {
+        if(!$this->xpyun->enabled()){
+            return;
+        }
+        $o = $this->loadOrder($db,$orderId);
+        if(!$o){
+            return;
+        }
+        $printers = $db->fetch_object($db->query("select p.sn from {$db->tablePre}printer p join {$db->tablePre}order o on o.shop_id=p.store_id "
+            ."where o.id=$orderId and p.status=1 and p.brand='xinye' and p.sn<>''"));
+        if(!$printers){
+            return;
+        }
+        $url = rtrim((string)($GLOBALS['config']->shop_admin_url ?? ''),'/');
+        $line = str_repeat('-',self::WIDTH).'<BR>';
+        $serial = (int)$o->serial_no ? '#'.(int)$o->serial_no.' ' : '';
+        $t = '<C><B>'.$serial.'顾客申请退款</B><BR></C>';
+        $t .= '<C>'.self::text($o->shop_name).'<BR></C>';
+        $t .= $line;
+        $t .= '<BOLD>'.self::row('申请退款',self::yuan($amount)).'</BOLD><BR>';
+        $t .= '原因：'.self::text($reason).'<BR>';
+        $t .= $line;
+        foreach ($o->items as $item){
+            $t .= self::row(self::text($item->name),'x'.(int)$item->count).'<BR>';
+        }
+        $t .= $line;
+        $t .= '<B>请在商家端处理</B><BR>';
+        $t .= '同意后原路退回顾客，不处理顾客会一直等待<BR>';
+        if($url !== ''){
+            $t .= '商家端：'.$url.'<BR>';
+            $t .= '<QRCODE s=8 e=L l=center>'.$url.'/order/detail?id='.$orderId.'</QRCODE><BR>';
+            $t .= '<C>扫码打开这单的退款申请<BR></C>';
+        }
+        $t .= '<C>订单号 '.$o->order_no.'<BR></C>';
+        foreach ($printers as $p){
+            $res = $this->xpyun->print($p->sn,$t,1,3600,'qd-refund-'.$orderId);
+            if(!$res['ok']){
+                error_log("[printer] 订单 $orderId 的退款提醒小票发送失败: ".$res['msg']);
+            }
+        }
+    }
+    /**
      * 顾客在付款后 1 分钟内取消了已接单的订单（见 clr_order::cancel()）：给已经打出这单小票的打印机再打一张「订单已取消」，免得商家照着出餐
      * 只打一次，失败只写日志，不重试
      * @param cls_postgresql $db

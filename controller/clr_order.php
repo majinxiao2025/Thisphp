@@ -526,7 +526,7 @@ class clr_order extends controller
     /**
      * 申请退款：商家已接单、配送中，或送达 REFUND_HOURS 小时内的已付款订单，每单只能申请一次
      * 可以只退部分菜品：items 为空或选了全部菜品时整单退（含配送费）；部分退款按菜品金额扣掉满减、红包的分摊，不退配送费
-     * 记为「退款申请中」，由总后台「退款单」同意（原路退款）或拒绝
+     * 记为「退款申请中」，给商家的打印机打一张提醒小票，由商家在商户后台（或平台在代理后台「退款单」）同意（原路退款）或拒绝
      * POST /order/refund  {"orderNo": "订单号", "reason": "退款原因", "items": [{"id": 订单明细 id, "count": 份数}], "images": [图片地址]}
      * 返回 {"amount": 申请退款金额(分)}
      */
@@ -580,6 +580,8 @@ class clr_order extends controller
         }
         $what = $whole ? '整单' : implode('、',array_map(fn($i)=>$i['name'].($i['spec'] !== '' ? '('.$i['spec'].')' : '').'x'.$i['count'],$refundItems));
         $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>mb_substr("顾客申请退款 ¥".number_format($amount / 100,2,'.','')."（{$what}）：$reason",0,255),'operator'=>'顾客']);
+        //给商家打一张提醒，请商家在商户后台同意或拒绝
+        inClass('printer')->printRefund($this->db,(int)$order->id,$amount,$reason);
         $this->echo_json(['amount'=>$amount]);
     }
 
@@ -757,7 +759,7 @@ class clr_order extends controller
         ."to_char(o.accepted_at,'YYYY-MM-DD HH24:MI') as accepted_at,to_char(o.picked_at,'YYYY-MM-DD HH24:MI') as picked_at,"
         ."to_char(o.finished_at,'YYYY-MM-DD HH24:MI') as finished_at,to_char(o.canceled_at,'YYYY-MM-DD HH24:MI') as canceled_at,"
         ."o.pay_type,o.transaction_id,extract(epoch from o.finished_at)::bigint as finished_ts,extract(epoch from o.paid_at)::bigint as paid_ts,"
-        ."o.take_type,o.serial_no,o.reduce_amount,o.coupon_amount,o.user_coupon_id,o.refund_items,o.refund_images,"
+        ."o.take_type,o.serial_no,o.reduce_amount,o.coupon_amount,o.user_coupon_id,o.refund_items,o.refund_images,o.refund_reply,"
         ."cm.score as cm_score,cm.goods_score as cm_goods_score,cm.delivery_score as cm_delivery_score,cm.content as cm_content,cm.reply as cm_reply,cm.images as cm_images";
 
     private function orderFrom(): string
@@ -874,6 +876,7 @@ class clr_order extends controller
                 'refundImages'=>is_array($order->refund_images ?? null) ? $order->refund_images : [],
                 'canComplain'=>$paid,
                 'refundAmount'=>(int)$order->refund_amount,
+                'refundReply'=>(string)($order->refund_reply ?? ''), //拒绝退款的原因，退款被拒绝时显示
                 'shopPhone'=>$order->shop_phone ?? '',
                 'address'=>[
                     'buildingName'=>$order->building_name,

@@ -89,6 +89,8 @@ $config = (object)[
         //下单后多少分钟内未支付自动取消，微信那边同时不再接受支付
         'unpaid_minutes'=>15,
     ],
+    //商户后台地址：顾客申请退款时打印的提醒小票上印这个网址和订单的二维码（cls_printer::printRefund()）
+    'shop_admin_url'=>'https://shop.qindian.link',
     //芯烨云打印：付款成功后给商户的打印机打骑手联（cls_printer）；UserKEY 只放 config.local.php
     'xpyun'=>(object)[
         //芯烨云开放平台的开发者账号（原站用的是 3349855400@qq.com，打印机要添加到本账号下才能打印）
