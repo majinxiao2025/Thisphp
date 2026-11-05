@@ -57,8 +57,8 @@ $config = (object)[
         'kinds'=>[
             //商家已接单（打印机出单自动接单或商家手动接单）：外卖接单成功通知，自取订单的备注前面加「到店自取，取餐号 x」
             'accepted'=>['id'=>'dEZ-6ITh-nMBlH1YrfrRrSYJsvkwChIdpdijjmxDlWg','data'=>['thing1'=>'{shopName}','thing2'=>'{items}','character_string6'=>'{orderNo}','thing5'=>'{remark}']],
-            //骑手已取餐，配送中（没有模板，不发）
-            'delivering'=>['id'=>'','data'=>[]],
+            //骑手已取餐，配送中：订单配送通知，送出时间是骑手取餐的时间，订单状态为「骑手配送中」
+            'delivering'=>['id'=>'D_mD69AHnidWea2TalAD2mdQMw2MF_aWz1zOzCjp_qE','data'=>['thing1'=>'{shopName}','thing6'=>'{items}','time4'=>'{time}','phrase15'=>'{status}']],
             //已送达，或到店自取的订单商家确认已取餐：订单完成通知，订单状态为「订单已送达」或「已取餐」
             'done'=>['id'=>'A_VDfVHc-Tubz0ZQAetu2Ww7bJTL15fDz88CjHsVKj8','data'=>['thing1'=>'{shopName}','thing9'=>'{items}','character_string2'=>'{orderNo}','phrase14'=>'{status}','date7'=>'{time}']],
             //已付款后取消（顾客取消、商家拒单、打印失败自动拒单、后台取消）（没有模板，不发）
