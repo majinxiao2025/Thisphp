@@ -6,10 +6,12 @@
  */
 class clr_account extends controller
 {
+    private int $sid;
+
     public function __construct()
     {
         parent::__construct();
-        $this->user();
+        $this->sid = $this->user()->shop->id;
         $this->data->tab = 'account';
     }
 
