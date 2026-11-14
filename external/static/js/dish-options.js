@@ -1,6 +1,7 @@
 /**
  * 菜品规格/口味编辑器：把 <div data-dish-options="隐藏输入框 id"> 渲染成可增删的分组和选项
  * 隐藏输入框里存 JSON：[{"name":"份量","multi":false,"required":true,"items":[{"name":"大份","price":300}]}]，price 为加价（分）
+ * 可多选的分组另有 min / max：最少、最多选几个（0 不限，如双拼「任选 1 款」1~1），后台保存时再按选项数校正
  * 每次修改都同步到隐藏输入框，表单提交时直接带上；编辑器自己的输入框没有 name，不会被提交
  * 商户后台 shop_admin 里有一份相同的文件，改的时候两边一起改
  * 2026-10-31
@@ -31,7 +32,14 @@
                 var items = g.items.filter(function (i) { return i.name.trim() !== ''; }).map(function (i) {
                     return {name: i.name.trim(), price: Math.max(0, Math.round((parseFloat(i.yuan) || 0) * 100))};
                 });
-                if (g.name.trim() !== '' && items.length) out.push({name: g.name.trim(), multi: g.multi, required: g.required, items: items});
+                if (g.name.trim() === '' || !items.length) return;
+                var group = {name: g.name.trim(), multi: g.multi, required: g.required};
+                if (g.multi) {
+                    group.min = Math.max(0, parseInt(g.min, 10) || 0);
+                    group.max = Math.max(0, parseInt(g.max, 10) || 0);
+                }
+                group.items = items;
+                out.push(group);
             });
             input.value = JSON.stringify(out);
         }
@@ -41,6 +49,8 @@
             g.items = (g.items || []).map(function (i) { return {name: i.name, yuan: i.price ? (i.price / 100).toString() : ''}; });
             g.multi = !!g.multi;
             g.required = !!g.required;
+            g.min = g.min ? String(g.min) : '';
+            g.max = g.max ? String(g.max) : '';
         });
 
         function render() {
@@ -49,7 +59,12 @@
                 var name = el('input', {value: g.name, placeholder: '分组名，如 份量、辣度、加料', maxlength: '20', style: 'width:200px'});
                 name.addEventListener('input', function () { g.name = name.value; sync(); });
                 var multi = el('input', {type: 'checkbox', checked: g.multi});
-                multi.addEventListener('change', function () { g.multi = multi.checked; sync(); });
+                //切换多选时重画，显示或隐藏「最少/最多」
+                multi.addEventListener('change', function () { g.multi = multi.checked; render(); sync(); });
+                var min = el('input', {value: g.min, type: 'number', min: '0', max: '20', placeholder: '不限', style: 'width:60px', 'aria-label': '最少选几个'});
+                min.addEventListener('input', function () { g.min = min.value; sync(); });
+                var max = el('input', {value: g.max, type: 'number', min: '0', max: '20', placeholder: '不限', style: 'width:60px', 'aria-label': '最多选几个'});
+                max.addEventListener('input', function () { g.max = max.value; sync(); });
                 var required = el('input', {type: 'checkbox', checked: g.required});
                 required.addEventListener('change', function () { g.required = required.checked; sync(); });
                 var del = el('button', {type: 'button', 'class': 'link danger', text: '删除分组'});
@@ -73,6 +88,7 @@
                         name,
                         el('label', {}, [multi, document.createTextNode(' 可多选')]),
                         el('label', {}, [required, document.createTextNode(' 必选')]),
+                        g.multi ? el('span', {}, [document.createTextNode(' 最少选 '), min, document.createTextNode(' 最多选 '), max, document.createTextNode(' 个 ')]) : document.createTextNode(''),
                         del
                     ]),
                     rows,
