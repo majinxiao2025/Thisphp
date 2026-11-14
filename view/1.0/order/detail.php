@@ -38,6 +38,7 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
     </table>
     <div class="kv" style="margin-top:12px">
         <div><span>商品金额</span>¥<?=h($y($o->items_total))?></div>
+        <?php if((int)($o->box_fee ?? 0)): ?><div><span>餐盒费</span>¥<?=h($y($o->box_fee))?></div><?php endif; ?>
         <div><span>配送费</span>¥<?=h($y($o->delivery_fee))?></div>
         <?php if((int)($o->reduce_amount ?? 0) || (int)($o->coupon_amount ?? 0)): ?><div><span>满减 / 红包（商户承担）</span>-¥<?=h($y($o->reduce_amount ?? 0))?> / -¥<?=h($y($o->coupon_amount ?? 0))?></div><?php endif; ?>
         <div><span>顾客实际支付</span><b>¥<?=h($y($o->pay_total))?></b></div>

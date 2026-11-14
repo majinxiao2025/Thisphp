@@ -134,7 +134,7 @@ class cls_account
     {
         $db->query('BEGIN');
         //qd_order 金额单位是分，入账前换算成元
-        $q = $db->query("select id,order_no,type,shop_id,deliveryer_id,status,paid_at,refund_status,refund_amount,is_settled,items_total,delivery_fee,pay_total,store_income,deliveryer_fee,
+        $q = $db->query("select id,order_no,type,shop_id,deliveryer_id,status,paid_at,refund_status,refund_amount,is_settled,items_total,box_fee,delivery_fee,pay_total,store_income,deliveryer_fee,
             agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee as agent_income
             from qd_order where id=$orderId for update");
         $o = $q ? pg_fetch_object($q) : null;
@@ -185,7 +185,7 @@ class cls_account
     /**
      * 外卖单的分账金额（单位分），按总后台「商户批量设置」「配送员批量设置」写在商户、配送员上的设置计算，没设置的用默认值
      * - 平台抽佣 agent_fee：商户佣金设置，按商品金额百分比或每单固定金额，不低于最低抽成，不超过商品金额
-     *   （顾客端没有餐盒费、包装费；抽成项目勾了配送费时，店内配送模式的配送费也参与百分比抽成）
+     *   （抽成项目勾了餐盒费时餐盒费也参与百分比抽成；顾客端没有包装费；勾了配送费时，店内配送模式的配送费也参与百分比抽成）
      * - 平台配送费收入 agent_delivery_income：平台配送模式下顾客付的配送费，加上商家额外承担的配送费；店内配送模式配送费归商户
      * - 配送员配送费 deliveryer_fee：配送员的「平台给配送员每单支付金额」，加上商户设置里平台额外补贴配送员的金额；
      *   没设置的按订单配送费提成 100%（配送费归骑手，2026-11-01）
@@ -223,12 +223,17 @@ class cls_account
             if(in_array('goods',$chosen,true)){
                 $base += $items;
             }
+            if(in_array('box',$chosen,true)){
+                $base += (int)($o->box_fee ?? 0);
+            }
             if($storeDelivers && in_array('delivery',$chosen,true)){
                 $base += $delivery;
             }
             $commission = (int)round($base * (float)($ss['commission_rate'] ?? 0) / 100);
         }
-        $commission = min($items,max($commission,$fen($ss['commission_min'] ?? 0)));
+        //不超过参与抽成的金额：商品金额，抽成项目勾了餐盒费时再加上餐盒费
+        $cap = $items + (in_array('box',(array)($ss['commission_items'] ?? ['goods']),true) ? (int)($o->box_fee ?? 0) : 0);
+        $commission = min($cap,max($commission,$fen($ss['commission_min'] ?? 0)));
 
         //平台配送费收入
         $deliveryIncome = ($storeDelivers ? 0 : $delivery) + $fen($ss['store_extra_fee'] ?? 0);

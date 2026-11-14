@@ -86,7 +86,7 @@ $radio = function(string $name, array $opts) use ($f){
             <?php foreach ($this->data->items[$o->id] ?? [] as $g): ?>
                 <tr><td><?=h($g->name)?><?=($g->spec ?? '')!=='' ? ' <span class="muted">('.h($g->spec).')</span>' : ''?></td><td><?=h($g->count)?> × ¥<?=h($y($g->price))?></td><td>¥<?=h($y($g->count*$g->price))?></td></tr>
             <?php endforeach; ?>
-            <tr class="muted"><td>商品 ¥<?=h($y($o->items_total))?> · 配送费 ¥<?=h($y($o->delivery_fee))?><?php if((int)($o->reduce_amount ?? 0) || (int)($o->coupon_amount ?? 0)): ?> · 满减 -¥<?=h($y($o->reduce_amount))?> · 红包 -¥<?=h($y($o->coupon_amount))?><?php endif; ?></td>
+            <tr class="muted"><td>商品 ¥<?=h($y($o->items_total))?><?php if((int)($o->box_fee ?? 0)): ?> · 餐盒费 ¥<?=h($y($o->box_fee))?><?php endif; ?> · 配送费 ¥<?=h($y($o->delivery_fee))?><?php if((int)($o->reduce_amount ?? 0) || (int)($o->coupon_amount ?? 0)): ?> · 满减 -¥<?=h($y($o->reduce_amount))?> · 红包 -¥<?=h($y($o->coupon_amount))?><?php endif; ?></td>
                 <td>顾客实际支付 <b>¥<?=h($y($o->pay_total))?></b></td><td>商户收入 ¥<?=h($y($o->store_income))?></td></tr>
         </table>
         <div class="ops">

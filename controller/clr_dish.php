@@ -98,6 +98,8 @@ class clr_dish extends controller
             'options'=>json_encode(self::options($_POST['options'] ?? ''),JSON_UNESCAPED_UNICODE),
             //打折促销价：不填表示不促销（商户后台也能设置）
             'promo_price'=>trim((string)($_POST['promo_price'] ?? '')) === '' ? null : cls_order::cents($this->money('promo_price')),
+            //餐盒费：每份收一次（商户后台也能改）
+            'box_fee'=>max(0,cls_order::cents($this->money('box_fee'))),
         ];
         if($data['name'] === ''){
             $this->fail('请填写菜品名称');

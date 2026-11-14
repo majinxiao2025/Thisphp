@@ -83,6 +83,8 @@ class clr_merchant extends controller
             'close_time'=>$this->str('close_time',5),
             //配送费只在「应用 → 骑手 → 一单多餐费」设置，启用时由数据库触发器同步到 qd_shop.delivery_fee（sql/batch20）
             'min_order'=>cls_order::cents($this->money('min_order')),
+            //每单固定的餐盒费，和菜品的餐盒费相加（商户后台也能改）
+            'box_fee'=>max(0,cls_order::cents($this->money('box_fee'))),
             'avg_price'=>cls_order::cents($this->money('avg_price')),
             'monthly_sales'=>max(0,$this->int('monthly_sales')),
             'sort'=>$this->int('sort'),
@@ -591,7 +593,7 @@ class clr_merchant extends controller
         return $this->db->rows('select s.id,s.school_id,s.name,s.logo,s.monthly_sales,s.canteen,s.floor,s.tags,
                 to_char(s.open_time,\'HH24:MI\') as open_time,to_char(s.close_time,\'HH24:MI\') as close_time,
                 round(s.delivery_fee/100.0,2) as delivery_fee,round(s.min_order/100.0,2) as min_order,round(s.avg_price/100.0,2) as avg_price,
-                s.is_open::int as is_open,s.sort,s.status as shop_status,s.description,s.notice,s.notice_on,s.delivery_minutes,
+                round(s.box_fee/100.0,2) as box_fee,s.is_open::int as is_open,s.sort,s.status as shop_status,s.description,s.notice,s.notice_on,s.delivery_minutes,
                 s.full_reduce,s.pickup_allowed,s.pickup_on,
                 x.address,x.phone,x.circle_id,x.salesman,x.cate_main,x.cate_sub,x.tag,x.is_show,x.show_sales,x.is_recommend,x.is_top,x.is_brand,x.is_dinein,x.hot,
                 x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
