@@ -80,6 +80,7 @@ class clr_dish extends controller
             //餐盒费（每份）：留空按店铺资料里的，填 0 不收
             'box_fee'=>trim((string)($_POST['box_fee'] ?? '')) === '' ? null : self::cents($this->money('box_fee')),
         ];
+        $data += $this->extraFields();
         if($data['name'] === ''){
             $this->fail('请填写菜品名称');
         }
@@ -225,9 +226,76 @@ class clr_dish extends controller
             }
             $name = mb_substr(trim((string)($group['name'] ?? '')),0,20);
             if($name !== '' && $items){
-                $groups[] = ['name'=>$name,'multi'=>!empty($group['multi']),'required'=>!empty($group['required']),'items'=>$items];
+                //可多选的分组：min 最少、max 最多选几个（0 不限，不超过选项数），设了最少的就是必选；规则同 api 的 cls_qindian::groupLimits()
+                $multi = !empty($group['multi']);
+                $max = $multi ? max(0,min(count($items),(int)($group['max'] ?? 0))) : 1;
+                $min = $multi ? max(0,min($max ?: count($items),(int)($group['min'] ?? 0))) : 0;
+                $groups[] = ['name'=>$name,'multi'=>$multi,'required'=>!empty($group['required']) || $min > 0]
+                    + ($multi ? ['min'=>$min,'max'=>$max] : []) + ['items'=>$items];
             }
         }
         return $groups;
+    }
+
+    /**
+     * 菜品的下单限制、可售时间段和展示字段（batch28，补齐原系统的菜品功能），代理后台和商户后台的菜品编辑一致
+     * 可售时间段填「06:00-10:00, 16:00-20:00」，留空为不限；更多图片是表单里的 images[]
+     * @return array 要写进 qd_dish 的字段
+     */
+    private function extraFields(): array
+    {
+        $min = max(1,min(99,$this->int('min_buy') ?: 1));
+        $max = max(0,min(99,$this->int('max_buy')));
+        if($max > 0 && $max < $min){
+            $this->fail('每单限购不能少于起购份数');
+        }
+        $periods = [];
+        foreach (preg_split('/[,，;；\s]+/u',$this->str('sale_periods',200),-1,PREG_SPLIT_NO_EMPTY) as $part){
+            if(!preg_match('/^(\d{1,2})[:：](\d{2})[-~至到](\d{1,2})[:：](\d{2})$/u',$part,$m) || (int)$m[1] > 23 || (int)$m[3] > 23 || (int)$m[2] > 59 || (int)$m[4] > 59){
+                $this->fail("可售时间段格式不对：$part（应写成 06:00-10:00）");
+            }
+            $start = sprintf('%02d:%02d',$m[1],$m[2]);
+            $end = sprintf('%02d:%02d',$m[3],$m[4]);
+            if($start === $end){
+                $this->fail("可售时间段的开始和结束不能一样：$part");
+            }
+            $periods[] = ['start'=>$start,'end'=>$end];
+        }
+        if(count($periods) > 5){
+            $this->fail('可售时间段最多 5 段');
+        }
+        $images = [];
+        foreach ((array)($_POST['images'] ?? []) as $url){
+            $url = is_string($url) ? trim($url) : '';
+            if($url === ''){
+                continue;
+            }
+            if(mb_strlen($url) > 255 || !preg_match('#^(https?://|/)[^\s"<>,{}]*$#',$url)){
+                $this->fail('更多图片的地址需以 http(s):// 或 / 开头');
+            }
+            $images[] = $url;
+        }
+        return [
+            'min_buy'=>$min,
+            'max_buy'=>$max,
+            'not_alone'=>$this->int('not_alone') ? 1 : 0,
+            //jsonb 字段要传 JSON 字符串，传数组会被转成 PG 数组
+            'sale_periods'=>json_encode($periods),
+            'tag'=>$this->str('tag',4),
+            'unit'=>$this->str('unit',4),
+            'hidden'=>$this->int('hidden') ? 1 : 0,
+            'detail'=>$this->str('detail',1000),
+            'images'=>array_slice($images,0,6),
+        ];
+    }
+
+    /**
+     * 可售时间段 → 编辑框里的文字「06:00-10:00, 16:00-20:00」
+     * @param mixed $periods qd_dish.sale_periods 解析出来的数组
+     * @return string
+     */
+    public static function periodsText(mixed $periods): string
+    {
+        return implode(', ',array_map(fn($p)=>((array)$p)['start'].'-'.((array)$p)['end'],is_array($periods) ? $periods : []));
     }
 }

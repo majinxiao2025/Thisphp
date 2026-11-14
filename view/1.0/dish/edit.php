@@ -29,11 +29,29 @@ $r = $this->data->row; $cat = $r ? (int)$r->category_id : $this->data->cat;
         <div class="row"><span>规格/口味 <span class="muted">选填</span></span><div>
             <input type="hidden" name="options" id="dish-options" value="<?=h(json_encode($r->options ?? [],JSON_UNESCAPED_UNICODE))?>">
             <div data-dish-options="dish-options"></div>
-            <p class="muted small">如 份量（小份/大份 +3 元）、辣度（不辣/微辣）、加料（可多选：加蛋 +1 元）。顾客选的规格会印在小票上。</p>
+            <p class="muted small">如 份量（小份/大份 +3 元）、辣度（不辣/微辣）、加料（可多选：加蛋 +1 元，可限定最少、最多选几个，如双拼「任选 1 款」最少 1 最多 1）。顾客选的规格会印在小票上。</p>
         </div></div>
         <label class="row"><span>每日限量 <span class="muted">0 为不限</span></span><input name="daily_limit" type="number" inputmode="numeric" min="0" value="<?=h($r->daily_limit ?? 0)?>"></label>
+        <?php $imgs = is_array($r->images ?? null) ? array_values($r->images) : []; ?>
+        <div class="two">
+            <label class="row"><span>起购份数</span><input name="min_buy" type="number" inputmode="numeric" min="1" max="99" value="<?=h($r->min_buy ?? 1)?>"></label>
+            <label class="row"><span>每单限购 <span class="muted">0 为不限</span></span><input name="max_buy" type="number" inputmode="numeric" min="0" max="99" value="<?=h($r->max_buy ?? 0)?>"></label>
+        </div>
+        <label class="row"><span>可售时间段 <span class="muted">留空为全天</span></span><input name="sale_periods" value="<?=h(clr_dish::periodsText($r->sale_periods ?? []))?>" maxlength="200" placeholder="如 06:00-10:00, 16:00-20:00"></label>
+        <div class="two">
+            <label class="row"><span>标签 <span class="muted">如 热卖、新品</span></span><input name="tag" value="<?=h($r->tag ?? '')?>" maxlength="4"></label>
+            <label class="row"><span>单位 <span class="muted">如 份、碗、杯</span></span><input name="unit" value="<?=h($r->unit ?? '')?>" maxlength="4"></label>
+        </div>
+        <div class="row"><span>更多图片 <span class="muted">顾客点图片时左右滑动看</span></span><div>
+            <?php for ($i = 0; $i < 6; $i++): ?>
+            <div class="upload-row" style="margin-bottom:6px"><input name="images[]" id="dish-img-<?=$i?>" data-preview value="<?=h($imgs[$i] ?? '')?>" maxlength="255" placeholder="第 <?=$i + 2?> 张图，点右边上传" aria-label="更多图片 <?=$i + 1?>"><button type="button" class="btn sm" data-upload="dish" data-target="dish-img-<?=$i?>">上传</button></div>
+            <?php endfor; ?>
+        </div></div>
+        <label class="row"><span>商品详情 <span class="muted">选填</span></span><textarea name="detail" rows="3" maxlength="1000" placeholder="如 食材、做法、分量说明"><?=h($r->detail ?? '')?></textarea></label>
         <div class="row"><span>状态</span><div class="checks">
             <label><input type="checkbox" name="status" value="1" <?=(int)($r->status ?? 1)===1?'checked':''?>> 上架在售</label>
+            <label><input type="checkbox" name="not_alone" value="1" <?=(int)($r->not_alone ?? 0)===1?'checked':''?>> 单点不送 <span class="muted">（如米饭、饮料：只点这类菜不能下单）</span></label>
+            <label><input type="checkbox" name="hidden" value="1" <?=(int)($r->hidden ?? 0)===1?'checked':''?>> 在点餐页隐藏 <span class="muted">（顾客看不到，也不能下单）</span></label>
             <label><input type="checkbox" name="shop_recommend" value="1" <?=(int)($r->shop_recommend ?? 0)===1?'checked':''?>> 店内推荐 <span class="muted">（小程序首页本店下面优先显示，标「推荐」）</span></label>
         </div></div>
         <?php if((int)($r->free_delivery ?? 0)===1): ?><p class="muted small">此菜品由平台设为「免配送费」</p><?php endif; ?>
