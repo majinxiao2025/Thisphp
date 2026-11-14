@@ -169,9 +169,11 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
   var store = {get:function(k){try{return localStorage.getItem(k);}catch(e){return null;}},set:function(k,v){try{localStorage.setItem(k,v);}catch(e){}}};
 
   // ---------- 时钟 ----------
+  var liveOk = false; // 最近一次取数据成功：右上角「实时」时间跟着时钟每秒走；取数据失败时显示失败次数
   function tick(){
     var d = new Date(), p = function(n){return n<10?'0'+n:n;};
     $('clock').textContent = p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+    if(liveOk) $('liveText').textContent = '实时 · '+$('clock').textContent;
     $('date').textContent = d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' 周'+'日一二三四五六'[d.getDay()];
   }
   tick(); setInterval(tick,1000);
@@ -388,7 +390,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
       var res; try{ res = JSON.parse(xhr.responseText); }catch(e){ res = null; }
       if(!res || res.result !== 'success'){ return fail(); }
       fails = 0; bannerLocal = '';
-      $('liveDot').classList.remove('bad'); $('liveText').textContent = '实时 · '+res.data.now.slice(11);
+      $('liveDot').classList.remove('bad'); liveOk = true; $('liveText').textContent = '实时 · '+$('clock').textContent;
       var d = res.data;
       [function(){drawKpi(d.kpi);},function(){drawStatus(d.status);},function(){drawTrend(d.trend);},function(){drawShops(d.shops);},
        function(){drawRecent(d.recent);},function(){drawServer(d.server);},function(){drawPrinters(d.printers);},function(){drawAlerts(d.alerts);}]
@@ -400,6 +402,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
   }
   function fail(){
     fails++;
+    liveOk = false;
     $('liveDot').classList.add('bad'); $('liveText').textContent = '连接失败 ×'+fails;
     // 连着失败 2 次（约 20 秒）才报，避免网络抖一下就报警
     if(fails >= 2){
