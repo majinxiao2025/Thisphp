@@ -4,6 +4,7 @@
  * 不在菜单里放入口，直接访问 /monitor；只有登录的超级管理员能看
  * 页面每 10 秒调 /monitor/data 取一次数据；告警只在页面上提示（标红、闪烁，可开声音）
  * CPU 使用率、网速由页面用两次取到的累计值相减算出，服务器上不用另装采集程序
+ * 小程序访问来自 qd_visit（batch29）：kind 1 打开（每次冷启动进首页记一次）、2 进店，由 api 写入
  * 2026-11-14
  */
 class clr_monitor extends controller
@@ -36,6 +37,8 @@ class clr_monitor extends controller
             'trend'=>$this->trend(),
             'shops'=>$this->shopRank(),
             'recent'=>$this->recent(),
+            'visits'=>$this->visits(),
+            'visitors'=>$this->visitors(),
             'printers'=>$printers,
             'server'=>$server,
         ];
@@ -104,7 +107,7 @@ class clr_monitor extends controller
         $rows = $this->db->rows("select v.d,floor(extract(epoch from o.paid_at - (current_date - v.d)::timestamptz)/600)::int as b,count(*) as n
             from qd_order o join (values (0),(1),(7)) v(d) on o.paid_at >= (current_date - v.d)::timestamptz and o.paid_at < (current_date - v.d + 1)::timestamptz
             group by 1,2");
-        $out = ['today'=>array_fill(0,144,0),'yesterday'=>array_fill(0,144,0),'lastWeek'=>array_fill(0,144,0)];
+        $out = ['today'=>array_fill(0,144,0),'yesterday'=>array_fill(0,144,0),'lastWeek'=>array_fill(0,144,0),'opens'=>array_fill(0,144,0)];
         $keys = [0=>'today',1=>'yesterday',7=>'lastWeek'];
         foreach ($rows as $r){
             $b = (int)$r->b;
@@ -112,20 +115,71 @@ class clr_monitor extends controller
                 $out[$keys[(int)$r->d]][$b] = (int)$r->n;
             }
         }
+        //今天每 10 分钟小程序打开次数
+        foreach ($this->db->rows("select floor(extract(epoch from created_at - current_date::timestamptz)/600)::int as b,count(*) as n
+            from qd_visit where kind=1 and created_at >= current_date group by 1") as $r){
+            $b = (int)$r->b;
+            if($b >= 0 && $b < 144){
+                $out['opens'][$b] = (int)$r->n;
+            }
+        }
         //今天还没到的时间不画
         $nowB = intdiv((int)date('G') * 60 + (int)date('i'),10);
         $out['today'] = array_slice($out['today'],0,$nowB + 1);
+        $out['opens'] = array_slice($out['opens'],0,$nowB + 1);
         return $out;
     }
 
     /**
-     * 今日商家排行（不含已取消）
+     * 今日商家排行：进店人数（小程序进菜单页的不同用户）和下单数（不含已取消），按进店人数、下单数排
+     * 进店多、下单少的店一眼能看出来
      */
     private function shopRank(): array
     {
-        $rows = $this->db->rows("select s.name,count(*) as n,sum(o.pay_total) as amount from qd_order o join qd_shop s on s.id=o.shop_id
-            where o.paid_at >= current_date and o.status<>9 group by s.id,s.name order by n desc,amount desc limit 10");
-        return array_map(fn($r)=>['name'=>$r->name,'n'=>(int)$r->n,'amount'=>(int)$r->amount],$rows);
+        $rows = $this->db->rows("with v as (select shop_id,count(*) as n,count(distinct user_id) filter (where user_id>0) as u
+                from qd_visit where kind=2 and created_at >= current_date group by shop_id),
+            o as (select shop_id,count(*) as n,sum(pay_total) as amount from qd_order where paid_at >= current_date and status<>9 group by shop_id)
+            select s.name,coalesce(v.n,0) as visits,coalesce(v.u,0) as users,coalesce(o.n,0) as n,coalesce(o.amount,0) as amount
+            from qd_shop s left join v on v.shop_id=s.id left join o on o.shop_id=s.id
+            where coalesce(v.n,0) + coalesce(o.n,0) > 0 order by users desc,n desc,amount desc limit 10");
+        return array_map(fn($r)=>['name'=>$r->name,'visits'=>(int)$r->visits,'users'=>(int)$r->users,'n'=>(int)$r->n,'amount'=>(int)$r->amount],$rows);
+    }
+
+    /**
+     * 小程序访问：今日打开次数、访问人数（打开或进店的不同用户），和昨天同一时刻比；当前在线（最近 5 分钟有打开或进店的人）；今日进店次数
+     */
+    private function visits(): array
+    {
+        $y = "created_at >= current_date - 1 and created_at < now() - interval '1 day'";
+        $r = $this->db->rows("select
+            count(*) filter (where kind=1 and created_at >= current_date) as opens,
+            count(*) filter (where kind=1 and $y) as opens_y,
+            count(distinct user_id) filter (where user_id>0 and created_at >= current_date) as users,
+            count(distinct user_id) filter (where user_id>0 and $y) as users_y,
+            count(distinct user_id) filter (where user_id>0 and created_at >= now() - interval '5 minutes') as online,
+            count(*) filter (where kind=2 and created_at >= current_date) as shop_visits
+            from qd_visit where created_at >= current_date - 1")[0] ?? null;
+        $out = [];
+        foreach ((array)$r as $k=>$v){
+            $out[$k] = (int)$v;
+        }
+        return $out;
+    }
+
+    /**
+     * 最近的访问（打开、进店），显示是谁（填了昵称的显示昵称和头像）、进了哪家店、今天下过单没有
+     */
+    private function visitors(): array
+    {
+        $rows = $this->db->rows("select v.id,v.kind,v.user_id,to_char(v.created_at,'HH24:MI:SS') as t,u.nickname,u.avatar,s.name as shop,
+            exists (select 1 from qd_order o where o.user_id=v.user_id and v.user_id>0 and o.paid_at >= current_date) as ordered
+            from qd_visit v left join qd_user u on u.id=v.user_id left join qd_shop s on s.id=v.shop_id
+            where v.created_at >= now() - interval '1 day' order by v.id desc limit 20");
+        return array_map(fn($r)=>[
+            'id'=>(int)$r->id,'kind'=>(int)$r->kind,'uid'=>(int)$r->user_id,'time'=>$r->t,
+            'name'=>(string)($r->nickname ?? ''),'avatar'=>(string)($r->avatar ?? ''),'shop'=>(string)($r->shop ?? ''),
+            'ordered'=>($r->ordered ?? 'f') === 't',
+        ],$rows);
     }
 
     /**

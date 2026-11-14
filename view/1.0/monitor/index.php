@@ -39,19 +39,29 @@ button.tool.on{border-color:var(--cyan);color:var(--cyan)}
 @keyframes glow{50%{box-shadow:0 0 24px rgba(255,77,79,.6)}}
 @keyframes blink{50%{opacity:.25}}
 
-.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:.8vw;height:12vh;min-height:90px;margin-bottom:1vh}
+.kpis{display:grid;grid-template-columns:repeat(9,1fr);gap:.6vw;height:12vh;min-height:90px;margin-bottom:1vh}
 .kpi{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.8em 1em;position:relative;overflow:hidden}
 .kpi::before{content:"";position:absolute;left:0;top:0;width:3px;height:100%;background:var(--c,var(--blue))}
 .kpi .label{color:var(--dim)}
-.kpi .value{font-size:2.6em;line-height:1.25;color:#fff;font-weight:600}
+.kpi .value{font-size:2.3em;line-height:1.25;color:#fff;font-weight:600}
 .kpi .value small{font-size:.45em;color:var(--dim);margin-left:.2em;font-weight:400}
-.kpi .cmp{color:var(--dim);font-size:.95em}
+.kpi .cmp{color:var(--dim);font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi.mp{background:linear-gradient(135deg,rgba(46,230,214,.12),var(--panel))}
 .up{color:var(--green)}.down{color:var(--red)}
 
 main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap:.8vw}
 .col{display:grid;gap:1vh;min-height:0}
 .col.l{grid-template-rows:1fr 1.25fr}
-.col.c{grid-template-rows:1.15fr 1fr}
+.col.c{grid-template-rows:1.1fr 1fr}
+.split{display:grid;grid-template-columns:1.35fr 1fr;gap:.8vw;min-height:0}
+/* 最近访问 */
+.visitors{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:.15em}
+.vrow{display:flex;align-items:center;gap:.5em;padding:.28em .2em;border-bottom:1px dashed rgba(80,140,255,.12);white-space:nowrap}
+.vrow.new{animation:flash 2.5s}
+.vrow .num{color:var(--dim);flex:none}
+.vrow .av{width:1.6em;height:1.6em;border-radius:50%;flex:none;object-fit:cover;background:#22335a;display:inline-flex;align-items:center;justify-content:center;font-size:.8em;color:var(--dim)}
+.vrow .who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.vrow .what{flex:none;max-width:9em;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
 .col.r{grid-template-rows:1.05fr 1fr .8fr}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.7em .9em;display:flex;flex-direction:column;min-height:0;position:relative}
 .panel::after{content:"";position:absolute;inset:-1px;border-radius:6px;pointer-events:none;
@@ -124,17 +134,23 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
   <div class="kpi" style="--c:var(--green)"><div class="label">下单人数</div><div class="value num" id="k-users">-</div><div class="cmp" id="c-users"></div></div>
   <div class="kpi" style="--c:var(--yellow)"><div class="label">进行中</div><div class="value num" id="k-active">-</div><div class="cmp" id="c-active"></div></div>
   <div class="kpi" style="--c:var(--red)"><div class="label">今日取消</div><div class="value num" id="k-canceled">-</div><div class="cmp" id="c-canceled"></div></div>
+  <div class="kpi mp" style="--c:var(--cyan)"><div class="label">小程序打开</div><div class="value num" id="k-opens">-</div><div class="cmp" id="c-opens"></div></div>
+  <div class="kpi mp" style="--c:var(--cyan)"><div class="label">访问人数</div><div class="value num" id="k-visitors">-</div><div class="cmp" id="c-visitors"></div></div>
+  <div class="kpi mp" style="--c:var(--green)"><div class="label">当前在线 <span style="font-size:.8em">(5分钟内)</span></div><div class="value num" id="k-online">-</div><div class="cmp" id="c-online"></div></div>
 </section>
 
 <main>
   <div class="col l">
     <div class="panel"><h2><span class="t">今日订单状态</span><em>按付款时间</em></h2><div class="chart" id="statusChart"></div></div>
-    <div class="panel"><h2><span class="t">商家排行 TOP10</span><em>今日单量</em></h2><div class="chart" id="shopChart"></div></div>
+    <div class="panel"><h2><span class="t">进店 / 下单 TOP10</span><em>今日</em></h2><div class="chart" id="shopChart"></div></div>
   </div>
   <div class="col c">
-    <div class="panel"><h2><span class="t">下单趋势</span><em>每 10 分钟付款单数</em></h2><div class="chart" id="trendChart"></div></div>
-    <div class="panel"><h2><span class="t">实时订单</span><em id="recentNote"></em></h2>
-      <div class="orders"><table><thead><tr><th>时间</th><th>流水号</th><th>商家</th><th>送达</th><th>金额</th><th>状态</th></tr></thead><tbody id="recent"></tbody></table></div>
+    <div class="panel"><h2><span class="t">下单趋势</span><em>每 10 分钟付款单数 · 小程序打开次数（右轴）</em></h2><div class="chart" id="trendChart"></div></div>
+    <div class="split">
+      <div class="panel"><h2><span class="t">实时订单</span><em id="recentNote"></em></h2>
+        <div class="orders"><table><thead><tr><th>时间</th><th>商家</th><th>送达</th><th>金额</th><th>状态</th></tr></thead><tbody id="recent"></tbody></table></div>
+      </div>
+      <div class="panel"><h2><span class="t">最近访问</span><em>小程序打开 / 进店</em></h2><div class="visitors" id="visitors"></div></div>
     </div>
   </div>
   <div class="col r">
@@ -191,12 +207,14 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
   function drawTrend(t){
     var f = fs();
     chart('trendChart').setOption({
-      grid:{left:40,right:16,top:30,bottom:26},
+      grid:{left:40,right:40,top:30,bottom:26},
       tooltip:{trigger:'axis',backgroundColor:'rgba(10,18,36,.92)',borderColor:'#2a4a8a',textStyle:{color:'#d8e4ff'}},
-      legend:{right:0,top:0,textStyle:{color:'#7f8db0',fontSize:f},itemWidth:14,itemHeight:6},
+      legend:{left:40,top:0,textStyle:{color:'#7f8db0',fontSize:f},itemWidth:14,itemHeight:6},
       xAxis:Object.assign({type:'category',data:labels,boundaryGap:false,axisLabel:{color:'#7f8db0',fontSize:f,interval:17}},{axisLine:AXIS.axisLine}),
-      yAxis:Object.assign({type:'value',minInterval:1},AXIS,{axisLabel:{color:'#7f8db0',fontSize:f}}),
+      yAxis:[Object.assign({type:'value',minInterval:1},AXIS,{axisLabel:{color:'#7f8db0',fontSize:f}}),
+        {type:'value',minInterval:1,splitLine:{show:false},axisLine:{show:false},axisLabel:{color:'#2ee6d6',fontSize:f}}],
       series:[
+        {name:'小程序打开',type:'bar',yAxisIndex:1,data:t.opens,barWidth:'60%',itemStyle:{color:'rgba(46,230,214,.35)'},z:1},
         {name:'上周同日',type:'line',data:t.lastWeek,smooth:true,symbol:'none',lineStyle:{width:1,type:'dashed',color:'#7f8db0'}},
         {name:'昨天',type:'line',data:t.yesterday,smooth:true,symbol:'none',lineStyle:{width:1.5,color:'#3fa9ff'},itemStyle:{color:'#3fa9ff'}},
         {name:'今天',type:'line',data:t.today,smooth:true,symbol:'none',lineStyle:{width:2.5,color:'#ff3f3f'},itemStyle:{color:'#ff3f3f'},
@@ -221,18 +239,49 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
     });
   }
 
+  // 进店人数和下单数并排：进店多、下单少的店一眼看出来
   function drawShops(list){
     var f = fs(), rev = list.slice().reverse();
     chart('shopChart').setOption({
-      grid:{left:6,right:70,top:6,bottom:6,containLabel:true},
-      tooltip:{trigger:'axis',axisPointer:{type:'shadow'},formatter:function(p){var d=rev[p[0].dataIndex]; return esc(d.name)+'<br>'+d.n+' 单，¥'+yuan(d.amount);}},
+      grid:{left:6,right:30,top:22,bottom:4,containLabel:true},
+      legend:{right:0,top:0,textStyle:{color:'#7f8db0',fontSize:f},itemWidth:12,itemHeight:8},
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'},formatter:function(p){var d=rev[p[0].dataIndex];
+        return esc(d.name)+'<br>进店 '+d.users+' 人（'+d.visits+' 次）<br>下单 '+d.n+' 单 ¥'+yuan(d.amount)+(d.users?'<br>转化 '+Math.round(d.n/d.users*100)+'%':'');}},
       xAxis:{type:'value',show:false},
-      yAxis:{type:'category',data:rev.map(function(d){return d.name.length>9?d.name.slice(0,9)+'…':d.name;}),axisLine:{show:false},axisTick:{show:false},axisLabel:{color:'#d8e4ff',fontSize:f}},
-      series:[{type:'bar',data:rev.map(function(d){return d.n;}),barWidth:'55%',
-        itemStyle:{borderRadius:[0,8,8,0],color:new echarts.graphic.LinearGradient(1,0,0,0,[{offset:0,color:'#2ee6d6'},{offset:1,color:'rgba(63,169,255,.25)'}])},
-        label:{show:true,position:'right',color:'#fff',fontSize:f,formatter:function(p){return p.value+' 单  ¥'+yuan(rev[p.dataIndex].amount);}}}],
-      graphic:list.length?[]:[{type:'text',left:'center',top:'middle',style:{text:'今天还没有订单',fill:'#7f8db0',fontSize:f*1.2}}]
+      yAxis:{type:'category',data:rev.map(function(d){return d.name.length>8?d.name.slice(0,8)+'…':d.name;}),axisLine:{show:false},axisTick:{show:false},axisLabel:{color:'#d8e4ff',fontSize:f}},
+      series:[
+        {name:'进店人数',type:'bar',data:rev.map(function(d){return d.users;}),barGap:'10%',barWidth:'32%',
+          itemStyle:{borderRadius:[0,6,6,0],color:new echarts.graphic.LinearGradient(1,0,0,0,[{offset:0,color:'#2ee6d6'},{offset:1,color:'rgba(46,230,214,.2)'}])},
+          label:{show:true,position:'right',color:'#2ee6d6',fontSize:f*0.9}},
+        {name:'下单数',type:'bar',data:rev.map(function(d){return d.n;}),barWidth:'32%',
+          itemStyle:{borderRadius:[0,6,6,0],color:new echarts.graphic.LinearGradient(1,0,0,0,[{offset:0,color:'#ff3f3f'},{offset:1,color:'rgba(255,63,63,.2)'}])},
+          label:{show:true,position:'right',color:'#ff8a8a',fontSize:f*0.9}}
+      ],
+      graphic:list.length?[]:[{type:'text',left:'center',top:'middle',style:{text:'今天还没有人进店',fill:'#7f8db0',fontSize:f*1.2}}]
     },true);
+  }
+
+  // ---------- 小程序访问 ----------
+  function drawVisits(v){
+    $('k-opens').innerHTML = v.opens+'<small>次</small>';
+    cmp('c-opens',v.opens,v.opens_y);
+    $('k-visitors').innerHTML = v.users+'<small>人</small>';
+    cmp('c-visitors',v.users,v.users_y);
+    $('k-online').innerHTML = v.online+'<small>人</small>';
+    $('c-online').textContent = '今日进店 '+v.shop_visits+' 次';
+  }
+  var seenVisit = {}, firstVisits = true;
+  function drawVisitors(list){
+    $('visitors').innerHTML = list.length ? list.map(function(v){
+      var isNew = !firstVisits && !seenVisit[v.id];
+      seenVisit[v.id] = 1;
+      var who = v.uid ? (v.name || '用户 #'+v.uid) : '未登录访客';
+      var av = v.avatar ? '<img class="av" src="'+esc(v.avatar)+'" alt="">' : '<span class="av">'+esc((v.name||'客').slice(0,1))+'</span>';
+      var what = v.kind === 1 ? '打开小程序' : '进店 '+esc(v.shop);
+      return '<div class="vrow'+(isNew?' new':'')+'"><span class="num">'+esc(v.time)+'</span>'+av+'<span class="who">'+esc(who)
+        +(v.ordered?' <span class="tag s4">已下单</span>':'')+'</span><span class="what">'+what+'</span></div>';
+    }).join('') : '<div class="ok" style="color:var(--dim)">还没有访问记录</div>';
+    firstVisits = false;
   }
 
   function gauge(id,name,pct,detail){
@@ -285,10 +334,10 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
       if(o.booked) way = '预约 · '+way;
       var st = STATUS[o.status] || o.status;
       if(o.refund === 1) st += ' · 退款中';
-      html += '<tr'+(isNew?' class="new"':'')+'><td class="num">'+esc(o.time)+'</td><td class="num">#'+(o.serial||'-')+'</td><td>'+esc(o.shop)+'</td><td>'+way+
+      html += '<tr'+(isNew?' class="new"':'')+'><td class="num">'+esc(o.time)+'</td><td>'+(o.serial?'<span class="num" style="color:var(--dim)">#'+o.serial+'</span> ':'')+esc(o.shop)+'</td><td>'+way+
         '</td><td class="num">¥'+yuan(o.amount)+'</td><td><span class="tag s'+o.status+'">'+esc(st)+'</span></td></tr>';
     });
-    $('recent').innerHTML = html || '<tr><td colspan="6" style="text-align:center;color:var(--dim);padding:2em">最近两天没有订单</td></tr>';
+    $('recent').innerHTML = html || '<tr><td colspan="5" style="text-align:center;color:var(--dim);padding:2em">最近两天没有订单</td></tr>';
     $('recentNote').textContent = '最近 '+list.length+' 单';
     firstLoad = false;
   }
@@ -393,7 +442,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
       $('liveDot').classList.remove('bad'); liveOk = true; $('liveText').textContent = '实时 · '+$('clock').textContent;
       var d = res.data;
       [function(){drawKpi(d.kpi);},function(){drawStatus(d.status);},function(){drawTrend(d.trend);},function(){drawShops(d.shops);},
-       function(){drawRecent(d.recent);},function(){drawServer(d.server);},function(){drawPrinters(d.printers);},function(){drawAlerts(d.alerts);}]
+       function(){drawRecent(d.recent);},function(){drawVisits(d.visits);},function(){drawVisitors(d.visitors);},function(){drawServer(d.server);},function(){drawPrinters(d.printers);},function(){drawAlerts(d.alerts);}]
         .forEach(function(fn){ try{ fn(); }catch(e){ console.error(e); } });
     };
     xhr.onerror = xhr.ontimeout = fail;
