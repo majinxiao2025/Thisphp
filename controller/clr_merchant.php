@@ -83,7 +83,7 @@ class clr_merchant extends controller
             'close_time'=>$this->str('close_time',5),
             //配送费只在「应用 → 骑手 → 一单多餐费」设置，启用时由数据库触发器同步到 qd_shop.delivery_fee（sql/batch20）
             'min_order'=>cls_order::cents($this->money('min_order')),
-            //每单固定的餐盒费，和菜品的餐盒费相加（商户后台也能改）
+            //每份的默认餐盒费：菜品没单独设的按它收（商户后台也能改）
             'box_fee'=>max(0,cls_order::cents($this->money('box_fee'))),
             'avg_price'=>cls_order::cents($this->money('avg_price')),
             'monthly_sales'=>max(0,$this->int('monthly_sales')),

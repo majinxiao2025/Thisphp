@@ -98,8 +98,8 @@ class clr_dish extends controller
             'options'=>json_encode(self::options($_POST['options'] ?? ''),JSON_UNESCAPED_UNICODE),
             //打折促销价：不填表示不促销（商户后台也能设置）
             'promo_price'=>trim((string)($_POST['promo_price'] ?? '')) === '' ? null : cls_order::cents($this->money('promo_price')),
-            //餐盒费：每份收一次（商户后台也能改）
-            'box_fee'=>max(0,cls_order::cents($this->money('box_fee'))),
+            //餐盒费（每份）：留空按店铺的，填 0 不收（商户后台也能改）
+            'box_fee'=>trim((string)($_POST['box_fee'] ?? '')) === '' ? null : cls_order::cents($this->money('box_fee')),
         ];
         if($data['name'] === ''){
             $this->fail('请填写菜品名称');
@@ -237,7 +237,7 @@ class clr_dish extends controller
         if($id <= 0){
             return null;
         }
-        return $this->db->rows("select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where s.id=$id and x.deleted_at is null")[0] ?? null;
+        return $this->db->rows("select s.id,s.name,s.box_fee from qd_shop s left join qd_store x on x.id=s.id where s.id=$id and x.deleted_at is null")[0] ?? null;
     }
 
     /**

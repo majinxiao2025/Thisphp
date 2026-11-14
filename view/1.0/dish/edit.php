@@ -13,7 +13,7 @@
         </label>
         <label class="row"><span>价格(元)</span><input name="price" type="number" step="0.01" min="0" required value="<?=h(isset($r->price) ? cls_order::yuan($r->price) : '')?>"></label>
         <label class="row"><span>促销价(元)</span><input name="promo_price" type="number" step="0.01" min="0" value="<?=h(isset($r->promo_price) ? cls_order::yuan($r->promo_price) : '')?>" placeholder="不促销留空；低于价格才生效，显示在小程序首页促销菜品"></label>
-        <label class="row"><span>餐盒费(元/份)</span><input name="box_fee" type="number" step="0.01" min="0" value="<?=h(cls_order::yuan($r->box_fee ?? 0))?>"> <span class="muted">按份数收，不需要填 0；店铺还可以设每单固定的餐盒费</span></label>
+        <label class="row"><span>餐盒费(元/份)</span><input name="box_fee" type="number" step="0.01" min="0" value="<?=h(isset($r->box_fee) ? cls_order::yuan($r->box_fee) : '')?>" placeholder="留空按店铺的<?=isset($this->data->shop->box_fee) ? '（'.h(cls_order::yuan($this->data->shop->box_fee)).' 元）' : ''?>"> <span class="muted">每份收一次；留空按店铺的，填 0 这道菜不收</span></label>
         <div class="row"><span>图片</span><div class="upload-row">
             <input name="image" id="dish-image" value="<?=h($r->image ?? '')?>" maxlength="255" placeholder="https://... 或点右边上传" aria-label="图片地址">
             <button type="button" class="btn sm" data-upload="dish" data-target="dish-image">上传图片</button>
