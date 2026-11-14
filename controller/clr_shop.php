@@ -48,7 +48,10 @@ class clr_shop extends controller
      */
     public function menu(): void
     {
-        $shopId = $this->findShop()['id'];
+        $shop = $this->findShop();
+        $shopId = $shop['id'];
+        //记一次「进店」给监控大屏（带了登录态的记是谁，没带的记 0）
+        $this->logVisit(2,$this->tokenUid() ?? 0,$shopId,(int)$shop['schoolId']);
         $categories = $this->db->select('category',"where shop_id=$shopId and status=1 order by sort,id",'id,name,required');
         //菜品图优先用总后台生成的缩略图(thumb)，没有时用原图
         $dishes = $this->db->select('dish d',"where d.shop_id=$shopId and ".cls_qindian::DISH_VISIBLE." order by d.sort,d.id",

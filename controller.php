@@ -345,6 +345,20 @@ class controller extends core
     }
 
     /**
+     * 记一条小程序访问（qd_visit，见 global_admin/sql/batch29_visit.sql），给代理后台的监控大屏统计打开次数、访问人数和在线人数
+     * kind 1 打开（clr_coupon::newbie()，每次冷启动进首页调一次）、2 进店（clr_shop::menu()）；写失败只写日志，不影响接口本身
+     * @param int $kind
+     * @param int $uid 认不出是谁时为 0
+     * @param int $shopId
+     * @param int $schoolId
+     * 2026-11-14
+     */
+    protected function logVisit(int $kind, int $uid, int $shopId = 0, int $schoolId = 0): void
+    {
+        $this->db->query("insert into {$this->db->tablePre}visit (user_id,kind,shop_id,school_id) values ($uid,$kind,$shopId,$schoolId)");
+    }
+
+    /**
      * 静态资源地址统一出口：CDN 地址 + ?v=本地同名文件的修改时间
      * 改完 css/js 后 URL 自动带上新版本号，CDN 按 URL 缓存会自动回源，不用手动刷新缓存
      * 本地没有对应文件时退化为不带版本号

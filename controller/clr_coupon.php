@@ -116,6 +116,9 @@ class clr_coupon extends controller
         if(!$schoolId){
             $this->echo_error('参数错误');
         }
+        //小程序每次冷启动进首页只调一次这个接口（app.globalData.newbieChecked），顺便记一次「打开」给监控大屏
+        //改小程序时别把这个调用去掉或做成缓存，否则打开次数统计会失效
+        $this->logVisit(1,$uid,0,$schoolId);
         $source = cls_coupon::TYPES['newbie'];
         if($this->db->select_one('order',"where user_id=$uid and paid_at is not null",'id')
             || $this->db->select_one('user_coupon',"where user_id=$uid and source=".pg_escape_literal($source),'id')){
