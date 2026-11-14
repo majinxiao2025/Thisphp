@@ -54,7 +54,7 @@ class clr_shop extends controller
         $dishes = $this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 order by d.sort,d.id",
             "d.id,d.category_id,d.name,d.description,coalesce(nullif(d.thumb,''),d.image) as image,d.image as big_image,"
             .cls_qindian::DISH_PRICE.' as price,'.cls_qindian::DISH_ORIGINAL_PRICE.' as original_price,d.monthly_sales,d.free_delivery,'
-            .'d.options,d.daily_limit,('.cls_qindian::DISH_SOLD_OUT.') as sold_out');
+            .'d.options,d.daily_limit,d.box_fee,('.cls_qindian::DISH_SOLD_OUT.') as sold_out');
         $sold = $this->qindian->soldToday($this->db,$shopId);
 
         $dishGroup = [];
@@ -72,6 +72,7 @@ class clr_shop extends controller
                 'originalPrice'=>(int)$dish->original_price, //促销前的原价（划线价），没有促销时为 0
                 'sales'=>(int)$dish->monthly_sales,
                 'freeDelivery'=>(int)$dish->free_delivery === 1, //购物车全是免配送费菜品时不收配送费
+                'boxFee'=>(int)($dish->box_fee ?? 0), //每份的餐盒费（分），按份数收
                 //规格/口味选项 [{name, multi, required, items: [{name, price 加价}]}]，没有时为空数组
                 'options'=>cls_qindian::dishOptions($dish->options ?? []),
                 'soldOut'=>($dish->sold_out ?? 'f') === 't' || $remaining === 0,

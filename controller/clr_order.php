@@ -105,7 +105,7 @@ class clr_order extends controller
         //按实际售价（促销中的按促销价）计算，订单明细里记的是加上规格加价后的单价
         $dishes = [];
         foreach ($this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 and d.id in (".implode(',',array_keys($dishIds)).')',
-            'd.id,d.category_id,d.name,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery,d.options,d.daily_limit,('.cls_qindian::DISH_SOLD_OUT.') as sold_out') as $dish){
+            'd.id,d.category_id,d.name,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery,d.options,d.daily_limit,d.box_fee,('.cls_qindian::DISH_SOLD_OUT.') as sold_out') as $dish){
             $dishes[(int)$dish->id] = $dish;
         }
         if(count($dishes) !== count($dishIds)){
@@ -166,6 +166,14 @@ class clr_order extends controller
         }
         if(!$pickup && $itemsTotal < $shop['minOrder']){
             $this->echo_error('未达到起送价');
+        }
+        //餐盒费：商家每单固定的 + 每道菜的 × 份数；到店自取不收；不算进起送价、满减和红包门槛
+        $boxFee = 0;
+        if(!$pickup){
+            $boxFee = $shop['boxFee'];
+            foreach ($dishCounts as $id=>$n){
+                $boxFee += (int)$dishes[$id]->box_fee * $n;
+            }
         }
 
         //收货信息：外卖配送要宿舍楼（必须属于商家所在学校）或手动填写的地点（address.place），到店自取只要联系人
@@ -249,9 +257,9 @@ class clr_order extends controller
             if($itemsTotal < (int)$coupon->min_amount){
                 $this->echo_error('还没达到红包的使用门槛');
             }
-            $couponAmount = min((int)$coupon->amount,$itemsTotal + $deliveryFee - $reduce - 1);
+            $couponAmount = min((int)$coupon->amount,$itemsTotal + $boxFee + $deliveryFee - $reduce - 1);
         }
-        $payTotal = max(1,$itemsTotal + $deliveryFee - $reduce - $couponAmount);
+        $payTotal = max(1,$itemsTotal + $boxFee + $deliveryFee - $reduce - $couponAmount);
 
         //订单、明细、红包在同一个事务里写入；有每日限量的菜品先按商户加锁再数今天卖了多少，同时下单不会超卖
         $orderNo = date('YmdHis').$this->RandInt(6);
@@ -275,6 +283,7 @@ class clr_order extends controller
             'shop_id'=>$shopId,
             'take_type'=>$pickup ? 2 : 1,
             'items_total'=>$itemsTotal,
+            'box_fee'=>$boxFee,
             'delivery_fee'=>$deliveryFee,
             'reduce_amount'=>$reduce,
             'coupon_amount'=>$couponAmount,
@@ -752,7 +761,7 @@ class clr_order extends controller
 
     //订单查询字段（o=qd_order、s=qd_shop、x=qd_store、d=qd_deliveryer）
     private const ORDER_FIELDS = "o.id,o.order_no,o.shop_id,s.name as shop_name,coalesce(nullif(s.logo_thumb,''),s.logo) as shop_logo,x.phone as shop_phone,"
-        ."o.items_total,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,o.contact_name,o.contact_phone,o.delivery_time,o.delivery_at,o.remark,"
+        ."o.items_total,o.box_fee,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,o.contact_name,o.contact_phone,o.delivery_time,o.delivery_at,o.remark,"
         ."o.status,o.deliveryer_id,o.refund_status,o.refund_amount,o.refund_reason,o.remind_count,o.paid_at is not null as paid,"
         ."extract(epoch from o.created_at)::bigint as created_ts,d.realname as rider_name,d.mobile as rider_phone,"
         ."to_char(o.created_at,'YYYY-MM-DD HH24:MI') as created_at,to_char(o.paid_at,'YYYY-MM-DD HH24:MI') as paid_at,"
@@ -869,6 +878,7 @@ class clr_order extends controller
                     : ($pickup && in_array($status,[1,2,4],true) ? self::PICKUP_HINT[$status] : $this->statusHint($status,(int)$order->deliveryer_id > 0,(int)$order->created_ts)),
                 'itemsTotal'=>(int)$order->items_total,
                 'deliveryFee'=>(int)$order->delivery_fee,
+                'boxFee'=>(int)($order->box_fee ?? 0), //餐盒费
                 'reduceAmount'=>(int)($order->reduce_amount ?? 0), //满减
                 'couponAmount'=>(int)($order->coupon_amount ?? 0), //红包
                 //申请部分退款时选的菜品 [{name, spec, count, amount}]，整单退款为空；退款凭证图片

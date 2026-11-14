@@ -351,7 +351,7 @@ class cls_printer
     private function loadOrder(cls_postgresql $db, int $orderId): ?object
     {
         $pre = $db->tablePre;
-        $order = $db->fetch_object($db->query("select o.order_no,o.serial_no,o.items_total,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,"
+        $order = $db->fetch_object($db->query("select o.order_no,o.serial_no,o.items_total,o.box_fee,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,"
             ."o.take_type,o.reduce_amount,o.coupon_amount,"
             ."o.contact_name,o.contact_phone,o.delivery_time,o.delivery_at,o.remark,to_char(o.paid_at,'MM-DD HH24:MI') as paid_at,"
             ."extract(epoch from ".self::DEADLINE.")::bigint as deadline_ts,s.name as shop_name "
@@ -415,6 +415,9 @@ class cls_printer
         }
         $t .= $line;
         $t .= self::row('商品小计',self::yuan((int)$o->items_total)).'<BR>';
+        if((int)($o->box_fee ?? 0) > 0){
+            $t .= self::row('餐盒费',self::yuan((int)$o->box_fee)).'<BR>';
+        }
         if(!$pickup){
             $t .= self::row('配送费',self::yuan((int)$o->delivery_fee)).'<BR>';
         }
