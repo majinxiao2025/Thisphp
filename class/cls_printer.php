@@ -8,7 +8,7 @@
  * 预约单（商家休息中或打印机离线时下的单）放宽到预约送达时间：商户营业前打开打印机，缓存的小票马上打出来并自动接单
  * 打印机在线状态由定时任务 refreshStatus() 每分钟查一次，记在 qd_printer_status，打印机都离线的商家显示休息中（cls_qindian）
  * 小票按 58mm 纸排版，一行 32 个半角字符（16 个汉字），放大一倍的字一行只能放一半
- * 排版标签用芯烨云的：<C> 居中、<B> 放大一倍、<BOLD> 加粗、<QR> 二维码、<BR> 换行
+ * 排版标签用芯烨云的：<C> 居中、<B> 放大一倍、<HB> 加高一倍（菜名用）、<BOLD> 加粗、<QR> 二维码、<BR> 换行
  * 2026-10-25
  */
 include_once __DIR__.'/cls_xpyun.php';
@@ -112,7 +112,7 @@ class cls_printer
         $t .= '原因：'.self::text($reason).'<BR>';
         $t .= $line;
         foreach ($o->items as $item){
-            $t .= self::row(self::text($item->name),'x'.(int)$item->count).'<BR>';
+            $t .= '<HB>'.self::row(self::text($item->name),'x'.(int)$item->count).'</HB><BR>';
         }
         $t .= $line;
         $t .= '<B>请在商家端处理</B><BR>';
@@ -154,7 +154,7 @@ class cls_printer
         $t .= '<C>'.self::text($o->shop_name).'<BR></C>';
         $t .= str_repeat('-',self::WIDTH).'<BR>';
         foreach ($o->items as $item){
-            $t .= self::row(self::text($item->name),'x'.(int)$item->count).'<BR>';
+            $t .= '<HB>'.self::row(self::text($item->name),'x'.(int)$item->count).'</HB><BR>';
         }
         $t .= str_repeat('-',self::WIDTH).'<BR>';
         $t .= '顾客付款后 1 分钟内取消，已全额退款<BR>';
@@ -406,7 +406,8 @@ class cls_printer
             $t .= $line;
         }
         foreach ($o->items as $item){
-            $t .= self::row(self::text($item->name),'x'.(int)$item->count.'  '.self::yuan((int)$item->price * (int)$item->count)).'<BR>';
+            //菜名这行用 <HB> 加高一倍，宽度不变，一行还是 32 个字符，排版不变
+            $t .= '<HB>'.self::row(self::text($item->name),'x'.(int)$item->count.'  '.self::yuan((int)$item->price * (int)$item->count)).'</HB><BR>';
             //规格单独一行，前面空两格
             if(trim((string)($item->spec ?? '')) !== ''){
                 $t .= '  '.self::text($item->spec).'<BR>';
