@@ -72,7 +72,8 @@ class clr_shop extends controller
                 'originalPrice'=>(int)$dish->original_price, //促销前的原价（划线价），没有促销时为 0
                 'sales'=>(int)$dish->monthly_sales,
                 'freeDelivery'=>(int)$dish->free_delivery === 1, //购物车全是免配送费菜品时不收配送费
-                'boxFee'=>(int)($dish->box_fee ?? 0), //每份的餐盒费（分），按份数收
+                //每份的餐盒费（分），null 表示没单独设、按商家的 boxFee 收；0 元的菜不收
+                'boxFee'=>$dish->box_fee === null ? null : (int)$dish->box_fee,
                 //规格/口味选项 [{name, multi, required, items: [{name, price 加价}]}]，没有时为空数组
                 'options'=>cls_qindian::dishOptions($dish->options ?? []),
                 'soldOut'=>($dish->sold_out ?? 'f') === 't' || $remaining === 0,

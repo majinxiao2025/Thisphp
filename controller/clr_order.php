@@ -167,12 +167,15 @@ class clr_order extends controller
         if(!$pickup && $itemsTotal < $shop['minOrder']){
             $this->echo_error('未达到起送价');
         }
-        //餐盒费：商家每单固定的 + 每道菜的 × 份数；到店自取不收；不算进起送价、满减和红包门槛
+        //餐盒费按份收：菜品设了餐盒费的按菜品的，没设（null）的按商家的；菜品设 0、0 元的菜（单价含规格加价）不收；
+        //到店自取不收；不算进起送价、满减和红包门槛（batch27）
         $boxFee = 0;
         if(!$pickup){
-            $boxFee = $shop['boxFee'];
-            foreach ($dishCounts as $id=>$n){
-                $boxFee += (int)$dishes[$id]->box_fee * $n;
+            foreach ($lines as $line){
+                if($line['price'] > 0){
+                    $per = $dishes[$line['dish_id']]->box_fee;
+                    $boxFee += ($per === null ? $shop['boxFee'] : (int)$per) * $line['count'];
+                }
             }
         }
 

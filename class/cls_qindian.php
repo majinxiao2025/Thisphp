@@ -471,7 +471,7 @@ class cls_qindian
             //一单多餐费：extra 叠加费、startPrice 起始叠加费（分），没启用时为 null，见 extraDeliveryFee()
             'multiFee'=>isset($shop->multi_base) ? ['extra'=>(int)round(($shop->multi_extra ?? 0) * 100),'startPrice'=>(int)round(($shop->multi_start ?? 0) * 100)] : null,
             'minOrder'=>(int)$shop->min_order,
-            //每单固定的餐盒费（分），和菜品的餐盒费相加，见 clr_order::create()；不算进起送价和满减门槛
+            //每份的默认餐盒费（分）：菜品没单独设餐盒费的按它收，见 clr_order::create()；不算进起送价和满减门槛
             'boxFee'=>(int)($shop->box_fee ?? 0),
             'isOpen'=>$shop->is_open === 't' && $this->inPeriods($periods) && !$printerOffline,
             'description'=>$shop->description ?? '',
