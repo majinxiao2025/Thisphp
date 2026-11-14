@@ -28,7 +28,7 @@ $extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=
         <div class="row"><span>配送费</span><div class="checks"><?php if($r): ?><b><?=h($r->delivery_fee ?? '0')?> 元</b><?php endif; ?>
             <span class="muted">在「应用 → 骑手 → <a href="/plugin/items?r=multi_fee">一单多餐费</a>」按商户设置（基础配送费、叠加费、起始叠加费），新商户默认 2.3 元</span></div></div>
         <label class="row"><span>起送价(元)</span><input name="min_order" type="number" step="0.01" min="0" value="<?=h($r->min_order ?? '0')?>"></label>
-        <label class="row"><span>餐盒费(元/单)</span><input name="box_fee" type="number" step="0.01" min="0" value="<?=h($r->box_fee ?? '0')?>"> <span class="muted">每单固定收一次，和菜品上设的餐盒费（按份数）相加；到店自取不收；不算进起送价和满减；商户后台也能改</span></label>
+        <label class="row"><span>餐盒费(元/单)</span><input name="box_fee" type="number" step="0.01" min="0" value="<?=h($r->box_fee ?? '1.00')?>"> <span class="muted">每单固定收一次，和菜品上设的餐盒费（按份数）相加；到店自取不收；不算进起送价和满减；商户后台也能改</span></label>
         <label class="row"><span>满减</span><input name="full_reduce" value="<?=h(clr_merchant::fullReduceText($r->full_reduce ?? []))?>" maxlength="200" placeholder="如 20-3, 40-8 表示满20减3、满40减8，不设留空"> <span class="muted">按菜品金额（不含配送费），商户承担</span></label>
         <div class="row"><span>到店自取</span><div class="checks"><label><input type="checkbox" name="pickup_allowed" value="1" <?=(int)($r->pickup_allowed ?? 0)===1?'checked':''?>> 允许这家店开通到店自取</label>
             <span class="muted">允许后商户在商户后台自己打开<?php if(isset($r->pickup_on)): ?>（商户<?=(int)$r->pickup_on===1?'已打开':'未打开'?>）<?php endif; ?></span></div></div>
