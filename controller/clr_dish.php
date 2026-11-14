@@ -77,6 +77,8 @@ class clr_dish extends controller
             'daily_limit'=>max(0,min(100000,$this->int('daily_limit'))),
             //规格/口味：编辑器提交的 JSON，规范化后保存
             'options'=>json_encode(self::options($_POST['options'] ?? ''),JSON_UNESCAPED_UNICODE),
+            //餐盒费：每份收一次；店铺资料里还可以设每单固定的餐盒费
+            'box_fee'=>max(0,self::cents($this->money('box_fee'))),
         ];
         if($data['name'] === ''){
             $this->fail('请填写菜品名称');

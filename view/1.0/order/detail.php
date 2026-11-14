@@ -22,6 +22,7 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
         <div class="line"><span><?=h($i->name)?><?=($i->spec ?? '')!=='' ? ' <span class="muted">('.h($i->spec).')</span>' : ''?> <span class="muted">x<?=h($i->count)?></span></span><span>¥<?=h($this->yuan($i->price * $i->count))?></span></div>
     <?php endforeach; ?>
     <div class="line muted"><span>菜品合计</span><span>¥<?=h($this->yuan($o->items_total))?></span></div>
+    <?php if((int)($o->box_fee ?? 0)): ?><div class="line muted"><span>餐盒费</span><span>¥<?=h($this->yuan($o->box_fee))?></span></div><?php endif; ?>
     <?php if((int)($o->take_type ?? 1)!==2): ?><div class="line muted"><span>配送费</span><span>¥<?=h($this->yuan($o->delivery_fee))?></span></div><?php endif; ?>
     <?php if((int)($o->reduce_amount ?? 0)): ?><div class="line muted"><span>满减（本店出）</span><span>-¥<?=h($this->yuan($o->reduce_amount))?></span></div><?php endif; ?>
     <?php if((int)($o->coupon_amount ?? 0)): ?><div class="line muted"><span>红包（本店出）</span><span>-¥<?=h($this->yuan($o->coupon_amount))?></span></div><?php endif; ?>

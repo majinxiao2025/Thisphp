@@ -17,6 +17,7 @@ $img = function(string $key, string $label, string $dir) use ($r){
         <label class="row"><span>门店描述</span><input name="description" value="<?=h($r->description ?? '')?>" maxlength="200" placeholder="一句话介绍本店"></label>
         <label class="row"><span>店铺公告</span><textarea name="notice" rows="2" maxlength="500" placeholder="如 套餐都带米饭；有忌口请备注"><?=h($r->notice ?? '')?></textarea></label>
         <div class="row"><span>公告</span><div class="checks"><label><input type="checkbox" name="notice_on" value="1" <?=(int)($r->notice_on ?? 0)===1?'checked':''?>> 在顾客端显示公告</label></div></div>
+        <label class="row"><span>餐盒费(元/单) <span class="muted">每单收一次，自取不收，不收填 0；菜品上还能按份设</span></span><input name="box_fee" type="number" inputmode="decimal" step="0.01" min="0" value="<?=h($this->yuan($r->box_fee ?? 0))?>"></label>
         <label class="row"><span>满减 <span class="muted">本店出钱，不设留空</span></span><input name="full_reduce" value="<?=h(clr_shop::fullReduceText($r->full_reduce ?? []))?>" maxlength="200" placeholder="如 20-3, 40-8 表示满20减3、满40减8"></label>
         <?php if((int)($r->pickup_allowed ?? 0)===1): ?>
         <div class="row"><span>到店自取</span><div class="checks"><label><input type="checkbox" name="pickup_on" value="1" <?=(int)($r->pickup_on ?? 0)===1?'checked':''?>> 支持顾客到店自取（免配送费，凭取餐号取餐，在订单里点「顾客已取餐」完成）</label></div></div>

@@ -1,6 +1,6 @@
 <?php
 /**
- * 店铺资料：商户自己能改 店名、logo、标签、营业时间/状态、电话、地址、资质
+ * 店铺资料：商户自己能改 店名、logo、标签、营业时间/状态、每单餐盒费、电话、地址、资质
  * 学校、食堂楼层、配送费、起送价、预计送达时间、上下架等由平台在代理后台设置，这里只显示
  * 数据：qd_shop(顾客端看得到，金额单位分) + qd_store(后台扩展表，id 与 qd_shop.id 相同)
  * 2026-10-25
@@ -21,7 +21,7 @@ class clr_shop extends controller
         $this->data->row = $this->db->rows("select s.id,s.name,s.logo,s.tags,s.canteen,s.floor,
                 to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,
                 s.delivery_fee,s.min_order,s.is_open::int as is_open,s.status as shop_status,sc.name as school_name,
-                s.description,s.notice,s.notice_on,s.delivery_minutes,s.full_reduce,s.pickup_allowed,s.pickup_on,
+                s.description,s.notice,s.notice_on,s.delivery_minutes,s.full_reduce,s.pickup_allowed,s.pickup_on,s.box_fee,
                 x.phone,x.address,x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
             from qd_shop s left join qd_store x on x.id=s.id left join qd_school sc on sc.id=s.school_id where s.id=$sid")[0];
         $this->page_view('店铺资料');
@@ -44,6 +44,8 @@ class clr_shop extends controller
             //满减（本店出钱）；到店自取要代理后台允许了才能打开
             'full_reduce'=>json_encode($this->fullReduce($this->str('full_reduce',200))),
             'pickup_on'=>$this->int('pickup_on') ? 1 : 0,
+            //每单固定的餐盒费，和菜品上设的餐盒费（按份数）相加；代理后台也能改
+            'box_fee'=>max(0,self::cents($this->money('box_fee'))),
         ];
         $ext = [
             'phone'=>$this->str('phone',20),
