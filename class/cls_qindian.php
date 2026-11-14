@@ -26,6 +26,8 @@ class cls_qindian
     public const DISH_ORIGINAL_PRICE = 'case when d.promo_price < d.price then d.price else 0 end';
     //促销中的菜品
     public const DISH_PROMO = 'd.promo_price < d.price';
+    //顾客端看得到的菜品（表别名 d=qd_dish）：上架，并且没有设成「在点餐页隐藏」（batch28）
+    public const DISH_VISIBLE = 'd.status=1 and d.hidden=0';
     //今天（北京时间）被标记为售罄的菜品；sold_out_date 为空时也要算「没售罄」，所以用 is not distinct from
     public const DISH_SOLD_OUT = "d.sold_out_date is not distinct from (now() at time zone 'Asia/Shanghai')::date";
     //今天（北京时间）0 点，算每日限量用
@@ -88,7 +90,7 @@ class cls_qindian
         $shopMap = array_column($shops,null,'id');
         $ids = implode(',',array_keys($shopMap)); //都是整数
         $rows = $db->select('dish d join '.$db->tablePre.'category c on c.id=d.category_id',
-            "where d.shop_id in ($ids) and d.status=1 and c.status=1 and not (".self::DISH_SOLD_OUT.") $where order by d.sort,d.id",
+            "where d.shop_id in ($ids) and ".self::DISH_VISIBLE." and c.status=1 and not (".self::DISH_SOLD_OUT.") $where order by d.sort,d.id",
             "d.id,d.shop_id,d.name,coalesce(nullif(d.thumb,''),d.image) as image,".self::DISH_PRICE.' as price,'.self::DISH_ORIGINAL_PRICE.' as original_price');
         $rank = array_flip(array_keys($shopMap));
         usort($rows,fn($a,$b)=>$rank[(int)$a->shop_id] <=> $rank[(int)$b->shop_id]); //usort 稳定，同店保持菜品排序
@@ -181,7 +183,7 @@ class cls_qindian
             ."from {$pre}dish d join {$pre}category c on c.id=d.category_id "
             ."left join (select i.dish_id,sum(i.count) as n from {$pre}order_item i join {$pre}order o on o.id=i.order_id "
             ."where o.shop_id in ($ids) and o.status<>9 and o.created_at >= now() - interval '30 days' group by i.dish_id) r on r.dish_id=d.id "
-            ."where d.shop_id in ($ids) and d.status=1 and c.status=1 and (c.required=0 or $main) and not (".self::DISH_SOLD_OUT.") and ".self::DISH_PRICE." > 0) t "
+            ."where d.shop_id in ($ids) and ".self::DISH_VISIBLE." and c.status=1 and (c.required=0 or $main) and not (".self::DISH_SOLD_OUT.") and ".self::DISH_PRICE." > 0) t "
             ."where rn <= $limit order by shop_id,rn");
         $group = [];
         foreach ($res ? $db->fetch_object($res) : [] as $row){
@@ -314,10 +316,71 @@ class cls_qindian
             }
             $name = trim((string)($group['name'] ?? ''));
             if($name !== '' && $items){
-                $groups[] = ['name'=>$name,'multi'=>!empty($group['multi']),'required'=>!empty($group['required']),'items'=>$items];
+                $groups[] = ['name'=>$name] + self::groupLimits($group,count($items)) + ['items'=>$items];
             }
         }
         return $groups;
+    }
+
+    /**
+     * 规格分组的选择个数（batch28）：可多选的分组 min 最少选几个、max 最多选几个（0 不限，不超过选项数）；
+     * 单选的 max 为 1，必选的 min 为 1；勾了必选的多选分组没设最少时按最少 1 个；设了最少的就是必选
+     * 代理后台、商户后台的 clr_dish::options() 和小程序菜单页按同样的规则
+     * @param array $group 原始分组
+     * @param int $itemCount 选项数
+     * @return array ['multi'=>bool,'required'=>bool,'min'=>int,'max'=>int]
+     */
+    public static function groupLimits(array $group, int $itemCount): array
+    {
+        $multi = !empty($group['multi']);
+        if(!$multi){
+            $required = !empty($group['required']);
+            return ['multi'=>false,'required'=>$required,'min'=>$required ? 1 : 0,'max'=>1];
+        }
+        $max = max(0,min($itemCount,(int)($group['max'] ?? 0)));
+        $min = max(0,min($max ?: $itemCount,(int)($group['min'] ?? 0)));
+        if(!empty($group['required']) && $min === 0){
+            $min = 1;
+        }
+        return ['multi'=>true,'required'=>$min > 0,'min'=>$min,'max'=>$max];
+    }
+
+    /**
+     * 菜品可售时间段规范化（qd_dish.sale_periods）：[{start, end}]，时间为 HH:MM，起止相同的去掉；空数组为不限
+     * @param mixed $raw
+     * @return array
+     */
+    public static function salePeriods(mixed $raw): array
+    {
+        $out = [];
+        foreach (is_array($raw) ? $raw : [] as $p){
+            $p = (array)$p;
+            $start = (string)($p['start'] ?? '');
+            $end = (string)($p['end'] ?? '');
+            if(preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$start) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$end) && $start !== $end){
+                $out[] = ['start'=>$start,'end'=>$end];
+            }
+        }
+        return array_slice($out,0,5);
+    }
+
+    /**
+     * 现在（北京时间）在不在菜品的可售时间段内；没设时间段为一直可售；跨零点的时段（22:00-02:00）也支持
+     * @param array $periods salePeriods() 的结果
+     * @return bool
+     */
+    public static function onSale(array $periods): bool
+    {
+        if(!$periods){
+            return true;
+        }
+        $now = date('H:i');
+        foreach ($periods as ['start'=>$start,'end'=>$end]){
+            if($start < $end ? ($now >= $start && $now < $end) : ($now >= $start || $now < $end)){
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

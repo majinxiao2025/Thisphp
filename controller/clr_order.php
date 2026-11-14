@@ -104,8 +104,9 @@ class clr_order extends controller
         }
         //按实际售价（促销中的按促销价）计算，订单明细里记的是加上规格加价后的单价
         $dishes = [];
-        foreach ($this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 and d.id in (".implode(',',array_keys($dishIds)).')',
-            'd.id,d.category_id,d.name,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery,d.options,d.daily_limit,d.box_fee,('.cls_qindian::DISH_SOLD_OUT.') as sold_out') as $dish){
+        foreach ($this->db->select('dish d',"where d.shop_id=$shopId and ".cls_qindian::DISH_VISIBLE." and d.id in (".implode(',',array_keys($dishIds)).')',
+            'd.id,d.category_id,d.name,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery,d.options,d.daily_limit,d.box_fee,'
+            .'d.min_buy,d.max_buy,d.not_alone,d.sale_periods,('.cls_qindian::DISH_SOLD_OUT.') as sold_out') as $dish){
             $dishes[(int)$dish->id] = $dish;
         }
         if(count($dishes) !== count($dishIds)){
@@ -132,6 +133,25 @@ class clr_order extends controller
                 $allFreeDelivery = false;
             }
         }
+        //下单限制（batch28）：可售时间段、几份起购、每单限购（同一道菜各规格合计）；单点不送的菜不能只点它们
+        $allNotAlone = true;
+        foreach ($dishCounts as $id=>$n){
+            $dish = $dishes[$id];
+            $periods = cls_qindian::salePeriods($dish->sale_periods ?? []);
+            if(!cls_qindian::onSale($periods)){
+                $this->echo_error($dish->name.' 只在 '.implode('、',array_map(fn($p)=>$p['start'].'-'.$p['end'],$periods)).' 供应，请返回重新选择');
+            }
+            if($n < (int)$dish->min_buy){
+                $this->echo_error($dish->name.' '.(int)$dish->min_buy.' 份起购');
+            }
+            if((int)$dish->max_buy > 0 && $n > (int)$dish->max_buy){
+                $this->echo_error($dish->name.' 每单限购 '.(int)$dish->max_buy.' 份');
+            }
+            $allNotAlone = $allNotAlone && (int)$dish->not_alone === 1;
+        }
+        if($allNotAlone){
+            $this->echo_error(implode('、',array_map(fn($id)=>$dishes[$id]->name,array_keys($dishCounts))).' 单点不送，请再选点别的菜');
+        }
         //必点分类（商户后台设置，如麻辣烫店的番茄麻辣烫、麻辣拌、麻辣烫）：勾了必点的分类算一组，至少从其中一个选一份收钱的菜（0 元的说明类菜品不算）；
         //必点分类里没有能卖的菜（都下架、售罄或今天限量卖完）时不要求
         $pickedCategories = [];
@@ -143,7 +163,7 @@ class clr_order extends controller
         }
         $pre = $this->db->tablePre;
         $required = $this->db->fetch_object($this->db->query("select c.id,c.name,d.id as dish_id,d.daily_limit from {$pre}category c "
-            ."join {$pre}dish d on d.category_id=c.id and d.status=1 and ".cls_qindian::DISH_PRICE." > 0 and not (".cls_qindian::DISH_SOLD_OUT.") "
+            ."join {$pre}dish d on d.category_id=c.id and ".cls_qindian::DISH_VISIBLE." and ".cls_qindian::DISH_PRICE." > 0 and not (".cls_qindian::DISH_SOLD_OUT.") "
             ."where c.shop_id=$shopId and c.status=1 and c.required=1 order by c.sort,c.id"));
         $sold = $required ? $qindian->soldToday($this->db,$shopId) : [];
         $requiredNames = [];
@@ -350,6 +370,13 @@ class clr_order extends controller
             }
             if(!$group['multi'] && count($picked) > 1){
                 $this->echo_error("{$dish->name} 的{$group['name']}只能选一个");
+            }
+            //可多选的分组：最少、最多选几个（batch28）
+            if($group['max'] > 0 && count($picked) > $group['max']){
+                $this->echo_error("{$dish->name} 的{$group['name']}最多选 {$group['max']} 个");
+            }
+            if(count($picked) < $group['min']){
+                $this->echo_error("{$dish->name} 的{$group['name']}至少选 {$group['min']} 个");
             }
             $prices = array_column($group['items'],'price','name');
             foreach ($picked as $itemName){

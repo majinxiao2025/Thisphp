@@ -51,10 +51,11 @@ class clr_shop extends controller
         $shopId = $this->findShop()['id'];
         $categories = $this->db->select('category',"where shop_id=$shopId and status=1 order by sort,id",'id,name,required');
         //菜品图优先用总后台生成的缩略图(thumb)，没有时用原图
-        $dishes = $this->db->select('dish d',"where d.shop_id=$shopId and d.status=1 order by d.sort,d.id",
+        $dishes = $this->db->select('dish d',"where d.shop_id=$shopId and ".cls_qindian::DISH_VISIBLE." order by d.sort,d.id",
             "d.id,d.category_id,d.name,d.description,coalesce(nullif(d.thumb,''),d.image) as image,d.image as big_image,"
             .cls_qindian::DISH_PRICE.' as price,'.cls_qindian::DISH_ORIGINAL_PRICE.' as original_price,d.monthly_sales,d.free_delivery,'
-            .'d.options,d.daily_limit,d.box_fee,('.cls_qindian::DISH_SOLD_OUT.') as sold_out');
+            .'d.options,d.daily_limit,d.box_fee,d.min_buy,d.max_buy,d.not_alone,d.sale_periods,d.tag,d.unit,d.detail,d.images,'
+            .'('.cls_qindian::DISH_SOLD_OUT.') as sold_out');
         $sold = $this->qindian->soldToday($this->db,$shopId);
 
         $dishGroup = [];
@@ -78,6 +79,18 @@ class clr_shop extends controller
                 'options'=>cls_qindian::dishOptions($dish->options ?? []),
                 'soldOut'=>($dish->sold_out ?? 'f') === 't' || $remaining === 0,
                 'remaining'=>$remaining,
+                //下单限制（batch28）：minBuy 几份起购、maxBuy 每单限购（0 不限）、notAlone 单点不送（不能只点这类菜）
+                'minBuy'=>max(1,(int)($dish->min_buy ?? 1)),
+                'maxBuy'=>(int)($dish->max_buy ?? 0),
+                'notAlone'=>(int)($dish->not_alone ?? 0) === 1,
+                //可售时间段 [{start, end}]（空为不限），onSale 现在能不能买
+                'salePeriods'=>$periods = cls_qindian::salePeriods($dish->sale_periods ?? []),
+                'onSale'=>cls_qindian::onSale($periods),
+                //展示：自定义标签（热卖、新品）、单位（份/碗/杯）、详情文字、更多图片（点菜品图时左右滑动看）
+                'tag'=>(string)($dish->tag ?? ''),
+                'unit'=>(string)($dish->unit ?? ''),
+                'detail'=>(string)($dish->detail ?? ''),
+                'images'=>array_values(array_filter(is_array($dish->images ?? null) ? $dish->images : [],fn($u)=>is_string($u) && $u !== '')),
             ];
         }
         $data = [];
