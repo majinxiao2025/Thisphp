@@ -3,6 +3,7 @@
  * 后台菜单 + 权限定义
  * 顶部导航 => 侧栏页面；每个页面的 key 同时是权限 key(角色的 perms 里存这个)，url 是访问地址
  * 新增页面：在这里加一项，控制器里用 $this->need('<key>') 校验
+ * 带 perm 的项是同一权限下的另一个入口(key 只用来高亮菜单)：侧栏按 perm 判断显示，角色授权里不单独列出
  * 2026-10-22
  */
 class cls_menu
@@ -19,6 +20,8 @@ class cls_menu
         return [
             ['title'=>'概述','items'=>[
                 ['key'=>'dashboard','title'=>'运营概述','url'=>'/'],
+                //各商户订单与收入（概述页「今日订单」进去的同一页），可导出 Excel；跟运营概述同一个权限 2026-11-14
+                ['key'=>'dashboard/report','perm'=>'dashboard','title'=>'报表','url'=>'/index/today'],
             ]],
             ['title'=>'订单','items'=>[
                 ['key'=>'order/takeout','title'=>'外卖-所有订单','url'=>'/order'],
@@ -102,7 +105,7 @@ class cls_menu
         $keys = [];
         foreach ($this->tree() as $nav){
             foreach ($nav['items'] as $item){
-                if(!empty($item['public']))continue;
+                if(!empty($item['public']) || isset($item['perm']))continue;
                 $keys[] = $item['key'];
             }
         }

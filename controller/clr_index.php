@@ -65,7 +65,46 @@ class clr_index extends controller
     public function today()
     {
         $this->need('dashboard');
-        $this->data->active = 'dashboard';
+        $this->data->active = 'dashboard/report';
+        [$start,$end] = $this->todayData();
+        $this->page_view(self::rangeTitle($start,$end).'各商户订单');
+    }
+
+    /**
+     * 报表导出 Excel：跟 /index/today 同一个日期区间、同一份数据，一行一个商户，最后一行合计
+     * GET /index/todayExport?start=2026-11-01&end=2026-11-07
+     * 2026-11-14
+     */
+    public function todayExport()
+    {
+        $this->need('dashboard');
+        [$start,$end] = $this->todayData();
+        $n = fn($v) => round((float)$v,2);
+        $rows = [
+            ['各商户收入报表（'.($start === $end ? $start : "$start 至 $end").'，按下单时间统计）'],
+            ['完成营业额 = 已完成订单的实付金额 - 部分退款；商户收入、配送费只算已完成订单；金额单位：元'],
+            [],
+            ['商户ID','商户','订单数','已完成','已取消','完成营业额(元)','商户收入(元)','配送费(元)'],
+        ];
+        foreach ($this->data->shops as $s){
+            $rows[] = [(int)$s->shop_id ?: null,$s->name ?? ((int)$s->shop_id ? '#'.$s->shop_id : '其他（跑腿等）'),
+                (int)$s->num,(int)$s->done,(int)$s->canceled,$n($s->turnover),$n($s->store_income),$n($s->delivery_fee)];
+        }
+        $t = $this->data->total;
+        $rows[] = [null,'合计',(int)($t->num ?? 0),(int)($t->done ?? 0),(int)($t->canceled ?? 0),
+            $n($t->turnover ?? 0),$n($t->store_income ?? 0),$n($t->delivery_fee ?? 0)];
+        $name = '各商户收入_'.($start === $end ? $start : $start.'_'.$end).'.xlsx';
+        inClass('xlsx')->download($name,'各商户收入',$rows,
+            ['bold'=>[0,3,count($rows) - 1],'widths'=>[10,28,10,10,10,16,16,14],'money'=>[5,6,7]]);
+    }
+
+    /**
+     * 报表页和导出共用：日期区间内各商户的订单数、完成数、取消数、完成营业额、商户收入、配送费，以及合计
+     * 结果放进 $this->data->shops / total
+     * @return array [开始日期, 结束日期]
+     */
+    private function todayData(): array
+    {
         [$start,$end,$where] = $this->range();
         $y = fn($expr) => "round(coalesce($expr,0)/100.0,2)";
         $done = 'filter (where o.status=4)';
@@ -76,7 +115,7 @@ class clr_index extends controller
         $this->data->shops = $this->db->rows("select o.shop_id,s.name,$sum from qd_order o left join qd_shop s on s.id=o.shop_id $where "
             ."group by o.shop_id,s.name order by turnover desc,done desc,num desc");
         $this->data->total = $this->db->rows("select $sum from qd_order o $where")[0] ?? null;
-        $this->page_view(self::rangeTitle($start,$end).'各商户订单');
+        return [$start,$end];
     }
 
     /**

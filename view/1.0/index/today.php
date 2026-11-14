@@ -17,7 +17,8 @@ $this->view('index/range');
     <div class="stat"><span class="muted">配送费(已完成,元)</span><b><?=h($t->delivery_fee ?? '0.00')?></b></div>
 </div>
 <div class="card" style="margin-top:16px">
-    <h2>各商户 <span class="muted">按完成营业额从高到低</span></h2>
+    <h2>各商户 <span class="muted">按完成营业额从高到低</span>
+        <a class="btn primary sm" style="float:right" href="/index/todayExport?start=<?=h($start)?>&end=<?=h($end)?>">导出 Excel</a></h2>
     <div class="table-wrap">
         <table>
             <tr><th>商户</th><th>订单数</th><th>已完成</th><th>已取消</th><th>完成营业额(元)</th><th>商户收入(元)</th><th>配送费(元)</th><th></th></tr>

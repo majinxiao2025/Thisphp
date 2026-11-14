@@ -92,6 +92,8 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 应用插件在 `class/cls_plugin.php` 声明：列表类插件(`resources()`)由 `clr_plugin` 通用增删改查（`/plugin/items?r=资源`），设置类插件(`settings()`)复用 `cls_setting` 页面（`/plugin/setting?p=页面`），"应用"菜单由 `cls_plugin::menu()` 生成；新增列表类插件 = 加声明 + 建表（列名与字段 key 一致，带 `created_at`/`updated_at`）。
 - 设置字段类型 `secret` 不回显、留空提交沿用旧值（`saveSetting()` 会把旧值传给 `clean()`）；`ref` 字段在 `clr_plugin` 里校验关联记录存在。
 - 跑腿订单复用 `qd_order`（`type='errand'`），订单类型对应的权限见 `cls_order::$typePerm`。商品库存只能经 `clr_inventory::change()`（事务 + 行锁 + `qd_stock_log`）修改。
+- 菜单项可带 `perm`：同一权限下的另一个入口（如「概述 → 报表」= `/index/today`，用 `dashboard` 权限），侧栏按 `perm` 判断显示，角色授权里不单独列出。
+- 导出 Excel 用 `inClass('xlsx')->download($文件名,$工作表名,$rows,$opt)`（`class/cls_xlsx.php`，只依赖 ZipArchive，数字写成数字单元格、字符串内联不会被当公式），例：`clr_index::todayExport()` 导出各商户收入。
 - 后台配色集中在 `external/static/css/admin.css` 顶部的 `:root` 变量（当前为粉色主题）。
 - 列表类插件的 `ref` 字段可用 `ref_label`（显示列）、`ref_top`（只能选一级）；资源声明 `tree` 表示两级结构，有下级不能删。"应用"菜单项带 `group`，侧栏按组显示小标题。
 - 站点名称在 `config.php` 的 `info->sitename`（当前"亲点外卖系统代理后台"），登录页、浏览器标题、左上角都读它。
