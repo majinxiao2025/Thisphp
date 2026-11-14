@@ -1,6 +1,6 @@
 <?php
 /**
- * 店铺资料：商户自己能改 店名、logo、标签、营业时间/状态、每单餐盒费、电话、地址、资质
+ * 店铺资料：商户自己能改 店名、logo、标签、营业时间/状态、餐盒费、电话、地址、资质
  * 学校、食堂楼层、配送费、起送价、预计送达时间、上下架等由平台在代理后台设置，这里只显示
  * 数据：qd_shop(顾客端看得到，金额单位分) + qd_store(后台扩展表，id 与 qd_shop.id 相同)
  * 2026-10-25
@@ -44,7 +44,7 @@ class clr_shop extends controller
             //满减（本店出钱）；到店自取要代理后台允许了才能打开
             'full_reduce'=>json_encode($this->fullReduce($this->str('full_reduce',200))),
             'pickup_on'=>$this->int('pickup_on') ? 1 : 0,
-            //每单固定的餐盒费，和菜品上设的餐盒费（按份数）相加；代理后台也能改
+            //每份的默认餐盒费：菜品没单独设的按它收；代理后台也能改
             'box_fee'=>max(0,self::cents($this->money('box_fee'))),
         ];
         $ext = [
