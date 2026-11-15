@@ -12,7 +12,7 @@ class cls_qindian
     public const SHOP_FIELDS = "s.id,s.school_id,s.name,coalesce(nullif(s.logo_thumb,''),s.logo) as logo,s.rating,s.monthly_sales,s.avg_price,s.canteen,s.floor,to_json(s.tags) as tags,"
         ."to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,s.delivery_fee,s.min_order,s.is_open,"
         ."s.description,s.notice,s.notice_on,s.delivery_minutes,coalesce(x.show_sales,1) as show_sales,"
-        ."s.full_reduce,s.pickup_allowed,s.pickup_on,s.box_fee,"
+        ."s.full_reduce,s.pickup_allowed,s.pickup_on,s.box_fee,s.book_tomorrow,"
         //一单多餐费（代理后台营销插件，表别名 m=qd_multi_fee，只连启用的）：基础配送费、叠加费、起始叠加费，单位元
         ."m.base_fee as multi_base,m.extra_fee as multi_extra,m.start_price as multi_start";
 
@@ -466,6 +466,22 @@ class cls_qindian
     }
 
     /**
+     * 休息中的商家今天还能预约的营业时段：和小程序确认订单页一样，只看今天还没开始的时段（开始时间晚于现在），都过了返回空数组（今天已打烊，不能约明天）
+     * @param array $periods [['start'=>'10:00','end'=>'22:00'], ...]
+     * @return array
+     */
+    public static function todayPeriods(array $periods): array
+    {
+        $now = date('H:i');
+        foreach ($periods as $p){
+            if($p['start'] > $now){
+                return $periods;
+            }
+        }
+        return [];
+    }
+
+    /**
      * 预约单送达日期的显示：今天为空，明天「明天」，后天「后天」，再远或已经过去的显示「11-04」；立即送出的单（delivery_at 为空）为空
      * 显示成 '预约 '.日期.' '.delivery_time，各端（小程序、小票、商户后台、配送端、代理后台）一致
      * @param string|null $deliveryAt qd_order.delivery_at
@@ -514,6 +530,7 @@ class cls_qindian
     private function formatShop(object $shop, ?array $periods, bool $printerOffline, ?array $comments): array
     {
         $periods ??= [['start'=>$shop->open_time,'end'=>$shop->close_time]];
+        $isOpen = $shop->is_open === 't' && $this->inPeriods($periods) && !$printerOffline;
         return [
             'id'=>(int)$shop->id,
             'schoolId'=>(int)$shop->school_id,
@@ -528,7 +545,10 @@ class cls_qindian
             'floor'=>$shop->floor ?? '',
             'tags'=>is_array($shop->tags) ? $shop->tags : [],
             'businessHours'=>implode(' ',array_map(fn($p)=>$p['start'].'-'.$p['end'],$periods)),
-            'businessPeriods'=>$periods,
+            //只能预约当天（2026-11-15）：休息中并且今天后面没有营业时段了（已打烊）返回空数组，小程序就算不出明天的预约时间、提交不了；见 todayPeriods()
+            //商家打开了「可以预约明天」（book_tomorrow）的照常返回，今天打烊后小程序给出明天的预约时间
+            'businessPeriods'=>$isOpen || (int)($shop->book_tomorrow ?? 0) === 1 ? $periods : self::todayPeriods($periods),
+            'bookTomorrow'=>(int)($shop->book_tomorrow ?? 0) === 1,
             //启用了一单多餐费的按它的基础配送费，否则按商户资料的配送费
             'deliveryFee'=>isset($shop->multi_base) ? (int)round($shop->multi_base * 100) : (int)$shop->delivery_fee,
             //一单多餐费：extra 叠加费、startPrice 起始叠加费（分），没启用时为 null，见 extraDeliveryFee()
@@ -536,7 +556,7 @@ class cls_qindian
             'minOrder'=>(int)$shop->min_order,
             //每份的默认餐盒费（分）：菜品没单独设餐盒费的按它收，见 clr_order::create()；不算进起送价和满减门槛
             'boxFee'=>(int)($shop->box_fee ?? 0),
-            'isOpen'=>$shop->is_open === 't' && $this->inPeriods($periods) && !$printerOffline,
+            'isOpen'=>$isOpen,
             'description'=>$shop->description ?? '',
             //公告只有后台开了「在顾客端显示」才输出，否则为空字符串
             'notice'=>(int)($shop->notice_on ?? 0) === 1 ? ($shop->notice ?? '') : '',

@@ -251,13 +251,17 @@ class clr_order extends controller
         if(!is_string($deliveryTime) || !preg_match('/^(now|([01]\d|2[0-3]):[0-5]\d)$/',$deliveryTime)){
             $this->echo_error('送达时间错误');
         }
+        //只能预约当天：休息中并且今天已打烊的，businessPeriods 为空（cls_qindian::todayPeriods()）
+        if(!$shop['isOpen'] && !$shop['businessPeriods']){
+            $this->echo_error('商家今天已打烊，只能预约当天送达，明天再来下单吧');
+        }
         if($deliveryTime === 'now' && !$shop['isOpen']){
             $this->echo_error('商家休息中，请选择预约时间');
         }
         if($deliveryTime !== 'now' && !$qindian->inDeliveryPeriods($shop['businessPeriods'],$deliveryTime)){
             $this->echo_error('请选择营业时间内的时间');
         }
-        $deliveryAt = $deliveryTime === 'now' ? null : $this->deliveryAt($deliveryTime,$input->deliveryDate ?? null);
+        $deliveryAt = $deliveryTime === 'now' ? null : $this->deliveryAt($deliveryTime,$input->deliveryDate ?? null,$shop['businessPeriods'],$shop['bookTomorrow']);
         $remark = cls_qindian::text($input->remark ?? '',50);
         if($remark === null){
             $this->echo_error('备注最多 50 个字');
@@ -767,11 +771,28 @@ class clr_order extends controller
      * 预约单的完整送达时间（北京时间）
      * 小程序按选的选项传日期 deliveryDate（YYYY-MM-DD，今天/明天/后天）；老版本小程序没传时按下单后最近的这个时间
      * 选好后在页面上停留太久、时间已经过了的，提示重新选（以前会悄悄变成明天的这个时间）
+     * 只能预约当天（2026-11-15）：送达日期必须是今天，商家打开了「可以预约明天」的可以是明天；
+     * 营业到次日凌晨的时段（如 22:00-02:00），凌晨那部分算前一天晚上，日期可以再晚一天
      * @param string $time HH:MM
      * @param mixed $date
+     * @param array $periods 营业时段
+     * @param bool $tomorrow 商家是否允许预约明天
      * @return string 'Y-m-d H:i:sP'，直接存 qd_order.delivery_at
      */
-    private function deliveryAt(string $time, mixed $date): string
+    private function deliveryAt(string $time, mixed $date, array $periods, bool $tomorrow): string
+    {
+        $at = $this->deliveryAtRaw($time,$date);
+        $tz = new DateTimeZone('Asia/Shanghai');
+        $days = (int)(new DateTimeImmutable('today',$tz))->diff((new DateTimeImmutable($at))->setTimezone($tz)->setTime(0,0))->format('%r%a');
+        $max = $tomorrow ? 1 : 0;
+        $overnight = (bool)array_filter($periods,fn($p) => $p['start'] > $p['end'] && $time <= $p['end']);
+        if($days > $max && !($days === $max + 1 && $overnight)){
+            $this->echo_error($tomorrow ? '最多只能预约到明天，请重新选择送达时间' : '只能预约今天送达，请重新选择送达时间');
+        }
+        return $at;
+    }
+
+    private function deliveryAtRaw(string $time, mixed $date): string
     {
         $tz = new DateTimeZone('Asia/Shanghai');
         $now = new DateTimeImmutable('now',$tz);
