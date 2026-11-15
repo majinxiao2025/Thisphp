@@ -16,7 +16,7 @@ body{
   background:radial-gradient(ellipse at 50% -20%,rgba(40,90,200,.35),transparent 60%),
     linear-gradient(rgba(80,140,255,.05) 1px,transparent 1px) 0 0/40px 40px,
     linear-gradient(90deg,rgba(80,140,255,.05) 1px,transparent 1px) 0 0/40px 40px,var(--bg);
-  display:flex;flex-direction:column;padding:0 1vw 1vh;font-size:clamp(12px,.78vw,18px)
+  display:flex;flex-direction:column;padding:0 1vw 1vh;font-size:clamp(12px,.78vw,26px)
 }
 .num{font-family:"DIN Alternate","Bahnschrift","Roboto Mono",monospace;font-variant-numeric:tabular-nums}
 header{height:7vh;min-height:52px;display:flex;align-items:center;justify-content:space-between;position:relative}
@@ -39,8 +39,8 @@ button.tool.on{border-color:var(--cyan);color:var(--cyan)}
 @keyframes glow{50%{box-shadow:0 0 24px rgba(255,77,79,.6)}}
 @keyframes blink{50%{opacity:.25}}
 
-.kpis{display:grid;grid-template-columns:repeat(9,1fr);gap:.6vw;height:12vh;min-height:90px;margin-bottom:1vh}
-.kpi{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.8em 1em;position:relative;overflow:hidden}
+.kpis{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:.6vw;height:12vh;min-height:90px;margin-bottom:1vh}
+.kpi{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.8em 1em;position:relative;overflow:hidden}
 .kpi::before{content:"";position:absolute;left:0;top:0;width:3px;height:100%;background:var(--c,var(--blue))}
 .kpi .label{color:var(--dim)}
 .kpi .value{font-size:2.3em;line-height:1.25;color:#fff;font-weight:600}
@@ -49,25 +49,27 @@ button.tool.on{border-color:var(--cyan);color:var(--cyan)}
 .kpi.mp{background:linear-gradient(135deg,rgba(46,230,214,.12),var(--panel))}
 .up{color:var(--green)}.down{color:var(--red)}
 
-main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap:.8vw}
-.col{display:grid;gap:1vh;min-height:0}
+/* minmax(0,…)：列宽按比例分，不会被长店名之类的文字撑出屏幕 */
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr) minmax(0,1.1fr);gap:.8vw}
+.col{display:grid;gap:1vh;min-height:0;min-width:0}
 .col.l{grid-template-rows:1fr 1.25fr}
 .col.c{grid-template-rows:1.1fr 1fr}
-.split{display:grid;grid-template-columns:1.35fr 1fr;gap:.8vw;min-height:0}
+.split{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:.8vw;min-height:0}
 /* 最近访问 */
 .visitors{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:.15em}
 .vrow{display:flex;align-items:center;gap:.5em;padding:.28em .2em;border-bottom:1px dashed rgba(80,140,255,.12);white-space:nowrap}
 .vrow.new{animation:flash 2.5s}
 .vrow .num{color:var(--dim);flex:none}
 .vrow .av{width:1.6em;height:1.6em;border-radius:50%;flex:none;object-fit:cover;background:#22335a;display:inline-flex;align-items:center;justify-content:center;font-size:.8em;color:var(--dim)}
-.vrow .who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.vrow .what{flex:none;max-width:9em;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
-.col.r{grid-template-rows:1.05fr 1fr .8fr}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.7em .9em;display:flex;flex-direction:column;min-height:0;position:relative}
+.vrow .who{flex:1 1 40%;min-width:3em;overflow:hidden;text-overflow:ellipsis}
+.vrow .what{flex:0 1 auto;max-width:55%;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+.col.r{grid-template-rows:1fr 1fr 1fr}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.7em .9em;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;position:relative}
 .panel::after{content:"";position:absolute;inset:-1px;border-radius:6px;pointer-events:none;
   background:linear-gradient(var(--cyan),var(--cyan)) 0 0/14px 2px no-repeat,linear-gradient(var(--cyan),var(--cyan)) 0 0/2px 14px no-repeat,
   linear-gradient(var(--cyan),var(--cyan)) 100% 100%/14px 2px no-repeat,linear-gradient(var(--cyan),var(--cyan)) 100% 100%/2px 14px no-repeat}
-.panel h2{font-size:1.1em;font-weight:500;margin-bottom:.4em;display:flex;justify-content:space-between;align-items:center;color:#fff}
+.panel h2{font-size:1.1em;font-weight:500;margin-bottom:.4em;display:flex;justify-content:space-between;align-items:center;gap:.5em;color:#fff;white-space:nowrap}
+.panel h2 em{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .panel h2::before{content:"";width:4px;height:1em;background:var(--blue);margin-right:.5em;border-radius:2px}
 .panel h2 .t{flex:1}
 .panel h2 em{font-style:normal;color:var(--dim);font-size:.85em;font-weight:400}
@@ -75,34 +77,45 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
 
 /* 实时订单 */
 .orders{flex:1;min-height:0;overflow:hidden}
-.orders table{width:100%;border-collapse:collapse}
+.orders table{width:100%;border-collapse:collapse;table-layout:fixed}
+/* 时间、金额、状态固定宽度，商家和送达按剩下的宽度分，放不下省略 */
+.orders col.c-t{width:4.6em}.orders col.c-a{width:4.4em}.orders col.c-s{width:4.9em}.orders col.c-p{width:24%}
 .orders th{color:var(--dim);font-weight:400;text-align:left;padding:.3em .4em;border-bottom:1px solid var(--line)}
-.orders td{padding:.38em .4em;border-bottom:1px dashed rgba(80,140,255,.12);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:12em}
+.orders td{padding:.38em .4em;border-bottom:1px dashed rgba(80,140,255,.12);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orders th{white-space:nowrap;overflow:hidden}
 .orders tr.new td{animation:flash 2.5s}
 @keyframes flash{0%{background:rgba(46,230,214,.35)}100%{background:transparent}}
-.tag{display:inline-block;padding:0 .45em;border-radius:3px;font-size:.88em;border:1px solid currentColor}
+.tag{display:inline-block;padding:0 .35em;border-radius:3px;font-size:.85em;border:1px solid currentColor;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
 .s0{color:var(--dim)}.s1{color:var(--yellow)}.s2{color:var(--blue)}.s3{color:var(--cyan)}.s4{color:var(--green)}.s9{color:var(--red)}
 
 /* 告警 */
 .alerts{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:.45em;scrollbar-width:thin}
 .alert{padding:.45em .7em;border-radius:4px;border-left:3px solid var(--yellow);background:rgba(255,197,61,.08)}
 .alert.critical{border-color:var(--red);background:rgba(255,77,79,.12);animation:glow 1.6s infinite}
-.alert .at{color:#fff}
+.alert .at{color:#fff;overflow-wrap:anywhere}
 .alert.critical .at{color:#ffb3b3}
-.alert .ad{color:var(--dim);font-size:.9em;margin-top:.15em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alert .ad{color:var(--dim);font-size:.9em;margin-top:.15em;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.alerts::-webkit-scrollbar,.printers::-webkit-scrollbar{width:4px}
+.alerts::-webkit-scrollbar-thumb,.printers::-webkit-scrollbar-thumb{background:rgba(80,140,255,.3);border-radius:2px}
 .ok{flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;color:var(--green);gap:.4em;font-size:1.2em}
 .ok i{font-style:normal;font-size:2.4em;line-height:1}
 #alertCount{color:#fff;background:var(--red);border-radius:10px;padding:0 .55em;font-size:.85em;display:none}
 
 /* 服务器 */
-.srv{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:1fr auto;gap:.3em}
-.srv .g{min-height:0}
-.srv .facts{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:.3em .6em;color:var(--dim);font-size:.92em}
-.srv .facts b{color:var(--text);font-weight:400}
+.srv{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:minmax(0,1fr) auto;gap:.3em}
+.srv .g{min-height:0;min-width:0}
+.srv .facts{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35em .6em;color:var(--dim);font-size:.88em;line-height:1.35}
+.srv .facts span{display:flex;flex-direction:column;min-width:0}
+.srv .facts b{color:var(--text);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* 打印机 */
-.printers{flex:1;min-height:0;overflow:hidden;display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5em,1fr));gap:.35em;align-content:start}
-.pr{display:flex;align-items:center;gap:.4em;padding:.25em .45em;background:rgba(63,169,255,.06);border-radius:3px;overflow:hidden}
+.pr-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5em;margin-bottom:.5em}
+.pr-stats div{background:rgba(63,169,255,.08);border-radius:4px;padding:.25em .5em;text-align:center;color:var(--dim);font-size:.9em;white-space:nowrap}
+.pr-stats b{display:block;font-size:1.7em;line-height:1.2;color:#fff;font-weight:600}
+.pr-stats .on b{color:var(--green)}
+.pr-stats .off b{color:var(--red)}
+.printers{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5em,1fr));gap:.35em;align-content:start;scrollbar-width:thin}
+.pr{display:flex;align-items:center;gap:.4em;padding:.25em .45em;background:rgba(63,169,255,.06);border-radius:3px;overflow:hidden;min-width:0}
 .pr span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pr .dot{flex:none}
 .pr.offline .dot{background:var(--red);color:var(--red)}
@@ -148,7 +161,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
     <div class="panel"><h2><span class="t">下单趋势</span><em>每 10 分钟付款单数 · 小程序打开次数（右轴）</em></h2><div class="chart" id="trendChart"></div></div>
     <div class="split">
       <div class="panel"><h2><span class="t">实时订单</span><em id="recentNote"></em></h2>
-        <div class="orders"><table><thead><tr><th>时间</th><th>商家</th><th>送达</th><th>金额</th><th>状态</th></tr></thead><tbody id="recent"></tbody></table></div>
+        <div class="orders"><table><colgroup><col class="c-t"><col><col class="c-p"><col class="c-a"><col class="c-s"></colgroup><thead><tr><th>时间</th><th>商家</th><th>送达</th><th>金额</th><th>状态</th></tr></thead><tbody id="recent"></tbody></table></div>
       </div>
       <div class="panel"><h2><span class="t">最近访问</span><em>小程序打开 / 进店</em></h2><div class="visitors" id="visitors"></div></div>
     </div>
@@ -159,12 +172,15 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
       <div class="srv">
         <div class="g" id="gCpu"></div><div class="g" id="gMem"></div><div class="g" id="gDisk"></div><div class="g" id="gLoad"></div>
         <div class="facts">
-          <span>接口 <b id="f-api">-</b></span><span>定时任务 <b id="f-cron">-</b></span><span>PHP 进程 <b id="f-fpm">-</b></span><span>数据库连接 <b id="f-db">-</b></span>
-          <span>网络 ↓ <b id="f-rx">-</b></span><span>↑ <b id="f-tx">-</b></span><span>交换分区 <b id="f-swap">-</b></span><span>数据库 <b id="f-dbsize">-</b></span>
+          <span>接口<b id="f-api">-</b></span><span>定时任务<b id="f-cron">-</b></span><span>PHP 进程<b id="f-fpm">-</b></span><span>数据库连接<b id="f-db">-</b></span>
+          <span>下载<b id="f-rx">-</b></span><span>上传<b id="f-tx">-</b></span><span>交换分区<b id="f-swap">-</b></span><span>数据库大小<b id="f-dbsize">-</b></span>
         </div>
       </div>
     </div>
-    <div class="panel"><h2><span class="t">打印机</span><em id="prNote"></em></h2><div class="printers" id="printers"></div></div>
+    <div class="panel"><h2><span class="t">打印机</span><em id="prNote">离线的排在前面</em></h2>
+      <div class="pr-stats"><div>总数<b id="pr-total">-</b></div><div class="on">在线<b id="pr-on">-</b></div><div class="off">离线<b id="pr-off">-</b></div></div>
+      <div class="printers" id="printers"></div>
+    </div>
   </div>
 </main>
 
@@ -199,7 +215,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
   var charts = {};
   function chart(id){ return charts[id] || (charts[id] = echarts.init($(id),null,{renderer:'canvas'})); }
   window.addEventListener('resize',function(){ for(var k in charts){ charts[k].resize(); } });
-  function fs(){ return Math.max(11,Math.round(window.innerWidth*0.0075)); }
+  // 图表字号跟页面字号一起按屏幕宽度缩放（1920 宽约 14px，2K 约 19px，4K 约 26px）
+  function fs(){ return Math.max(11,Math.min(26,Math.round(window.innerWidth*0.0075))); }
 
   var labels = [];
   for(var i=0;i<144;i++){ var h=Math.floor(i/6), m=i%6*10; labels.push((h<10?'0':'')+h+':'+(m?m:'00')); }
@@ -334,7 +351,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
       if(o.booked) way = '预约 · '+way;
       var st = STATUS[o.status] || o.status;
       if(o.refund === 1) st += ' · 退款中';
-      html += '<tr'+(isNew?' class="new"':'')+'><td class="num">'+esc(o.time)+'</td><td>'+(o.serial?'<span class="num" style="color:var(--dim)">#'+o.serial+'</span> ':'')+esc(o.shop)+'</td><td>'+way+
+      html += '<tr'+(isNew?' class="new"':'')+'><td class="num">'+esc(o.time)+'</td><td title="'+esc((o.serial?'#'+o.serial+' ':'')+o.shop)+'">'+esc(o.shop)+'</td><td title="'+way+'">'+way+
         '</td><td class="num">¥'+yuan(o.amount)+'</td><td><span class="tag s'+o.status+'">'+esc(st)+'</span></td></tr>';
     });
     $('recent').innerHTML = html || '<tr><td colspan="5" style="text-align:center;color:var(--dim);padding:2em">最近两天没有订单</td></tr>';
@@ -420,7 +437,12 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.55fr 1.1fr;gap
     $('printers').innerHTML = list.map(function(p){
       return '<div class="pr '+p.state+'" title="'+esc(p.shop+' '+p.sn)+'"><i class="dot"></i><span>'+esc(p.shop)+'</span></div>';
     }).join('');
-    $('prNote').innerHTML = '在线 <span class="up">'+on+'</span> / '+list.length;
+    var off = list.filter(function(p){return p.state==='offline';}).length, unknown = list.length - on - off;
+    $('pr-total').textContent = list.length;
+    $('pr-on').textContent = on;
+    $('pr-off').textContent = off;
+    // 状态超过 5 分钟没刷新的（定时任务没跑或芯烨云查不通）单独提示
+    $('prNote').textContent = unknown ? unknown+' 台状态未知' : '离线的排在前面';
   }
 
   // ---------- 取数据 ----------
