@@ -122,6 +122,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
 .pr.offline .dot{background:var(--red);color:var(--red)}
 .pr.offline{background:rgba(255,77,79,.1)}
 .pr.unknown .dot{background:var(--dim);color:var(--dim);box-shadow:none}
+.pr.disabled{opacity:.45;text-decoration:line-through}
+.pr.disabled .dot{background:#555;color:#555;box-shadow:none}
 
 #mask{position:fixed;inset:0;background:rgba(7,11,22,.88);display:none;align-items:center;justify-content:center;flex-direction:column;gap:1em;font-size:1.4em;z-index:9}
 #mask.show{display:flex}
@@ -134,7 +136,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
   <h1><b>亲点</b> · 实时监控</h1>
   <div class="side">
     <span><i class="dot" id="liveDot"></i><span id="liveText">连接中</span></span>
-    <button class="tool" id="soundBtn" title="打开后：来新订单响一声「叮咚」，出现新的严重告警响三声急促的「嘀」">🔕 声音</button>
+    <button class="tool" id="soundBtn" title="打开后：新订单「叮咚」、商家接单「嘟嘟」、骑手取餐转配送「嘀↗」、订单完成「哆咪嗦」，出现新的严重告警响三声急促的「嘀」">🔕 声音</button>
     <button class="tool" id="fsBtn">⛶ 全屏</button>
   </div>
 </header>
@@ -385,16 +387,39 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
     setTimeout(setSoundBtn,300);
   };
   // 新订单提示音：柔和的「叮咚」两声，和告警的急促「嘀嘀嘀」区分开
-  function ding(){
+  // 订单提示音（都用柔和的正弦波，和告警的急促方波区分开），同一次刷新有几种动静就排队依次响，不叠在一起
+  var TONES = {
+    order:   [[0,1318.5,.9],[0.22,1046.5,.9]],            // 新订单：叮咚
+    accept:  [[0,880,.25],[0.18,880,.35]],                 // 商家接单：嘟嘟
+    deliver: [[0,659.3,.3],[0.16,987.8,.5]],               // 骑手取餐、转成配送中：嘀↗
+    finish:  [[0,523.3,.35],[0.14,659.3,.35],[0.28,784,.7]] // 订单完成：哆咪嗦
+  };
+  var toneAt = 0;
+  function play(kind){
     try{
       audio = audio || new (window.AudioContext||window.webkitAudioContext)();
-      [[0,1318.5],[0.22,1046.5]].forEach(function(n){
-        var o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime+n[0];
+      var start = Math.max(audio.currentTime + 0.02, toneAt), end = start;
+      TONES[kind].forEach(function(n){
+        var o = audio.createOscillator(), g = audio.createGain(), t = start + n[0];
         o.type='sine'; o.frequency.value = n[1]; o.connect(g); g.connect(audio.destination);
-        g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.35,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+0.9);
-        o.start(t); o.stop(t+0.95);
+        g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.35,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+n[2]);
+        o.start(t); o.stop(t+n[2]+0.05);
+        end = Math.max(end, t+n[2]);
       });
+      toneAt = end + 0.25;
     }catch(e){}
+  }
+  function ding(){ play('order'); }
+  // 接单、转配送、完成：一次刷新（10 秒）里同一种动静不管几单只响一次
+  var since = 0;
+  function drawEvents(ev){
+    if(!ev) return;
+    since = ev.ts;
+    if(ev.accepted || ev.picked || ev.finished) console.log('[monitor] 接单',ev.accepted,'转配送',ev.picked,'完成',ev.finished);
+    if(!soundOn) return;
+    if(ev.accepted) play('accept');
+    if(ev.picked) play('deliver');
+    if(ev.finished) play('finish');
   }
   // 浏览器规定：页面打开或刷新后要先在页面上点一下才能出声音；声音开着时点屏幕任意位置就解锁
   function unlockAudio(){
@@ -462,27 +487,31 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
     $('uptime').textContent = '已运行 '+(d?d+' 天 ':'')+h+' 小时';
   }
 
-  function drawPrinters(list){
+  function drawPrinters(all){
+    // 商户已删除、自动停用的打印机（disabled）灰色划线排最后，不算进总数、在线、离线
+    var disabled = all.filter(function(p){return p.state==='disabled';}).length;
+    var list = all.filter(function(p){return p.state!=='disabled';});
     var on = list.filter(function(p){return p.state==='online';}).length;
     // 离线的排前面
-    var order = {offline:0,unknown:1,online:2};
-    list = list.slice().sort(function(a,b){return order[a.state]-order[b.state];});
-    $('printers').innerHTML = list.map(function(p){
-      return '<div class="pr '+p.state+'" title="'+esc(p.shop+' '+p.sn)+'"><i class="dot"></i><span>'+esc(p.shop)+'</span></div>';
+    var order = {offline:0,unknown:1,online:2,disabled:3};
+    all = all.slice().sort(function(a,b){return order[a.state]-order[b.state];});
+    $('printers').innerHTML = all.map(function(p){
+      var tip = p.shop+' '+p.sn+(p.state==='disabled'?'（商户已删除，已停用）':'');
+      return '<div class="pr '+p.state+'" title="'+esc(tip)+'"><i class="dot"></i><span>'+esc(p.shop)+'</span></div>';
     }).join('');
     var off = list.filter(function(p){return p.state==='offline';}).length, unknown = list.length - on - off;
     $('pr-total').textContent = list.length;
     $('pr-on').textContent = on;
     $('pr-off').textContent = off;
     // 状态超过 5 分钟没刷新的（定时任务没跑或芯烨云查不通）单独提示
-    $('prNote').textContent = unknown ? unknown+' 台状态未知' : '离线的排在前面';
+    $('prNote').textContent = (unknown ? unknown+' 台状态未知' : '离线的排在前面')+(disabled ? '；另有 '+disabled+' 台已停用（商户已删除）' : '');
   }
 
   // ---------- 取数据 ----------
   var fails = 0, timer = null;
   function load(){
     var xhr = new XMLHttpRequest();
-    xhr.open('GET','/monitor/data?_='+Date.now());
+    xhr.open('GET','/monitor/data?since='+since+'&_='+Date.now());
     xhr.setRequestHeader('X-Requested-With','XMLHttpRequest');
     xhr.timeout = 15000;
     xhr.onload = function(){
@@ -497,7 +526,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
       $('liveDot').classList.remove('bad'); liveOk = true; $('liveText').textContent = '实时 · '+$('clock').textContent;
       var d = res.data;
       [function(){drawKpi(d.kpi);},function(){drawStatus(d.status);},function(){drawTrend(d.trend);},function(){drawShops(d.shops);},
-       function(){drawRecent(d.recent);},function(){drawVisits(d.visits);},function(){drawVisitors(d.visitors);},function(){drawServer(d.server);},function(){drawPrinters(d.printers);},function(){drawAlerts(d.alerts);}]
+       function(){drawRecent(d.recent);},function(){drawVisits(d.visits);},function(){drawVisitors(d.visitors);},function(){drawServer(d.server);},function(){drawPrinters(d.printers);},function(){drawAlerts(d.alerts);},function(){drawEvents(d.events);}]
         .forEach(function(fn){ try{ fn(); }catch(e){ console.error(e); } });
     };
     xhr.onerror = xhr.ontimeout = fail;

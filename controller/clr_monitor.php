@@ -41,6 +41,7 @@ class clr_monitor extends controller
             'visitors'=>$this->visitors(),
             'printers'=>$printers,
             'server'=>$server,
+            'events'=>$this->events(),
         ];
         $data['alerts'] = $this->alerts($server,$printers);
         $this->echo_json($data);
@@ -202,15 +203,40 @@ class clr_monitor extends controller
     }
 
     /**
+     * 两次取数据之间的订单动静，页面用来响提示音：接单、骑手取餐（转成配送中）、完成各几单
+     * 页面把上次返回的 ts 作为 since 传回来，这次统计 (since, 现在]；第一次打开或隔了 10 分钟以上的不统计，免得一打开就响一串
+     * 新付款的订单不在这里，页面按「实时订单」列表里新出现的单子响
+     */
+    private function events(): array
+    {
+        $now = $this->db->rows('select extract(epoch from now()) as ts')[0]->ts ?? time();
+        $since = (float)get('since');
+        $out = ['ts'=>(float)$now,'accepted'=>0,'picked'=>0,'finished'=>0];
+        if($since <= 0 || $since < $now - 600 || $since > $now){
+            return $out;
+        }
+        $t = "to_timestamp($since)";
+        $r = $this->db->rows("select count(*) filter (where accepted_at > $t) as accepted,
+                count(*) filter (where picked_at > $t) as picked,
+                count(*) filter (where finished_at > $t and status=4) as finished
+            from qd_order where accepted_at > $t or picked_at > $t or finished_at > $t")[0] ?? null;
+        foreach (['accepted','picked','finished'] as $k){
+            $out[$k] = (int)($r->$k ?? 0);
+        }
+        return $out;
+    }
+
+    /**
      * 启用中的打印机和在线状态；状态超过 5 分钟没刷新算「未知」（同 api 的 cls_qindian::printerOfflineShops()）
      */
     private function printers(): array
     {
-        $rows = $this->db->rows("select p.id,p.sn,s.name as shop,ps.online,extract(epoch from now() - ps.checked_at)::int as age
+        //status=2 是商户删除时自动停用的（clr_merchant::del()），照样列出来标成「已停用」，不算进总数、在线、离线
+        $rows = $this->db->rows("select p.id,p.sn,s.name as shop,p.status,ps.online,extract(epoch from now() - ps.checked_at)::int as age
             from qd_printer p join qd_shop s on s.id=p.store_id left join qd_printer_status ps on ps.printer_id=p.id
-            where p.status=1 and p.brand='xinye' order by p.id");
+            where p.status in (1,2) and p.brand='xinye' order by p.id");
         return array_map(function($r){
-            $state = $r->age === null || (int)$r->age > 300 ? 'unknown' : ((int)$r->online === 1 ? 'online' : 'offline');
+            $state = (int)$r->status === 2 ? 'disabled' : ($r->age === null || (int)$r->age > 300 ? 'unknown' : ((int)$r->online === 1 ? 'online' : 'offline'));
             return ['id'=>(int)$r->id,'sn'=>$r->sn,'shop'=>$r->shop,'state'=>$state];
         },$rows);
     }
@@ -339,7 +365,9 @@ class clr_monitor extends controller
         //打印机离线：店里的打印机全离线，顾客端显示休息中
         $byShop = [];
         foreach ($printers as $p){
-            $byShop[$p['shop']][] = $p['state'];
+            if($p['state'] !== 'disabled'){
+                $byShop[$p['shop']][] = $p['state'];
+            }
         }
         $off = array_keys(array_filter($byShop,fn($s)=>!in_array('online',$s,true)));
         if($off){

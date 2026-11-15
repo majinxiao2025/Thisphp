@@ -45,6 +45,7 @@ class clr_merchant extends controller
         $this->data->query = http_build_query($f);
         $this->data->circles = $this->circles();
         $this->data->schools = $this->schools();
+        $this->data->hours = $this->currentHours();
         $this->page_view('商户列表');
     }
 
@@ -190,6 +191,61 @@ class clr_merchant extends controller
     }
 
     /**
+     * 一键上架 / 一键下架所有商户（POST on=1 上架、0 下架；2026-11-15）
+     * 只动审核通过、不在回收站的商户（和列表页同一范围），只改顾客端上架开关 qd_shop.status，不动营业开关
+     * 下架后顾客端首页、搜索都不显示这些店；已付款的订单照常处理
+     */
+    public function status_all()
+    {
+        $this->need('merchant/list');
+        $this->mustPost();
+        $on = $this->int('on') ? 1 : 0;
+        $n = $this->db->update('shop',"where status<>$on and id in (select x.id from qd_store x where x.status=1 and x.deleted_at is null)",['status'=>$on]);
+        $this->echo_json([],($on ? '已上架 ' : '已下架 ').(int)$n.' 个商户');
+    }
+
+    /**
+     * 批量设置营业时间的表单默认值：现在最多商户用的营业时间（刚批量设置过的就是那次设的），以及和它不一样的有几家
+     * @return object open、close（时:分）、others
+     */
+    private function currentHours(): object
+    {
+        $rows = $this->db->rows("select to_char(s.open_time,'HH24:MI') as open,to_char(s.close_time,'HH24:MI') as close,count(*) as n
+            from qd_shop s join qd_store x on x.id=s.id where x.status=1 and x.deleted_at is null
+            group by 1,2 order by n desc,1,2");
+        $top = $rows[0] ?? null;
+        $total = array_sum(array_map(fn($r)=>(int)$r->n,$rows));
+        return (object)['open'=>$top->open ?? '09:00','close'=>$top->close ?? '20:00','others'=>$top ? $total - (int)$top->n : 0];
+    }
+
+    /**
+     * 批量设置所有商户的营业时间（POST open_time、close_time，时:分；2026-11-15）
+     * 范围同一键上架：审核通过、不在回收站的商户；写 qd_shop 的开始/结束时间
+     * 「应用 → 营业时间设置」(qd_business_time) 里单独配的多时段会覆盖 qd_shop 的时间，所以一并清掉，统一按这次设的
+     */
+    public function hours_all()
+    {
+        $this->need('merchant/list');
+        $this->mustPost();
+        $open = $this->str('open_time',5);
+        $close = $this->str('close_time',5);
+        foreach ([$open,$close] as $t){
+            if(!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$t)){
+                $this->fail('营业时间应为 时:分，如 09:00');
+            }
+        }
+        if($open === $close){
+            $this->fail('开始和结束时间不能相同');
+        }
+        $ids = 'select x.id from qd_store x where x.status=1 and x.deleted_at is null';
+        $this->db->query('BEGIN');
+        $n = $this->db->update('shop',"where id in ($ids)",['open_time'=>$open,'close_time'=>$close]);
+        $this->db->delete('business_time',"where store_id in ($ids)");
+        $this->db->query('COMMIT');
+        $this->echo_json([],"已把 $n 个商户的营业时间设为 $open-$close");
+    }
+
+    /**
      * 删除 = 移入回收站，同时在顾客端下架
      */
     public function del()
@@ -202,7 +258,9 @@ class clr_merchant extends controller
         }
         $this->saveExt($id,['deleted_at'=>date('c')]);
         $this->db->update('shop',['id'=>$id],['status'=>0]);
-        $this->echo_json([],'已移入回收站，并已在顾客端下架');
+        //店里启用的打印机一起停用，标成 status=2「商户已删除，自动停用」（不删除打印机，恢复商户时改回启用），见 sql/batch32
+        $this->db->update('printer',"where store_id=$id and status=1",['status'=>2,'updated_at'=>date('c')]);
+        $this->echo_json([],'已移入回收站，并已在顾客端下架，店里的打印机已停用');
     }
 
     public function storage()
@@ -224,8 +282,14 @@ class clr_merchant extends controller
     {
         $this->need('merchant/storage');
         $this->mustPost();
-        $n = $this->db->update('store',"where id={$this->int('id')} and deleted_at is not null",['deleted_at'=>null]);
-        $n ? $this->echo_json([],'已恢复，请到商户列表重新上架') : $this->fail('商户不在回收站');
+        $id = $this->int('id');
+        $n = $this->db->update('store',"where id=$id and deleted_at is not null",['deleted_at'=>null]);
+        if(!$n){
+            $this->fail('商户不在回收站');
+        }
+        //删除时自动停用的打印机（status=2）改回启用；商户自己停用的（0）不动
+        $this->db->update('printer',"where store_id=$id and status=2",['status'=>1,'updated_at'=>date('c')]);
+        $this->echo_json([],'已恢复，打印机已重新启用，请到商户列表重新上架');
     }
 
     /**

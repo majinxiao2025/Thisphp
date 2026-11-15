@@ -31,7 +31,21 @@
     </form>
 </div>
 <div class="card">
-    <div class="toolbar"><a class="btn primary" href="/merchant/edit">添加门店</a></div>
+    <div class="toolbar">
+        <a class="btn primary" href="/merchant/edit">添加门店</a>
+        <!-- 一键上架/下架：所有审核通过、不在回收站的商户，不受上面筛选条件影响 -->
+        <button class="btn" type="button" data-post="/merchant/status_all" data-on="1" data-confirm="确定把所有商户都上架？上架后顾客端都能看到、能下单">一键上架所有商户</button>
+        <button class="btn danger" type="button" data-post="/merchant/status_all" data-on="0" data-confirm="确定把所有商户都下架？下架后顾客端看不到任何店铺、不能下单">一键下架所有商户</button>
+    </div>
+    <!-- 批量设置营业时间：所有审核通过、不在回收站的商户，过了结束时间顾客端显示「已打烊」不能下单（打开了「预约明天」的可以约明天） -->
+    <form class="toolbar" method="post" action="/merchant/hours_all" data-ajax data-confirm="确定把所有商户的营业时间都改成这个时间？每家店原来的营业时间会被覆盖">
+        <span>所有商户营业时间</span>
+        <?php $hr = $this->data->hours; //默认显示现在大多数商户的营业时间 ?>
+        <input type="time" name="open_time" value="<?=h($hr->open)?>" required aria-label="开始"> 至
+        <input type="time" name="close_time" value="<?=h($hr->close)?>" required aria-label="结束">
+        <button class="btn">批量设置</button>
+        <span class="muted"><?=$hr->others ? '现在大多数商户是这个时间，另有 '.(int)$hr->others.' 家不同' : '现在所有商户都是这个时间'?></span>
+    </form>
     <div class="table-wrap">
         <table>
             <tr><th>商户ID</th><th>门店logo</th><th>门店名称</th><th>学校 / 食堂</th><th>所属商圈</th><th>业务员</th><th>主营/辅营品类</th>
