@@ -133,7 +133,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
   <h1><b>亲点</b> · 实时监控</h1>
   <div class="side">
     <span><i class="dot" id="liveDot"></i><span id="liveText">连接中</span></span>
-    <button class="tool" id="soundBtn" title="出现新的严重告警时响铃">🔕 声音</button>
+    <button class="tool" id="soundBtn" title="打开后：来新订单响一声「叮咚」，出现新的严重告警响三声急促的「嘀」">🔕 声音</button>
     <button class="tool" id="fsBtn">⛶ 全屏</button>
   </div>
 </header>
@@ -344,10 +344,11 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
   // ---------- 实时订单 ----------
   var seen = {}, firstLoad = true;
   function drawRecent(list){
-    var html = '';
+    var html = '', fresh = 0;
     list.forEach(function(o){
       var isNew = !firstLoad && !seen[o.id];
       seen[o.id] = 1;
+      if(isNew) fresh++;
       var way = o.pickup ? '自取' : esc(o.place || '外卖');
       if(o.booked) way = '预约 · '+way;
       var st = STATUS[o.status] || o.status;
@@ -358,6 +359,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
     $('recent').innerHTML = html || '<tr><td colspan="5" style="text-align:center;color:var(--dim);padding:2em">最近两天没有订单</td></tr>';
     $('recentNote').textContent = '最近 '+list.length+' 单';
     firstLoad = false;
+    // 来了新的付款订单（10 秒内来几单都只响一次）
+    if(fresh && soundOn) ding();
   }
 
   // ---------- 告警 ----------
@@ -369,6 +372,23 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
     soundOn = !soundOn; store.set('monitorSound',soundOn?'1':'0'); setSoundBtn();
     if(soundOn) beep(); // 点击时响一下，同时解锁浏览器的自动播放限制
   };
+  // 新订单提示音：柔和的「叮咚」两声，和告警的急促「嘀嘀嘀」区分开
+  function ding(){
+    try{
+      audio = audio || new (window.AudioContext||window.webkitAudioContext)();
+      [[0,1318.5],[0.22,1046.5]].forEach(function(n){
+        var o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime+n[0];
+        o.type='sine'; o.frequency.value = n[1]; o.connect(g); g.connect(audio.destination);
+        g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.35,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+0.9);
+        o.start(t); o.stop(t+0.95);
+      });
+    }catch(e){}
+  }
+  // 浏览器规定：页面打开或刷新后要先在页面上点一下才能出声音；声音开着时点屏幕任意位置就解锁
+  document.addEventListener('click',function(){
+    if(!soundOn) return;
+    try{ audio = audio || new (window.AudioContext||window.webkitAudioContext)(); if(audio.state === 'suspended') audio.resume(); }catch(e){}
+  });
   function beep(){
     try{
       audio = audio || new (window.AudioContext||window.webkitAudioContext)();
