@@ -17,39 +17,54 @@ class clr_index extends controller
         $this->need('dashboard');
         $this->data->active = 'dashboard';
         $db = $this->db;
-        //qd_order 金额单位分，这里直接换算成元；状态 4 已完成
-        //营业额：已付款、没取消的订单，顾客一付款就算（减去已退的部分退款）；商户、平台收入要订单完成分账后才有
+        //qd_order 金额单位分，这里直接换算成元；状态 4 已完成，9 已取消
+        //分两组：「今日已下单」是今天下单、已付款没取消的（顾客一付款就算），「今日已完成」只算已完成的，和点进去的各商户报表、配送费明细一致
+        //金额都减去已退的部分退款；商户、平台收入要订单完成分账后才有
+        $paid = 'filter (where paid_at is not null and status<>9)';
+        $done = 'filter (where status=4)';
+        $net = 'pay_total-case when refund_status=2 then refund_amount else 0 end';
         $today = $db->rows("select count(*) as num,
-            count(*) filter (where status=4) as done,
-            round(coalesce(sum(pay_total-case when refund_status=2 then refund_amount else 0 end) filter (where paid_at is not null and status<>9),0)/100.0,2) as turnover,
-            round(coalesce(sum(store_income) filter (where status=4),0)/100.0,2) as store_income,
-            round(coalesce(sum(delivery_fee) filter (where paid_at is not null and status<>9),0)/100.0,2) as delivery_fee,
-            round(coalesce(sum(agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee) filter (where status=4),0)/100.0,2) as agent_income
+            count(*) $paid as paid,
+            count(*) $done as done,
+            round(coalesce(sum($net) $paid,0)/100.0,2) as paid_amount,
+            round(coalesce(sum(delivery_fee) $paid,0)/100.0,2) as paid_delivery_fee,
+            round(coalesce(sum($net) $done,0)/100.0,2) as turnover,
+            round(coalesce(sum(delivery_fee) $done,0)/100.0,2) as delivery_fee,
+            round(coalesce(sum(store_income) $done,0)/100.0,2) as store_income,
+            round(coalesce(sum(agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee) $done,0)/100.0,2) as agent_income
             from qd_order where created_at >= current_date")[0] ?? null;
-        $this->data->stats = [
-            '今日订单'=>$today->num ?? 0,
-            '今日完成'=>$today->done ?? 0,
-            '今日营业额(元)'=>$today->turnover ?? '0.00',
-            //顾客付的配送费，口径同营业额（已付款、没取消）
-            '今日配送费(元)'=>$today->delivery_fee ?? '0.00',
-            '今日商户收入(已完成,元)'=>$today->store_income ?? '0.00',
-            '今日平台收入(已完成,元)'=>$today->agent_income ?? '0.00',
-            '待接单'=>$db->select_count('order','where status=1'),
-            '待配送'=>$db->select_count('order','where status=2'),
-            //商户以 qd_shop 为准，扩展表 qd_store 没有记录的视为已审核
-            '商户总数'=>$db->select_count('shop s left join qd_store x on x.id=s.id','where coalesce(x.status,1)=1 and x.deleted_at is null'),
-            '营业中商户'=>$db->select_count('shop s left join qd_store x on x.id=s.id','where coalesce(x.status,1)=1 and x.deleted_at is null and s.is_open and s.status=1'),
-            '入驻待审核'=>$db->select_count('store','where status=0 and deleted_at is null'),
-            '7日内新入驻'=>$db->select_count('shop',"where created_at > now() - interval '7 days'"),
-            '配送员总数'=>$db->select_count('deliveryer','where deleted_at is null'),
-            '接单中配送员'=>$db->select_count('deliveryer','where work_status=1 and deleted_at is null'),
+        $this->data->groups = [
+            '今日已下单（已付款、没取消）'=>[
+                '今日订单(含未付款)'=>$today->num ?? 0,
+                '已付款订单'=>$today->paid ?? 0,
+                '下单金额(元)'=>$today->paid_amount ?? '0.00',
+                '下单配送费(元)'=>$today->paid_delivery_fee ?? '0.00',
+            ],
+            '今日已完成'=>[
+                '完成订单'=>$today->done ?? 0,
+                '营业额(元)'=>$today->turnover ?? '0.00',
+                '配送费(元)'=>$today->delivery_fee ?? '0.00',
+                '商户收入(元)'=>$today->store_income ?? '0.00',
+                '平台收入(元)'=>$today->agent_income ?? '0.00',
+            ],
+            '实时'=>[
+                '待接单'=>$db->select_count('order','where status=1'),
+                '待配送'=>$db->select_count('order','where status=2'),
+                //商户以 qd_shop 为准，扩展表 qd_store 没有记录的视为已审核
+                '商户总数'=>$db->select_count('shop s left join qd_store x on x.id=s.id','where coalesce(x.status,1)=1 and x.deleted_at is null'),
+                '营业中商户'=>$db->select_count('shop s left join qd_store x on x.id=s.id','where coalesce(x.status,1)=1 and x.deleted_at is null and s.is_open and s.status=1'),
+                '入驻待审核'=>$db->select_count('store','where status=0 and deleted_at is null'),
+                '7日内新入驻'=>$db->select_count('shop',"where created_at > now() - interval '7 days'"),
+                '配送员总数'=>$db->select_count('deliveryer','where deleted_at is null'),
+                '接单中配送员'=>$db->select_count('deliveryer','where work_status=1 and deleted_at is null'),
+            ],
         ];
-        //点了跳到各商户明细的数字
-        $this->data->links = ['今日订单'=>'/index/today','今日完成'=>'/index/today','今日营业额(元)'=>'/index/today','今日配送费(元)'=>'/index/delivery'];
+        //点了跳到明细的数字（各商户报表按下单时间、只算已完成的金额；配送费明细只算已完成的）
+        $this->data->links = ['今日订单(含未付款)'=>'/index/today','完成订单'=>'/index/today','营业额(元)'=>'/index/today','配送费(元)'=>'/index/delivery'];
         $this->data->todo = [
             ['商家提现','merchant/cash','/merchant/cash',$db->select_count('cash',"where owner_type='store' and status=0")],
             ['配送员提现','deliveryer/cash','/deliveryer/cash',$db->select_count('cash',"where owner_type='deliveryer' and status=0")],
-            ['门店审核','merchant/join','/merchant/join',$this->data->stats['入驻待审核']],
+            ['门店审核','merchant/join','/merchant/join',$this->data->groups['实时']['入驻待审核']],
             ['催单','order/remind','/order/remind',$db->select_count('order','where is_remind=1')],
             ['退款申请','order/refund','/order/refund',$db->select_count('order','where refund_status=1')],
             ['待审核评价','service/comment','/comment?status=0',$db->select_count('comment','where status=0')],

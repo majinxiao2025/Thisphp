@@ -62,23 +62,27 @@ class clr_monitor extends controller
     }
 
     /**
-     * 今日指标，和昨天同一时刻比（金额单位分）
+     * 今日指标，和昨天同一时刻比（金额单位分）；gmv 成交额是今天完成的订单，paid_amount 是今天付款未取消的（算客单价）
      */
     private function kpi(): array
     {
         $y = "paid_at >= current_date - 1 and paid_at < now() - interval '1 day'";
+        //成交额只算已完成的订单，按完成时间算今天（昨天付款今天送达的预约单也算）；昨天同一时刻之前完成的作对比
+        $fy = "status=4 and finished_at >= current_date - 1 and finished_at < now() - interval '1 day'";
         $r = $this->db->rows("select
             count(*) filter (where paid_at >= current_date) as orders,
             count(*) filter (where $y) as orders_y,
-            coalesce(sum(pay_total) filter (where paid_at >= current_date and status<>9),0) as gmv,
-            coalesce(sum(pay_total) filter (where $y and status<>9),0) as gmv_y,
+            coalesce(sum(pay_total) filter (where status=4 and finished_at >= current_date),0) as gmv,
+            coalesce(sum(pay_total) filter (where $fy),0) as gmv_y,
+            coalesce(sum(pay_total) filter (where paid_at >= current_date and status<>9),0) as paid_amount,
+            coalesce(sum(pay_total) filter (where $y and status<>9),0) as paid_amount_y,
             count(distinct user_id) filter (where paid_at >= current_date) as users,
             count(distinct user_id) filter (where $y) as users_y,
             count(*) filter (where paid_at >= current_date and status=9) as canceled,
             count(*) filter (where $y and status=9) as canceled_y,
             count(*) filter (where paid_at is not null and status in (1,2,3)) as active,
-            count(*) filter (where paid_at >= current_date and status=4) as finished
-            from qd_order where paid_at >= current_date - 1 or status in (1,2,3)")[0] ?? null;
+            count(*) filter (where status=4 and finished_at >= current_date) as finished
+            from qd_order where paid_at >= current_date - 1 or status in (1,2,3) or finished_at >= current_date - 1")[0] ?? null;
         $out = [];
         foreach ((array)$r as $k=>$v){
             $out[$k] = (int)$v;

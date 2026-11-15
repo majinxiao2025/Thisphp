@@ -328,8 +328,9 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
     cmp('c-orders',k.orders,k.orders_y);
     $('k-gmv').innerHTML = bigYuan(k.gmv);
     cmp('c-gmv',k.gmv,k.gmv_y,function(v){return '¥'+yuan(v);});
-    var avg = k.orders - k.canceled ? Math.round(k.gmv/(k.orders-k.canceled)) : 0;
-    var avgY = k.orders_y - k.canceled_y ? Math.round(k.gmv_y/(k.orders_y-k.canceled_y)) : 0;
+    // 客单价按今天付款、没取消的订单算（成交额只算已完成的，不能拿来除）
+    var avg = k.orders - k.canceled ? Math.round(k.paid_amount/(k.orders-k.canceled)) : 0;
+    var avgY = k.orders_y - k.canceled_y ? Math.round(k.paid_amount_y/(k.orders_y-k.canceled_y)) : 0;
     $('k-avg').innerHTML = yuan(avg)+'<small>元</small>';
     cmp('c-avg',avg,avgY,function(v){return '¥'+yuan(v);});
     $('k-users').innerHTML = k.users+'<small>人</small>';
