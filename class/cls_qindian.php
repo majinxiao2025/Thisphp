@@ -59,8 +59,11 @@ class cls_qindian
         $periods = $this->periodsByShop($db,$ids);
         $offline = $this->printerOfflineShops($db,$ids);
         $comments = $this->commentStats($db,$ids);
-        return array_map(fn($row)=>$this->formatShop($row,$periods[(int)$row->id] ?? null,in_array((int)$row->id,$offline,true),
+        $list = array_map(fn($row)=>$this->formatShop($row,$periods[(int)$row->id] ?? null,in_array((int)$row->id,$offline,true),
             $comments[(int)$row->id] ?? null),$rows);
+        //今天已打烊（不能下单）的排到最后，其余保持原来的顺序（usort 是稳定排序）
+        usort($list,fn($a,$b)=>$a['closedToday'] <=> $b['closedToday']);
+        return $list;
     }
 
     /**
@@ -531,6 +534,7 @@ class cls_qindian
     {
         $periods ??= [['start'=>$shop->open_time,'end'=>$shop->close_time]];
         $isOpen = $shop->is_open === 't' && $this->inPeriods($periods) && !$printerOffline;
+        $bookable = $isOpen || (int)($shop->book_tomorrow ?? 0) === 1 ? $periods : self::todayPeriods($periods);
         return [
             'id'=>(int)$shop->id,
             'schoolId'=>(int)$shop->school_id,
@@ -547,8 +551,10 @@ class cls_qindian
             'businessHours'=>implode(' ',array_map(fn($p)=>$p['start'].'-'.$p['end'],$periods)),
             //只能预约当天（2026-11-15）：休息中并且今天后面没有营业时段了（已打烊）返回空数组，小程序就算不出明天的预约时间、提交不了；见 todayPeriods()
             //商家打开了「可以预约明天」（book_tomorrow）的照常返回，今天打烊后小程序给出明天的预约时间
-            'businessPeriods'=>$isOpen || (int)($shop->book_tomorrow ?? 0) === 1 ? $periods : self::todayPeriods($periods),
+            'businessPeriods'=>$bookable,
             'bookTomorrow'=>(int)($shop->book_tomorrow ?? 0) === 1,
+            //今天已打烊、不能下单（休息中，今天后面也没有能预约的时段）：小程序显示灰色「今日已打烊」，不能加购结算（2026-11-15）
+            'closedToday'=>!$isOpen && !$bookable,
             //启用了一单多餐费的按它的基础配送费，否则按商户资料的配送费
             'deliveryFee'=>isset($shop->multi_base) ? (int)round($shop->multi_base * 100) : (int)$shop->delivery_fee,
             //一单多餐费：extra 叠加费、startPrice 起始叠加费（分），没启用时为 null，见 extraDeliveryFee()
