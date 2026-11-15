@@ -97,6 +97,8 @@ class clr_merchant extends controller
             //满减（商户承担）和是否允许到店自取（允许后商户在商户后台自己打开）
             'full_reduce'=>json_encode($this->fullReduce($this->str('full_reduce',200))),
             'pickup_allowed'=>$this->int('pickup_allowed') ? 1 : 0,
+            //可以预约明天（默认关闭只能约当天，商户后台也能改）
+            'book_tomorrow'=>$this->int('book_tomorrow') ? 1 : 0,
         ];
         //qd_store：后台扩展信息
         $ext = [
@@ -594,7 +596,7 @@ class clr_merchant extends controller
                 to_char(s.open_time,\'HH24:MI\') as open_time,to_char(s.close_time,\'HH24:MI\') as close_time,
                 round(s.delivery_fee/100.0,2) as delivery_fee,round(s.min_order/100.0,2) as min_order,round(s.avg_price/100.0,2) as avg_price,
                 round(s.box_fee/100.0,2) as box_fee,s.is_open::int as is_open,s.sort,s.status as shop_status,s.description,s.notice,s.notice_on,s.delivery_minutes,
-                s.full_reduce,s.pickup_allowed,s.pickup_on,
+                s.full_reduce,s.pickup_allowed,s.pickup_on,s.book_tomorrow,
                 x.address,x.phone,x.circle_id,x.salesman,x.cate_main,x.cate_sub,x.tag,x.is_show,x.show_sales,x.is_recommend,x.is_top,x.is_brand,x.is_dinein,x.hot,
                 x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
             from '.self::FROM." where s.id=$id and x.deleted_at is null")[0] ?? null;

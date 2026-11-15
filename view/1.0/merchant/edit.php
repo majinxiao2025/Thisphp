@@ -32,6 +32,8 @@ $extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=
         <label class="row"><span>满减</span><input name="full_reduce" value="<?=h(clr_merchant::fullReduceText($r->full_reduce ?? []))?>" maxlength="200" placeholder="如 20-3, 40-8 表示满20减3、满40减8，不设留空"> <span class="muted">按菜品金额（不含配送费），商户承担</span></label>
         <div class="row"><span>到店自取</span><div class="checks"><label><input type="checkbox" name="pickup_allowed" value="1" <?=(int)($r->pickup_allowed ?? 0)===1?'checked':''?>> 允许这家店开通到店自取</label>
             <span class="muted">允许后商户在商户后台自己打开<?php if(isset($r->pickup_on)): ?>（商户<?=(int)$r->pickup_on===1?'已打开':'未打开'?>）<?php endif; ?></span></div></div>
+        <div class="row"><span>预约明天</span><div class="checks"><label><input type="checkbox" name="book_tomorrow" value="1" <?=(int)($r->book_tomorrow ?? 0)===1?'checked':''?>> 今天打烊后顾客可以预约明天送达</label>
+            <span class="muted">不勾只能预约当天，打烊后不能下单；商户后台也能改</span></div></div>
         <label class="row"><span>人均价(元)</span><input name="avg_price" type="number" step="0.01" min="0" value="<?=h($r->avg_price ?? '0')?>"></label>
         <label class="row"><span>月销量</span><input name="monthly_sales" type="number" min="0" value="<?=h($r->monthly_sales ?? 0)?>"></label>
         <label class="row"><span>排序</span><input name="sort" type="number" value="<?=h($r->sort ?? 0)?>" placeholder="数字越小越靠前"></label>
