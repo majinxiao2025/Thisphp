@@ -28,7 +28,7 @@ class cls_notice
     //只给这么多分钟内状态有变化的订单发，刚开启通知或定时任务停过时不会补发很久以前的
     private const WINDOW_MINUTES = 30;
     //付款后多少秒内不发，和 clr_order::FREE_CANCEL_SECONDS 一致（cron 里没加载 clr_order）
-    private const QUIET_SECONDS = 60;
+    private const QUIET_SECONDS = 120;
     //外卖配送、到店自取的订单各自会发哪些通知（按发生顺序），下单时只请求这几种的授权
     private const TAKE_KINDS = [
         'delivery'=>['accepted','delivering','done','canceled'],
