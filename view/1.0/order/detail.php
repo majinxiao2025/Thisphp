@@ -4,7 +4,8 @@
  * 2026-10-25
  */
 $o = $this->data->o; $s = (int)$o->status;
-$mask = fn($p) => preg_replace('/^(\d{3})\d{4}(\d{4})$/','$1****$2',(string)$p);
+//顾客手机号完整显示，点了直接拨打（商户 App 把 tel: 交给系统拨号）
+$tel = fn($p) => ($p = preg_replace('/[^\d+]/','',(string)$p)) === '' ? '' : '<a href="tel:'.h($p).'">'.h($p).'</a>';
 $t = fn($v) => $v ? substr((string)$v,5,11) : '';
 ?>
 <div class="card">
@@ -34,14 +35,14 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
     <h2>到店自取</h2>
     <div class="line"><span class="muted">取餐号</span><b>#<?=h($o->serial_no)?></b></div>
     <div class="line"><span class="muted">取餐时间</span><span><?=$o->delivery_time==='now'?'尽快备餐':'预约 '.h($this->deliveryText($o))?></span></div>
-    <div class="line"><span class="muted">取餐人</span><span><?=h($o->contact_name)?> <?=h($mask($o->contact_phone))?></span></div>
+    <div class="line"><span class="muted">取餐人</span><span><?=h($o->contact_name)?> <?=$tel($o->contact_phone)?></span></div>
 </div>
 <?php else: ?>
 <div class="card">
     <h2>配送</h2>
     <div class="line"><span class="muted">送达时间</span><span><?=$o->delivery_time==='now'?'尽快送达':'预约 '.h($this->deliveryText($o))?></span></div>
     <div class="line"><span class="muted">地址</span><span><?=h($o->building_name)?><?=(int)$o->floor > 0 ? ' '.h($o->floor).'楼 '.h($o->room) : ''?></span></div>
-    <div class="line"><span class="muted">顾客</span><span><?=h($o->contact_name)?> <?=h($mask($o->contact_phone))?></span></div>
+    <div class="line"><span class="muted">顾客</span><span><?=h($o->contact_name)?> <?=$tel($o->contact_phone)?></span></div>
     <div class="line"><span class="muted">配送员</span><span><?=$o->deliveryer_name ? h($o->deliveryer_name).' <a href="tel:'.h($o->deliveryer_mobile).'">'.h($o->deliveryer_mobile).'</a>' : '<span class="muted">未指派</span>'?></span></div>
 </div>
 <?php endif; ?>
