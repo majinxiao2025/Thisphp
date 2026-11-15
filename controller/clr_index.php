@@ -59,6 +59,12 @@ class clr_index extends controller
                 '接单中配送员'=>$db->select_count('deliveryer','where work_status=1 and deleted_at is null'),
             ],
         ];
+        //打印机提醒：和「商户总数」同一批商户（没删除、已审核），每家店的小票打印机状态（定时任务每分钟查一次芯烨云，记在 qd_printer_status）
+        $this->data->printers = $this->printerShops();
+        $ok = count(array_filter($this->data->printers,fn($p) => $p['state'] === 'online'));
+        $this->data->groups['实时'] = array_slice($this->data->groups['实时'],0,4,true)
+            + ['打印机在线商户'=>$ok.' / '.count($this->data->printers)]
+            + array_slice($this->data->groups['实时'],4,null,true);
         //点了跳到明细的数字（各商户报表按下单时间、只算已完成的金额；配送费明细只算已完成的）
         $this->data->links = ['今日订单(含未付款)'=>'/index/today','完成订单'=>'/index/today','营业额(元)'=>'/index/today','配送费(元)'=>'/index/delivery'];
         $this->data->todo = [
@@ -70,6 +76,36 @@ class clr_index extends controller
             ['待审核评价','service/comment','/comment?status=0',$db->select_count('comment','where status=0')],
         ];
         $this->page_view('运营概述');
+    }
+
+    /**
+     * 概述页的打印机提醒：商户总数里的每家店（没删除、已审核）的打印机状态，有问题的排前面
+     * state：online 在线正常 / abnormal 在线但异常（缺纸、开盖等） / offline 离线 / unknown 超过 5 分钟没查到（定时任务没跑或芯烨云查不通） / none 没有启用的打印机
+     * 有一台在线正常就算 online（和 api cls_qindian::printerOfflineShops() 判断「休息中」的口径一致：都离线才让顾客只能预约）
+     * 已删除商户的打印机不在这里（监控大屏照样显示全部启用的打印机）
+     * @return array [['id','name','open'(营业开关),'state','text','printers'(启用的台数)], ...]
+     */
+    private function printerShops(): array
+    {
+        $rows = $this->db->rows("select s.id,s.name,s.is_open::int as is_open,
+                count(p.id) as n,
+                count(p.id) filter (where t.online=1) as ok,
+                count(p.id) filter (where t.online=2) as abnormal,
+                count(p.id) filter (where t.online is not null) as fresh
+            from qd_shop s left join qd_store x on x.id=s.id
+            left join qd_printer p on p.store_id=s.id and p.status=1 and p.brand='xinye'
+            left join qd_printer_status t on t.printer_id=p.id and t.checked_at > now() - interval '5 minutes'
+            where coalesce(x.status,1)=1 and x.deleted_at is null
+            group by s.id,s.name,s.is_open order by s.id");
+        $text = ['online'=>'在线','abnormal'=>'在线但异常（缺纸或开盖）','offline'=>'离线（没开机或没联网）','unknown'=>'状态未知（超过 5 分钟没查到）','none'=>'没有绑定打印机'];
+        $order = ['offline'=>0,'none'=>1,'abnormal'=>2,'unknown'=>3,'online'=>4];
+        $out = [];
+        foreach ($rows as $r){
+            $state = (int)$r->n === 0 ? 'none' : ((int)$r->ok > 0 ? 'online' : ((int)$r->abnormal > 0 ? 'abnormal' : ((int)$r->fresh > 0 ? 'offline' : 'unknown')));
+            $out[] = ['id'=>(int)$r->id,'name'=>$r->name,'open'=>(int)$r->is_open === 1,'state'=>$state,'text'=>$text[$state],'printers'=>(int)$r->n];
+        }
+        usort($out,fn($a,$b) => [$order[$a['state']],$a['id']] <=> [$order[$b['state']],$b['id']]);
+        return $out;
     }
 
     /**
