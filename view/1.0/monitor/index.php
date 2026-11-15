@@ -30,6 +30,7 @@ header .side{display:flex;align-items:center;gap:1.2em;color:var(--dim)}
 button.tool{background:rgba(63,169,255,.12);border:1px solid var(--line);color:var(--text);padding:.35em .9em;border-radius:4px;cursor:pointer;font:inherit}
 button.tool:hover{background:rgba(63,169,255,.25)}
 button.tool.on{border-color:var(--cyan);color:var(--cyan)}
+button.tool.warn{border-color:var(--red);color:#fff;background:rgba(255,77,79,.35);animation:blink 1s infinite}
 
 #banner{display:none;margin-bottom:.8vh;padding:.6em 1em;border-radius:6px;background:rgba(255,77,79,.15);border:1px solid var(--red);
   color:#ffb3b3;font-size:1.2em;align-items:center;gap:1em;animation:glow 1.2s infinite}
@@ -360,17 +361,28 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
     $('recentNote').textContent = '最近 '+list.length+' 单';
     firstLoad = false;
     // 来了新的付款订单（10 秒内来几单都只响一次）
-    if(fresh && soundOn) ding();
+    if(fresh){ console.log('[monitor] 新订单',fresh,'单，声音',soundOn?(audio?audio.state:'未解锁'):'关'); if(soundOn) ding(); }
   }
 
   // ---------- 告警 ----------
   var known = null, soundOn = store.get('monitorSound') === '1';
-  function setSoundBtn(){ $('soundBtn').textContent = (soundOn?'🔔':'🔕')+' 声音'; $('soundBtn').classList.toggle('on',soundOn); }
+  // 按钮三种状态：🔕 声音关 / 🔔 声音开 / 声音开着但浏览器还没允许出声（页面打开或刷新后没点过页面）时红色闪烁「点这里启用声音」
+  function audioReady(){ return !!audio && audio.state === 'running'; }
+  function setSoundBtn(){
+    var b = $('soundBtn'), locked = soundOn && !audioReady();
+    b.textContent = !soundOn ? '🔕 声音关' : locked ? '⚠ 点这里启用声音' : '🔔 声音开';
+    b.classList.toggle('on',soundOn && !locked);
+    b.classList.toggle('warn',locked);
+  }
   setSoundBtn();
+  setInterval(setSoundBtn,2000);
   var audio = null;
   $('soundBtn').onclick = function(){
-    soundOn = !soundOn; store.set('monitorSound',soundOn?'1':'0'); setSoundBtn();
-    if(soundOn) beep(); // 点击时响一下，同时解锁浏览器的自动播放限制
+    // 声音开着但还没解锁时，点按钮是「启用」，不是关掉
+    if(soundOn && !audioReady()){ unlockAudio(); ding(); setTimeout(setSoundBtn,300); return; }
+    soundOn = !soundOn; store.set('monitorSound',soundOn?'1':'0');
+    if(soundOn){ unlockAudio(); ding(); } // 打开时响一声新订单的「叮咚」试听，同时解锁浏览器的自动播放限制
+    setTimeout(setSoundBtn,300);
   };
   // 新订单提示音：柔和的「叮咚」两声，和告警的急促「嘀嘀嘀」区分开
   function ding(){
@@ -385,10 +397,10 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax
     }catch(e){}
   }
   // 浏览器规定：页面打开或刷新后要先在页面上点一下才能出声音；声音开着时点屏幕任意位置就解锁
-  document.addEventListener('click',function(){
-    if(!soundOn) return;
-    try{ audio = audio || new (window.AudioContext||window.webkitAudioContext)(); if(audio.state === 'suspended') audio.resume(); }catch(e){}
-  });
+  function unlockAudio(){
+    try{ audio = audio || new (window.AudioContext||window.webkitAudioContext)(); if(audio.state === 'suspended') audio.resume().then(setSoundBtn); }catch(e){}
+  }
+  document.addEventListener('click',function(){ if(soundOn){ unlockAudio(); setTimeout(setSoundBtn,300); } });
   function beep(){
     try{
       audio = audio || new (window.AudioContext||window.webkitAudioContext)();
