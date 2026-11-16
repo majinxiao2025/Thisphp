@@ -408,10 +408,11 @@ class cls_printer
         foreach ($o->items as $item){
             //菜名这行用 <HB> 加高一倍，宽度不变，一行还是 32 个字符，排版不变
             $t .= '<HB>'.self::row(self::text($item->name),'x'.(int)$item->count.'  '.self::yuan((int)$item->price * (int)$item->count)).'</HB><BR>';
-            //套餐内容、规格各单独一行，前面空两格（套餐内容 batch34）
-            if(trim((string)($item->combo ?? '')) !== ''){
-                $t .= '  套餐：'.self::text($item->combo).'<BR>';
+            //套餐内容：菜名下面一样一行竖着排，数量是这一行的总数（每份套餐里的数量 × 套餐份数），像美团小票那样（batch34/35）
+            foreach (cls_qindian::comboItems($item->combo ?? '') as $c){
+                $t .= self::row('  · '.self::text($c['name']),'x'.($c['count'] * (int)$item->count).'        ').'<BR>';
             }
+            //规格单独一行，前面空两格
             if(trim((string)($item->spec ?? '')) !== ''){
                 $t .= '  '.self::text($item->spec).'<BR>';
             }

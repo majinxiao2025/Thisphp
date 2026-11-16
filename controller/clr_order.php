@@ -123,8 +123,9 @@ class clr_order extends controller
             [$spec,$extra] = $this->pickSpecs($dish,$item->specs ?? []);
             $key = $dish->id.'|'.$spec;
             $price = (int)$dish->price + $extra;
-            //combo：套餐内容的快照（batch34），小票和后台订单详情显示
-            $lines[$key] ??= ['dish_id'=>(int)$dish->id,'name'=>$dish->name,'spec'=>$spec,'combo'=>(string)($dish->combo ?? ''),'price'=>$price,'count'=>0];
+            //combo：套餐内容的快照，JSON 文本 [{"name":"可乐","count":1}]，不是套餐的为空串（batch34/35），小票和后台订单详情显示
+            $combo = cls_qindian::comboItems($dish->combo ?? '');
+            $lines[$key] ??= ['dish_id'=>(int)$dish->id,'name'=>$dish->name,'spec'=>$spec,'combo'=>$combo ? json_encode($combo,JSON_UNESCAPED_UNICODE) : '','price'=>$price,'count'=>0];
             $lines[$key]['count'] += $item->count;
             if($lines[$key]['count'] > 99){
                 $this->echo_error('每种菜品最多 99 份');
@@ -916,7 +917,7 @@ class clr_order extends controller
                 'dishId'=>(int)$row->dish_id,
                 'name'=>$row->name,
                 'spec'=>(string)($row->spec ?? ''), //规格，如「大份/微辣」，单价已包含规格加价
-                'combo'=>(string)($row->combo ?? ''), //套餐内容，如「汉堡+薯条+可乐」，不是套餐的为空
+                'combo'=>cls_qindian::comboItems($row->combo ?? ''), //套餐内容 [{name, count}]（每份套餐里的数量），不是套餐的为空数组
                 'price'=>(int)$row->price,
                 'count'=>(int)$row->count,
             ];

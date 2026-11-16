@@ -262,6 +262,31 @@ class cls_qindian
     }
 
     /**
+     * 套餐内容（qd_dish.combo / qd_order_item.combo）整理成 [['name'=>..,'count'=>..], ...]
+     * 存的是 JSON 文本 [{"name":"可乐","count":1}]；也认最早的逗号写法「汉堡，薯条，可乐」（每样 1 个）
+     * 最多 20 样，名称 20 字以内，数量 1~99；和总后台 cls_order::comboItems() 规则一致 2026-11-16
+     * @param mixed $combo
+     * @return array
+     */
+    public static function comboItems(mixed $combo): array
+    {
+        if(is_string($combo)){
+            $combo = trim($combo);
+            $combo = str_starts_with($combo,'[') ? (json_decode($combo,true) ?? [])
+                : array_map(fn($name) => ['name'=>$name,'count'=>1],preg_split('/[，,、+＋\n]+/u',$combo));
+        }
+        $items = [];
+        foreach (is_array($combo) ? $combo : [] as $item){
+            $item = (array)$item;
+            $name = mb_substr(trim((string)($item['name'] ?? '')),0,20);
+            if($name !== ''){
+                $items[] = ['name'=>$name,'count'=>max(1,min(99,(int)($item['count'] ?? 1)))];
+            }
+        }
+        return array_slice($items,0,20);
+    }
+
+    /**
      * 餐盒费一份一份收的明细（分）：$fees 是每份收费菜（0 元菜已排除）的餐盒费；
      * 商家设了几份内只收一份（$freeCount=N，batch33）的，最便宜的 N 份为一组、按组里最贵的收一次，其余每份照收；0、1 为每份都收
      * 餐盒费是 0 的不算一份。餐盒费 = 结果求和；一单多餐费的叠加配送费按结果的份数算（extraDeliveryFee()）
