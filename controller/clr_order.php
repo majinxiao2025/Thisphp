@@ -238,7 +238,7 @@ class clr_order extends controller
             return [];
         }
         $group = [];
-        foreach ($this->db->select('order_item','where order_id in ('.implode(',',$ids).') order by id','order_id,name,spec,price,count') as $i){
+        foreach ($this->db->select('order_item','where order_id in ('.implode(',',$ids).') order by id','order_id,name,spec,combo,price,count') as $i){
             $group[(int)$i->order_id][] = $i;
         }
         return $group;

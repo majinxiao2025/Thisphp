@@ -65,6 +65,8 @@ class clr_dish extends controller
             'category_id'=>$this->int('category_id'),
             'name'=>$this->str('name',50),
             'description'=>$this->str('description',100),
+            //套餐内容（batch34），小票在菜名下面打印
+            'combo'=>$this->str('combo',200),
             'image'=>$this->str('image',255),
             'price'=>self::cents($this->money('price')),
             'sort'=>$this->int('sort'),
