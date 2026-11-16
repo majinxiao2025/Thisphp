@@ -131,7 +131,7 @@ class cls_printer
         }
     }
     /**
-     * 顾客在付款后 2 分钟内取消了已接单的订单（见 clr_order::cancel()）：给已经打出这单小票的打印机再打一张「订单已取消」，免得商家照着出餐
+     * 顾客在付款后 1 分钟内取消了已接单的订单（见 clr_order::cancel()）：给已经打出这单小票的打印机再打一张「订单已取消」，免得商家照着出餐
      * 只打一次，失败只写日志，不重试
      * @param cls_postgresql $db
      * @param int $orderId
@@ -157,7 +157,7 @@ class cls_printer
             $t .= '<HB>'.self::row(self::text($item->name),'x'.(int)$item->count).'</HB><BR>';
         }
         $t .= str_repeat('-',self::WIDTH).'<BR>';
-        $t .= '顾客付款后 2 分钟内取消，已全额退款<BR>';
+        $t .= '顾客付款后 1 分钟内取消，已全额退款<BR>';
         $t .= '<C>订单号 '.$o->order_no.'<BR></C>';
         foreach ($printers as $p){
             $res = $this->xpyun->print($p->sn,$t,1,300,'qd-cancel-'.$orderId);

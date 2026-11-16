@@ -27,9 +27,9 @@ class clr_order extends controller
     //顾客在商家接单前取消已付款的订单，直接全额退款时记的退款原因
     private const USER_CANCEL_REASON = '顾客在商家接单前取消订单';
     //付款后这么多秒内，商家已接单（打印机出单自动接单）的也可以直接取消、全额退款，不用申请；这段时间里不发订单通知（见 cls_notice）
-    public const FREE_CANCEL_SECONDS = 120;
+    public const FREE_CANCEL_SECONDS = 60; //2026-11-16 由 2 分钟改为 1 分钟
     //付款后 FREE_CANCEL_SECONDS 秒内取消已接单的订单时记的退款原因
-    private const QUICK_CANCEL_REASON = '顾客付款后 2 分钟内取消订单';
+    private const QUICK_CANCEL_REASON = '顾客付款后 1 分钟内取消订单';
     //订单送达后多久内还可以申请退款（小时）
     private const REFUND_HOURS = 24;
     //投诉对象
@@ -552,7 +552,7 @@ class clr_order extends controller
         }
         $this->db->query("update {$pre}print_job set status=9,error='订单已取消',updated_at=now() where order_id=$order->id and status in (0,2,3,4)");
         cls_qindian::returnCoupon($this->db,(int)$order->id);
-        $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>$quick ? '顾客付款后 2 分钟内取消订单（商家已接单），全额退款' : '顾客在商家接单前取消订单，全额退款','operator'=>'顾客']);
+        $this->db->insert('order_log',['order_id'=>(int)$order->id,'content'=>$quick ? '顾客付款后 1 分钟内取消订单（商家已接单），全额退款' : '顾客在商家接单前取消订单，全额退款','operator'=>'顾客']);
         //小票已经打出来了，再打一张取消的，免得商家照着做
         if($quick){
             inClass('printer')->printCancel($this->db,(int)$order->id);
@@ -926,7 +926,7 @@ class clr_order extends controller
             'deliveryDay'=>cls_qindian::deliveryDay($order->delivery_at),
             //可以进行的操作
             'canPay'=>$status === 0 && $this->wxpay->enabled(),
-            //待接单的已付款订单、付款后 2 分钟内已接单的订单取消时全额退款（cancel()）
+            //待接单的已付款订单、付款后 1 分钟内已接单的订单取消时全额退款（cancel()）
             'canCancel'=>$status === 0 || ($status === 1 && (!$paid || (int)$order->refund_status === 0)) || $this->quickCancel($order),
             'canRemind'=>in_array($status,[1,2,3],true) && (int)$order->remind_count < self::MAX_REMIND,
             'canRefund'=>$this->canRefund($order) && !$this->quickCancel($order),
