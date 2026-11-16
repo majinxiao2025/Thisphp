@@ -1,4 +1,6 @@
 <?php
+//套餐内容的整理用总后台的 cls_order::comboItems()（编辑页视图也用到），在文件开头加载
+require_once $GLOBALS['config']->admin_dir.'/class/cls_order.php';
 /**
  * 菜品管理：本店的分类(qd_category)和菜品(qd_dish)，只能操作自己店铺的数据
  * 金额单位分(页面按元填写/显示)；status 1上架/启用 0下架/停用
@@ -66,7 +68,7 @@ class clr_dish extends controller
             'name'=>$this->str('name',50),
             'description'=>$this->str('description',100),
             //套餐内容（batch34），小票在菜名下面打印
-            'combo'=>$this->str('combo',200),
+            'combo'=>cls_order::comboJson($_POST['combo'] ?? ''),
             'image'=>$this->str('image',255),
             'price'=>self::cents($this->money('price')),
             'sort'=>$this->int('sort'),

@@ -20,7 +20,7 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
 <div class="card">
     <h2>菜品</h2>
     <?php foreach ($this->data->items as $i): ?>
-        <div class="line"><span><?=h($i->name)?><?=($i->spec ?? '')!=='' ? ' <span class="muted">('.h($i->spec).')</span>' : ''?> <span class="muted">x<?=h($i->count)?></span><?=($i->combo ?? '')!=='' ? '<br><span class="muted small">套餐：'.h($i->combo).'</span>' : ''?></span><span>¥<?=h($this->yuan($i->price * $i->count))?></span></div>
+        <div class="line"><span><?=h($i->name)?><?=($i->spec ?? '')!=='' ? ' <span class="muted">('.h($i->spec).')</span>' : ''?> <span class="muted">x<?=h($i->count)?></span><?php $ct = cls_order::comboText($i->combo ?? ''); if($ct !== ''): ?><br><span class="muted small">套餐：<?=h($ct)?></span><?php endif; ?></span><span>¥<?=h($this->yuan($i->price * $i->count))?></span></div>
     <?php endforeach; ?>
     <div class="line muted"><span>菜品合计</span><span>¥<?=h($this->yuan($o->items_total))?></span></div>
     <?php if((int)($o->box_fee ?? 0)): ?><div class="line muted"><span>餐盒费</span><span>¥<?=h($this->yuan($o->box_fee))?></span></div><?php endif; ?>

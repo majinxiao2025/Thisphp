@@ -26,7 +26,11 @@ $r = $this->data->row; $cat = $r ? (int)$r->category_id : $this->data->cat;
             <button type="button" class="btn sm" data-upload="dish" data-target="dish-image">上传</button>
         </div></div>
         <label class="row"><span>描述</span><input name="description" value="<?=h($r->description ?? '')?>" maxlength="100" placeholder="如 微辣、份量大"></label>
-        <label class="row"><span>套餐内容 <span class="muted">套餐才填，小票上打印在菜名下面</span></span><input name="combo" value="<?=h($r->combo ?? '')?>" maxlength="200" placeholder="如 汉堡+薯条+可乐"></label>
+        <div class="row"><span>套餐内容 <span class="muted">套餐才填</span></span><div>
+            <input type="hidden" name="combo" id="dish-combo" value="<?=h(cls_order::comboJson($r->combo ?? ''))?>">
+            <div data-dish-combo="dish-combo"></div>
+            <p class="muted small">一样一行，如 香辣鸡腿堡 1 个、薯条(中) 1 个、可乐(中) 1 个。小票上在菜名下面一样一行竖着打印。</p>
+        </div></div>
         <div class="row"><span>规格/口味 <span class="muted">选填</span></span><div>
             <input type="hidden" name="options" id="dish-options" value="<?=h(json_encode($r->options ?? [],JSON_UNESCAPED_UNICODE))?>">
             <div data-dish-options="dish-options"></div>
@@ -63,3 +67,4 @@ $r = $this->data->row; $cat = $r ? (int)$r->category_id : $this->data->cat;
     <div class="actions"><button class="btn danger" data-post="/dish/del" data-id="<?=h($r->id)?>" data-confirm="确定删除「<?=h($r->name)?>」？">删除菜品</button></div>
 <?php endif; ?>
 <script src="<?=h($this->asset('js/dish-options.js'))?>"></script>
+<script src="<?=h($this->asset('js/dish-combo.js'))?>"></script>

@@ -19,7 +19,7 @@ $t = $this->data->t; $c = $this->data->counts;
             <span class="status s<?=h($o->status)?>"><?=h((int)$o->status===2 && (int)$o->deliveryer_id>0 ? '待取货' : ($this->data->statusText[(int)$o->status] ?? $o->status))?><?=(int)$o->refund_status>0?' · '.h($this->data->refundText[(int)$o->refund_status]):''?></span>
         </div>
         <div class="order-items">
-            <?php foreach ($o->items as $i): ?><div><span><?=h($i->name)?><?=($i->spec ?? '')!=='' ? ' <span class="muted">('.h($i->spec).')</span>' : ''?><?=($i->combo ?? '')!=='' ? ' <span class="muted">['.h($i->combo).']</span>' : ''?></span><span class="muted">x<?=h($i->count)?></span></div><?php endforeach; ?>
+            <?php foreach ($o->items as $i): ?><div><span><?=h($i->name)?><?=($i->spec ?? '')!=='' ? ' <span class="muted">('.h($i->spec).')</span>' : ''?><?php $ct = cls_order::comboText($i->combo ?? ''); if($ct !== ''): ?> <span class="muted">[<?=h($ct)?>]</span><?php endif; ?></span><span class="muted">x<?=h($i->count)?></span></div><?php endforeach; ?>
         </div>
         <?php if($o->remark !== ''): ?><div class="order-remark">备注：<?=h($o->remark)?></div><?php endif; ?>
         <div class="order-foot">
