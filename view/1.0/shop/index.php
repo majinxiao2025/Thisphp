@@ -18,7 +18,7 @@ $img = function(string $key, string $label, string $dir) use ($r){
         <label class="row"><span>店铺公告</span><textarea name="notice" rows="2" maxlength="500" placeholder="如 套餐都带米饭；有忌口请备注"><?=h($r->notice ?? '')?></textarea></label>
         <div class="row"><span>公告</span><div class="checks"><label><input type="checkbox" name="notice_on" value="1" <?=(int)($r->notice_on ?? 0)===1?'checked':''?>> 在顾客端显示公告</label></div></div>
         <label class="row"><span>餐盒费(元/份) <span class="muted">每点一份收一次，自取和 0 元菜不收；菜品可单独设</span></span><input name="box_fee" type="number" inputmode="decimal" step="0.01" min="0" value="<?=h($this->yuan($r->box_fee ?? 0))?>"></label>
-        <label class="row"><span>几份内只收一份餐盒费 <span class="muted">如填 3：一单 1～3 份只收一份餐盒费，第 4 份起每份照收；填 0 每份都收</span></span><input name="box_free_count" type="number" inputmode="numeric" step="1" min="0" max="99" value="<?=h((int)($r->box_free_count ?? 0))?>"></label>
+        <label class="row"><span>几份内只收一份餐盒费 <span class="muted">如填 3：一单 1～3 份只收一份餐盒费，第 4 份起每份照收；配送费按收了几份餐盒费叠加，第 2 份餐盒费起每份加叠加费；填 0 每份都收</span></span><input name="box_free_count" type="number" inputmode="numeric" step="1" min="0" max="99" value="<?=h((int)($r->box_free_count ?? 0))?>"></label>
         <label class="row"><span>满减 <span class="muted">本店出钱，不设留空</span></span><input name="full_reduce" value="<?=h(clr_shop::fullReduceText($r->full_reduce ?? []))?>" maxlength="200" placeholder="如 20-3, 40-8 表示满20减3、满40减8"></label>
         <?php if((int)($r->pickup_allowed ?? 0)===1): ?>
         <div class="row"><span>到店自取</span><div class="checks"><label><input type="checkbox" name="pickup_on" value="1" <?=(int)($r->pickup_on ?? 0)===1?'checked':''?>> 支持顾客到店自取（免配送费，凭取餐号取餐，在订单里点「顾客已取餐」完成）</label></div></div>
