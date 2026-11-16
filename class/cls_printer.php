@@ -357,7 +357,7 @@ class cls_printer
             ."extract(epoch from ".self::DEADLINE.")::bigint as deadline_ts,s.name as shop_name "
             ."from {$pre}order o join {$pre}shop s on s.id=o.shop_id where o.id=$orderId"))[0] ?? null;
         if($order){
-            $order->items = $db->select('order_item',"where order_id=$orderId order by id",'name,spec,price,count');
+            $order->items = $db->select('order_item',"where order_id=$orderId order by id",'name,spec,combo,price,count');
         }
         return $order;
     }
@@ -408,7 +408,10 @@ class cls_printer
         foreach ($o->items as $item){
             //菜名这行用 <HB> 加高一倍，宽度不变，一行还是 32 个字符，排版不变
             $t .= '<HB>'.self::row(self::text($item->name),'x'.(int)$item->count.'  '.self::yuan((int)$item->price * (int)$item->count)).'</HB><BR>';
-            //规格单独一行，前面空两格
+            //套餐内容、规格各单独一行，前面空两格（套餐内容 batch34）
+            if(trim((string)($item->combo ?? '')) !== ''){
+                $t .= '  套餐：'.self::text($item->combo).'<BR>';
+            }
             if(trim((string)($item->spec ?? '')) !== ''){
                 $t .= '  '.self::text($item->spec).'<BR>';
             }

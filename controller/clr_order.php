@@ -105,7 +105,7 @@ class clr_order extends controller
         //按实际售价（促销中的按促销价）计算，订单明细里记的是加上规格加价后的单价
         $dishes = [];
         foreach ($this->db->select('dish d',"where d.shop_id=$shopId and ".cls_qindian::DISH_VISIBLE." and d.id in (".implode(',',array_keys($dishIds)).')',
-            'd.id,d.category_id,d.name,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery,d.options,d.daily_limit,d.box_fee,'
+            'd.id,d.category_id,d.name,d.combo,'.cls_qindian::DISH_PRICE.' as price,d.free_delivery,d.options,d.daily_limit,d.box_fee,'
             .'d.min_buy,d.max_buy,d.not_alone,d.sale_periods,('.cls_qindian::DISH_SOLD_OUT.') as sold_out') as $dish){
             $dishes[(int)$dish->id] = $dish;
         }
@@ -123,7 +123,8 @@ class clr_order extends controller
             [$spec,$extra] = $this->pickSpecs($dish,$item->specs ?? []);
             $key = $dish->id.'|'.$spec;
             $price = (int)$dish->price + $extra;
-            $lines[$key] ??= ['dish_id'=>(int)$dish->id,'name'=>$dish->name,'spec'=>$spec,'price'=>$price,'count'=>0];
+            //combo：套餐内容的快照（batch34），小票和后台订单详情显示
+            $lines[$key] ??= ['dish_id'=>(int)$dish->id,'name'=>$dish->name,'spec'=>$spec,'combo'=>(string)($dish->combo ?? ''),'price'=>$price,'count'=>0];
             $lines[$key]['count'] += $item->count;
             if($lines[$key]['count'] > 99){
                 $this->echo_error('每种菜品最多 99 份');
@@ -909,12 +910,13 @@ class clr_order extends controller
         }
         $ids = implode(',',$orderIds); //都是整数
         $group = [];
-        foreach ($this->db->select('order_item',"where order_id in ($ids) order by id",'id,order_id,dish_id,name,spec,price,count') as $row){
+        foreach ($this->db->select('order_item',"where order_id in ($ids) order by id",'id,order_id,dish_id,name,spec,combo,price,count') as $row){
             $group[(int)$row->order_id][] = [
                 'id'=>(int)$row->id, //申请部分退款时用
                 'dishId'=>(int)$row->dish_id,
                 'name'=>$row->name,
                 'spec'=>(string)($row->spec ?? ''), //规格，如「大份/微辣」，单价已包含规格加价
+                'combo'=>(string)($row->combo ?? ''), //套餐内容，如「汉堡+薯条+可乐」，不是套餐的为空
                 'price'=>(int)$row->price,
                 'count'=>(int)$row->count,
             ];
