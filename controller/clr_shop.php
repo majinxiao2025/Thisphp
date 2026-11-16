@@ -55,7 +55,7 @@ class clr_shop extends controller
         $categories = $this->db->select('category',"where shop_id=$shopId and status=1 order by sort,id",'id,name,required');
         //菜品图优先用总后台生成的缩略图(thumb)，没有时用原图
         $dishes = $this->db->select('dish d',"where d.shop_id=$shopId and ".cls_qindian::DISH_VISIBLE." order by d.sort,d.id",
-            "d.id,d.category_id,d.name,d.description,coalesce(nullif(d.thumb,''),d.image) as image,d.image as big_image,"
+            "d.id,d.category_id,d.name,d.description,d.combo,coalesce(nullif(d.thumb,''),d.image) as image,d.image as big_image,"
             .cls_qindian::DISH_PRICE.' as price,'.cls_qindian::DISH_ORIGINAL_PRICE.' as original_price,d.monthly_sales,d.free_delivery,'
             .'d.options,d.daily_limit,d.box_fee,d.min_buy,d.max_buy,d.not_alone,d.sale_periods,d.tag,d.unit,d.detail,d.images,'
             .'('.cls_qindian::DISH_SOLD_OUT.') as sold_out');
@@ -70,6 +70,9 @@ class clr_shop extends controller
                 'id'=>(int)$dish->id,
                 'name'=>$dish->name,
                 'desc'=>$dish->description ?? '',
+                //套餐内容 [{name, count}] 和显示文字「香辣鸡腿堡x1、薯条x1」，不是套餐的为空（batch34/35）
+                'combo'=>cls_qindian::comboItems($dish->combo ?? ''),
+                'comboText'=>cls_qindian::comboText($dish->combo ?? ''),
                 'image'=>$dish->image ?? '',
                 'bigImage'=>$dish->big_image ?? '', //原图，点菜品图放大看时用
                 'price'=>(int)$dish->price, //实际售价，促销中的为促销价

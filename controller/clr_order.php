@@ -918,6 +918,7 @@ class clr_order extends controller
                 'name'=>$row->name,
                 'spec'=>(string)($row->spec ?? ''), //规格，如「大份/微辣」，单价已包含规格加价
                 'combo'=>cls_qindian::comboItems($row->combo ?? ''), //套餐内容 [{name, count}]（每份套餐里的数量），不是套餐的为空数组
+                'comboText'=>cls_qindian::comboText($row->combo ?? ''), //显示用的文字「香辣鸡腿堡x1、薯条x1」
                 'price'=>(int)$row->price,
                 'count'=>(int)$row->count,
             ];

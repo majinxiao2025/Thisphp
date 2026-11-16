@@ -287,6 +287,14 @@ class cls_qindian
     }
 
     /**
+     * 套餐内容显示用的文字：「香辣鸡腿堡x1、薯条x1、可乐x1」，不是套餐的为空串（小程序菜单、订单详情显示）
+     */
+    public static function comboText(mixed $combo): string
+    {
+        return implode('、',array_map(fn($i) => $i['name'].'x'.$i['count'],self::comboItems($combo)));
+    }
+
+    /**
      * 餐盒费一份一份收的明细（分）：$fees 是每份收费菜（0 元菜已排除）的餐盒费；
      * 商家设了几份内只收一份（$freeCount=N，batch33）的，最便宜的 N 份为一组、按组里最贵的收一次，其余每份照收；0、1 为每份都收
      * 餐盒费是 0 的不算一份。餐盒费 = 结果求和；一单多餐费的叠加配送费按结果的份数算（extraDeliveryFee()）
