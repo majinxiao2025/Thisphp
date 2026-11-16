@@ -31,7 +31,7 @@ $expired = array_keys(array_filter(['餐饮许可证'=>$s->food_license_end,'健
     <div class="stats">
         <a href="/order?t=new"><b><?=h($od->new)?></b><span>待接单</span></a>
         <a href="/order?t=all"><b><?=h($od->today)?></b><span>今日订单</span></a>
-        <a href="/order?t=all"><b><?=h($this->yuan($od->turnover))?></b><span>今日营业额(元，不含配送费)</span></a>
+        <a href="/order?t=all"><b><?=h($this->yuan($od->turnover))?></b><span>今日营业额(元)</span></a>
     </div>
 </div>
 <div class="card">
