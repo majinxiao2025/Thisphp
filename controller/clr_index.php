@@ -26,6 +26,7 @@ class clr_index extends controller
         $today = $db->rows("select count(*) as num,
             count(*) $paid as paid,
             count(*) filter (where paid_at is null) as unpaid,
+            count(*) filter (where paid_at is not null and status=9) as canceled,
             count(*) $done as done,
             round(coalesce(sum($net) $paid,0)/100.0,2) as paid_amount,
             round(coalesce(sum(delivery_fee) $paid,0)/100.0,2) as paid_delivery_fee,
@@ -40,6 +41,8 @@ class clr_index extends controller
                 '已付款订单'=>$today->paid ?? 0,
                 //今天下单还没付款的（待支付的和没付款就关掉的都算）2026-11-16
                 '未付款订单'=>$today->unpaid ?? 0,
+                //付款后又取消的（顾客取消、商家拒单、整单退款），没付款就关掉的算在未付款里；已付款 + 未付款 + 已取消 = 今日订单 2026-11-16
+                '已取消订单'=>$today->canceled ?? 0,
                 '下单金额(元)'=>$today->paid_amount ?? '0.00',
                 '下单配送费(元)'=>$today->paid_delivery_fee ?? '0.00',
             ],
@@ -69,7 +72,8 @@ class clr_index extends controller
             + ['打印机在线商户'=>$ok.' / '.count($this->data->printers)]
             + array_slice($this->data->groups['实时'],4,null,true);
         //点了跳到明细的数字（各商户报表按下单时间、只算已完成的金额；配送费明细只算已完成的）
-        $this->data->links = ['今日订单(含未付款)'=>'/index/today','未付款订单'=>'/order?pay_status=0&start='.date('Y-m-d').'&end='.date('Y-m-d'),'完成订单'=>'/index/today','营业额(元)'=>'/index/today','配送费(元)'=>'/index/delivery'];
+        $this->data->links = ['今日订单(含未付款)'=>'/index/today','未付款订单'=>'/order?pay_status=0&start='.date('Y-m-d').'&end='.date('Y-m-d'),
+            '已取消订单'=>'/order?pay_status=1&status=9&start='.date('Y-m-d').'&end='.date('Y-m-d'),'完成订单'=>'/index/today','营业额(元)'=>'/index/today','配送费(元)'=>'/index/delivery'];
         $this->data->todo = [
             ['商家提现','merchant/cash','/merchant/cash',$db->select_count('cash',"where owner_type='store' and status=0")],
             ['配送员提现','deliveryer/cash','/deliveryer/cash',$db->select_count('cash',"where owner_type='deliveryer' and status=0")],
