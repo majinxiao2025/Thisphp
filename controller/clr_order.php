@@ -189,8 +189,8 @@ class clr_order extends controller
         }
         //餐盒费按份收：菜品设了餐盒费的按菜品的，没设（null）的按商家的；菜品设 0、0 元的菜（单价含规格加价）不收；
         //到店自取不收；不算进起送价、满减和红包门槛（batch27）
-        //商家设了 boxFreeCount=N 的：前 N 份合起来只收一份（最便宜的 N 份为一组，按组里最贵的收一次），超出的每份照收（batch33，与小程序 boxFeeOf() 一致）
-        $boxFee = 0;
+        //商家设了 boxFreeCount=N 的：前 N 份合起来只收一份，超出的每份照收（batch33，见 cls_qindian::boxCharges()）
+        $boxCharges = [];
         if(!$pickup){
             $fees = [];
             foreach ($lines as $line){
@@ -199,10 +199,9 @@ class clr_order extends controller
                     array_push($fees,...array_fill(0,$line['count'],$per === null ? $shop['boxFee'] : (int)$per));
                 }
             }
-            sort($fees);
-            $n = min(count($fees),$shop['boxFreeCount']);
-            $boxFee = $n > 1 ? $fees[$n - 1] + array_sum(array_slice($fees,$n)) : array_sum($fees);
+            $boxCharges = cls_qindian::boxCharges($fees,$shop['boxFreeCount']);
         }
+        $boxFee = array_sum($boxCharges);
 
         //收货信息：外卖配送要宿舍楼（必须属于商家所在学校）或手动填写的地点（address.place），到店自取只要联系人
         //手动填写的地点：building_id=0、building_name=地点、floor=0、room 为空
@@ -274,9 +273,9 @@ class clr_order extends controller
 
         //优惠：满减（按菜品金额取最高一档）和本店红包，都由商户承担；实付至少 1 分钱（微信支付的下限）
         $deliveryFee = ($pickup || $allFreeDelivery) ? 0 : $shop['deliveryFee'];
-        //一单多餐费：单价达到起始叠加费的菜第 2 份起每份加叠加费，免配送费的不加
+        //一单多餐费：按收了几份餐盒费算，第 2 份餐盒费起每份加叠加费；免配送费的不加（2026-11-16）
         if($deliveryFee > 0){
-            $deliveryFee += cls_qindian::extraDeliveryFee($lines,$shop['multiFee']);
+            $deliveryFee += cls_qindian::extraDeliveryFee($boxCharges,$shop['multiFee']);
         }
         $reduce = cls_qindian::reduceFor($shop['fullReduce'],$itemsTotal);
         $couponAmount = 0;

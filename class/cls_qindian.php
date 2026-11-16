@@ -262,24 +262,35 @@ class cls_qindian
     }
 
     /**
-     * 一单多餐费的叠加费：单价达到起始叠加费的菜，最贵的一份不算，其余每份加叠加费（同一道菜多份按份数算）
+     * 餐盒费一份一份收的明细（分）：$fees 是每份收费菜（0 元菜已排除）的餐盒费；
+     * 商家设了几份内只收一份（$freeCount=N，batch33）的，最便宜的 N 份为一组、按组里最贵的收一次，其余每份照收；0、1 为每份都收
+     * 餐盒费是 0 的不算一份。餐盒费 = 结果求和；一单多餐费的叠加配送费按结果的份数算（extraDeliveryFee()）
+     * 规则与小程序 utils/util.js 的 boxChargesOf() 一致
+     * @param int[] $fees
+     * @param int $freeCount
+     * @return int[] 每次收的餐盒费，都大于 0
+     */
+    public static function boxCharges(array $fees, int $freeCount): array
+    {
+        sort($fees);
+        $n = min(count($fees),$freeCount);
+        $charges = $n > 1 ? array_merge([$fees[$n - 1]],array_slice($fees,$n)) : $fees;
+        return array_values(array_filter($charges,fn($fee) => $fee > 0));
+    }
+
+    /**
+     * 一单多餐费的叠加费：收了几份餐盒费（boxCharges() 的份数），第 2 份起每份加叠加费；没有餐盒费的不加（2026-11-16 起不再按起始叠加费的单价数）
      * 只在收配送费时加（到店自取、免配送费的不加，由调用方判断）；规则与小程序 utils/util.js 的 extraDeliveryFee() 一致
-     * @param array $lines 订单明细 [['price'=>单价(分),'count'=>份数], ...]
+     * @param int[] $boxCharges boxCharges() 的结果
      * @param array|null $multiFee 商家的 multiFee（formatShop()），没启用一单多餐费时为 null
      * @return int 加多少（分）
      */
-    public static function extraDeliveryFee(array $lines, ?array $multiFee): int
+    public static function extraDeliveryFee(array $boxCharges, ?array $multiFee): int
     {
         if(!$multiFee || $multiFee['extra'] <= 0){
             return 0;
         }
-        $n = 0;
-        foreach ($lines as $line){
-            if((int)$line['price'] >= $multiFee['startPrice']){
-                $n += (int)$line['count'];
-            }
-        }
-        return max(0,$n - 1) * $multiFee['extra'];
+        return max(0,count($boxCharges) - 1) * $multiFee['extra'];
     }
 
     /**
