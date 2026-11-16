@@ -1,4 +1,6 @@
 <?php
+//APPLY_TS 常量用到 cls_account::REFUND_APPLY_AT；PHP 在 new 的时候（构造函数之前）就会算类常量，所以要在文件开头加载，不能放到构造函数里
+require_once $GLOBALS['config']->admin_dir.'/class/cls_account.php';
 /**
  * 订单管理：本店已付款的外卖订单(qd_order，shop_id = 店铺 id)，查看、接单、拒单
  * 状态与顾客端一致：1待接单 2已接单(已指派配送员显示待取货) 3配送中 4已完成 9已取消；0待支付的商户看不到
@@ -29,7 +31,6 @@ class clr_order extends controller
     public function __construct()
     {
         parent::__construct();
-        require_once $this->config->admin_dir.'/class/cls_account.php';
         $this->sid = $this->user()->shop->id;
         $this->data->tab = 'order';
         $this->data->statusText = $this->status;
