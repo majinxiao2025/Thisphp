@@ -21,7 +21,7 @@ class clr_shop extends controller
         $this->data->row = $this->db->rows("select s.id,s.name,s.logo,s.tags,s.canteen,s.floor,
                 to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,
                 s.delivery_fee,s.min_order,s.is_open::int as is_open,s.status as shop_status,sc.name as school_name,
-                s.description,s.notice,s.notice_on,s.delivery_minutes,s.full_reduce,s.pickup_allowed,s.pickup_on,s.box_fee,s.book_tomorrow,
+                s.description,s.notice,s.notice_on,s.delivery_minutes,s.full_reduce,s.pickup_allowed,s.pickup_on,s.box_fee,s.box_free_count,s.book_tomorrow,
                 x.phone,x.address,x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
             from qd_shop s left join qd_store x on x.id=s.id left join qd_school sc on sc.id=s.school_id where s.id=$sid")[0];
         $this->page_view('店铺资料');
@@ -46,6 +46,8 @@ class clr_shop extends controller
             'pickup_on'=>$this->int('pickup_on') ? 1 : 0,
             //每份的默认餐盒费：菜品没单独设的按它收；代理后台也能改
             'box_fee'=>max(0,self::cents($this->money('box_fee'))),
+            //一单前几份只收一份餐盒费，0 为不启用（batch33，计算见 api clr_order::create()）
+            'box_free_count'=>min(99,max(0,$this->int('box_free_count'))),
             //可以预约明天（默认关闭只能约当天；代理后台也能改）
             'book_tomorrow'=>$this->int('book_tomorrow') ? 1 : 0,
         ];
