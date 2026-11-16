@@ -911,14 +911,24 @@ class clr_order extends controller
         }
         $ids = implode(',',$orderIds); //都是整数
         $group = [];
-        foreach ($this->db->select('order_item',"where order_id in ($ids) order by id",'id,order_id,dish_id,name,spec,combo,price,count') as $row){
+        $rows = $this->db->select('order_item',"where order_id in ($ids) order by id",'id,order_id,dish_id,name,spec,combo,price,count');
+        //商家填套餐内容之前下的单没存快照（combo 为空），用这道菜现在的套餐内容补上，订单详情才能看到 2026-11-16
+        $missing = array_unique(array_map(fn($row) => (int)$row->dish_id,array_filter($rows,fn($row) => !cls_qindian::comboItems($row->combo ?? '') && (int)$row->dish_id > 0)));
+        $dishCombo = [];
+        if($missing){
+            foreach ($this->db->select('dish','where id in ('.implode(',',$missing).") and combo<>''",'id,combo') as $dish){
+                $dishCombo[(int)$dish->id] = $dish->combo;
+            }
+        }
+        foreach ($rows as $row){
+            $combo = cls_qindian::comboItems($row->combo ?? '') ?: cls_qindian::comboItems($dishCombo[(int)$row->dish_id] ?? '');
             $group[(int)$row->order_id][] = [
                 'id'=>(int)$row->id, //申请部分退款时用
                 'dishId'=>(int)$row->dish_id,
                 'name'=>$row->name,
                 'spec'=>(string)($row->spec ?? ''), //规格，如「大份/微辣」，单价已包含规格加价
-                'combo'=>cls_qindian::comboItems($row->combo ?? ''), //套餐内容 [{name, count}]（每份套餐里的数量），不是套餐的为空数组
-                'comboText'=>cls_qindian::comboText($row->combo ?? ''), //显示用的文字「香辣鸡腿堡x1、薯条x1」
+                'combo'=>$combo, //套餐内容 [{name, count}]（每份套餐里的数量），不是套餐的为空数组
+                'comboText'=>cls_qindian::comboText($combo), //显示用的文字「香辣鸡腿堡x1、薯条x1」
                 'price'=>(int)$row->price,
                 'count'=>(int)$row->count,
             ];
