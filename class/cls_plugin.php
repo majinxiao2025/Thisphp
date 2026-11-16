@@ -71,8 +71,8 @@ class cls_plugin
                 'fields'=>[
                     ['key'=>'store_id','label'=>'门店','type'=>'ref','ref'=>'shop','required'=>true,'help'=>'每个门店最多一个；启用后顾客下单按这里的配送费收，停用时按商户资料里的配送费收、不加叠加费'],
                     ['key'=>'base_fee','label'=>'基础配送费','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'2.3','help'=>'0 为免配送费，免配送费时也不加叠加费'],
-                    ['key'=>'extra_fee','label'=>'叠加费','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'1','help'=>'单价达到起始叠加费的菜，最贵的一份不算，其余每份加这么多'],
-                    ['key'=>'start_price','label'=>'起始叠加费','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'5','help'=>'菜品单价达到这个金额才算叠加（含规格加价），如 5 表示 5 元及以上'],
+                    ['key'=>'extra_fee','label'=>'叠加费','type'=>'number','min'=>0,'max'=>1000,'step'=>'0.01','unit'=>'元','default'=>'1','help'=>'按这一单收了几份餐盒费算：第 2 份餐盒费起每份加这么多（商户设了「几份内只收一份餐盒费」的，合并的那几份算一份）；没有餐盒费的单不加'],
+                    ['key'=>'start_price','label'=>'起始叠加费','type'=>'number','min'=>0,'max'=>10000,'step'=>'0.01','unit'=>'元','default'=>'5','help'=>'2026-11-16 起不再使用（叠加改为按餐盒费份数算），保留只为兼容'],
                     ['key'=>'status','label'=>'状态','type'=>'radio','options'=>self::STATUS,'default'=>'1'],
                 ],
                 'list'=>['store_id'=>'商户','base_fee'=>'基础配送费','extra_fee'=>'叠加费','start_price'=>'起始叠加费','status'=>'状态'],
