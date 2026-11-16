@@ -22,6 +22,7 @@ class clr_index extends controller
                 (select count(*) from qd_dish where shop_id=$sid and status=1 and image='') as no_image")[0];
         //今天(北京时间)的订单：已付款的，取消的不算营业额；营业额不含配送费（配送费归配送员），扣掉已退款的金额 2026-11-16
         $this->data->orders = $this->db->rows("select count(*) filter (where status=1) as new,
+                count(*) filter (where refund_status=1) as refund,
                 count(*) filter (where paid_at >= current_date and status<>9) as today,
                 coalesce(sum(greatest(0,pay_total - delivery_fee - case when refund_status=2 then coalesce(refund_amount,0) else 0 end)) filter (where paid_at >= current_date and status<>9),0) as turnover
             from qd_order where shop_id=$sid and paid_at is not null")[0];
@@ -29,6 +30,7 @@ class clr_index extends controller
                 coalesce(x.license_img,'') as license_img,coalesce(x.food_license_img,'') as food_license_img,coalesce(x.health_cert_img,'') as health_cert_img,
                 x.food_license_end,x.health_cert_end
             from qd_shop s left join qd_store x on x.id=s.id where s.id=$sid")[0];
+        $this->data->refundMinutes = $this->autoRefundMinutes();
         $this->page_view($this->data->user->shop->name);
     }
 }

@@ -601,6 +601,20 @@ class controller extends core
     }
 
     /**
+     * 顾客申请退款后，商家超过多少分钟没处理系统自动同意退款（代理后台「订单相关设置」的 refund_auto_agree，默认 10，0 为不自动退款）
+     * 自动退款由代理后台的定时任务做（cls_account::autoRefund()），这里只用来给商家显示提醒和倒计时 2026-11-16
+     */
+    protected function autoRefundMinutes(): int
+    {
+        static $minutes = null;
+        if($minutes === null){
+            require_once $this->config->admin_dir.'/class/cls_setting.php';
+            $minutes = max(0,(int)((new cls_setting())->get($this->db,'order')['refund_auto_agree'] ?? 0));
+        }
+        return $minutes;
+    }
+
+    /**
      * 分 → 元(两位小数)，页面显示金额用
      * 2026-10-25
      */

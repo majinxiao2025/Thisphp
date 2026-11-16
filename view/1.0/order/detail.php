@@ -74,6 +74,9 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
         <p><?php foreach ($rimg as $u): ?><a href="<?=h($u)?>" target="_blank"><img src="<?=h($u)?>" alt="" loading="lazy" style="width:72px;height:72px;object-fit:cover;border-radius:6px;margin-right:6px"></a><?php endforeach; ?></p>
     <?php endif; ?>
     <?php if((int)$o->is_settled===1): ?><p class="muted small">订单已结算，同意后从本店余额扣回退款金额</p><?php endif; ?>
+    <?php if($o->auto_refund_left !== null): $left = (int)$o->auto_refund_left; ?><?php $cd = fn($n) => intdiv($n,60).'分'.str_pad((string)($n % 60),2,'0',STR_PAD_LEFT).'秒'; ?>
+        <p class="notice"><?php if($left > 0): ?>请在 <b data-countdown="<?=$left?>" data-done="0分00秒"><?=h($cd($left))?></b> 内同意或拒绝，<?php else: ?>已超过 <?=h($this->autoRefundMinutes())?> 分钟没处理，<?php endif; ?>超时没处理系统会自动同意，按申请的 ¥<?=h($this->yuan($o->refund_amount))?> 原路退给顾客<?=(int)$o->is_settled===1?'（从本店余额扣回）':''?></p>
+    <?php endif; ?>
     <div class="actions">
         <button class="btn danger" type="button" data-post="/order/refund_reject" data-id="<?=h($o->id)?>" data-prompt="拒绝退款的原因（顾客能看到），订单会照常进行：" data-prompt-value="餐已做好，无法退款">拒绝退款</button>
         <button class="btn primary" type="button" data-post="/order/refund_agree" data-id="<?=h($o->id)?>" data-confirm="确定同意退款 ¥<?=h($this->yuan($o->refund_amount))?>？钱会原路退回顾客">同意退款</button>

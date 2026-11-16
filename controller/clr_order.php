@@ -5,6 +5,7 @@
  * 骑手联小票打出来会自动接单(../api 的 cls_printer)，所有状态变更都带当前状态条件，和自动接单、平台操作同时发生也不会冲突
  * 拒单 = 取消 + 全额原路退款(微信支付)，退款没受理的保持「退款申请中」由平台处理
  * 顾客付款 1 分钟后申请的退款（api 的 clr_order::refund()，同时给打印机打一张提醒小票）由商家在这里同意或拒绝，平台在代理后台退款单里也能处理
+ * 商家超过 autoRefundMinutes() 分钟（默认 10）没处理的，代理后台定时任务自动同意并原路退款（cls_account::autoRefund()），列表和详情显示倒计时 2026-11-16
  * 金额单位分
  * 2026-10-25
  */
@@ -22,10 +23,13 @@ class clr_order extends controller
     ];
     private array $status = [1=>'待接单',2=>'已接单',3=>'配送中',4=>'已完成',9=>'已取消'];
     private array $refund = [0=>'',1=>'退款申请中',2=>'已退款',3=>'退款已拒绝'];
+    //顾客申请退款的时间（unix 秒），用来算自动退款倒计时
+    private const APPLY_TS = 'extract(epoch from '.cls_account::REFUND_APPLY_AT.')::bigint as refund_apply_ts';
 
     public function __construct()
     {
         parent::__construct();
+        require_once $this->config->admin_dir.'/class/cls_account.php';
         $this->sid = $this->user()->shop->id;
         $this->data->tab = 'order';
         $this->data->statusText = $this->status;
@@ -40,11 +44,13 @@ class clr_order extends controller
         $t = is_string(get('t')) && isset($this->tabs[get('t')]) ? get('t') : 'new';
         $where = "where o.shop_id=$this->sid and o.paid_at is not null and ".$this->tabs[$t][1];
         $this->data->list = $this->db->select_page('qd_order o left join qd_deliveryer d on d.id=o.deliveryer_id',$where,
-            'o.id,o.order_no,o.serial_no,o.status,o.pay_total,o.building_name,o.floor,o.room,o.delivery_time,o.delivery_at,o.remark,o.paid_at,o.deliveryer_id,o.refund_status,o.is_remind,d.realname as deliveryer_name',
+            'o.id,o.order_no,o.serial_no,o.status,o.pay_total,o.building_name,o.floor,o.room,o.delivery_time,o.delivery_at,o.remark,o.paid_at,o.deliveryer_id,o.refund_status,o.is_remind,d.realname as deliveryer_name,'
+            .'o.refund_reason,o.pay_type,o.transaction_id,'.self::APPLY_TS,
             $t === 'new' ? 'order by o.id' : 'order by o.id desc',20);
         $items = $this->items(array_map(fn($o)=>(int)$o->id,$this->data->list));
         foreach ($this->data->list as $o){
             $o->items = $items[(int)$o->id] ?? [];
+            $o->auto_refund_left = $this->autoRefundLeft($o);
         }
         $this->data->t = $t;
         $this->data->tabs = $this->tabs;
@@ -60,6 +66,7 @@ class clr_order extends controller
         if(!$o){
             $this->not404();
         }
+        $o->auto_refund_left = $this->autoRefundLeft($o);
         $this->data->o = $o;
         $this->data->items = $this->items([(int)$o->id])[(int)$o->id] ?? [];
         $this->data->logs = $this->db->select('order_log','where order_id='.(int)$o->id.' order by id desc','content,operator,created_at');
@@ -214,7 +221,7 @@ class clr_order extends controller
         if($id <= 0){
             return null;
         }
-        return $this->db->rows("select o.*,d.realname as deliveryer_name,d.mobile as deliveryer_mobile
+        return $this->db->rows("select o.*,d.realname as deliveryer_name,d.mobile as deliveryer_mobile,".self::APPLY_TS."
             from qd_order o left join qd_deliveryer d on d.id=o.deliveryer_id
             where o.id=$id and o.shop_id=$this->sid and o.paid_at is not null")[0] ?? null;
     }
@@ -234,6 +241,18 @@ class clr_order extends controller
             $group[(int)$i->order_id][] = $i;
         }
         return $group;
+    }
+
+    /**
+     * 退款申请离自动退款还剩多少秒（已经到时间的是 0，定时任务一分钟内就会退）；不会自动退款的返回 null
+     */
+    private function autoRefundLeft(object $o): ?int
+    {
+        $minutes = $this->autoRefundMinutes();
+        if($minutes <= 0 || !cls_account::autoRefundable($o) || empty($o->refund_apply_ts)){
+            return null;
+        }
+        return max(0,(int)$o->refund_apply_ts + $minutes * 60 - time());
     }
 
     private function log(int $orderId, string $content): void

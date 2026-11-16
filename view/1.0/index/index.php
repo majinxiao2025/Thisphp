@@ -26,6 +26,7 @@ $expired = array_keys(array_filter(['餐饮许可证'=>$s->food_license_end,'健
 <?php if($expired): ?><div class="notice"><?=h(implode('、',$expired))?> 已过期或 30 天内到期，请及时更新，<a href="/shop#quals">去更新</a></div><?php endif; ?>
 <?php $od = $this->data->orders; ?>
 <?php if((int)$od->new > 0): ?><a class="notice" href="/order" style="display:block">有 <?=h($od->new)?> 个订单待接单，点这里处理 ›</a><?php endif; ?>
+<?php if((int)$od->refund > 0): ?><a class="notice" href="/order?t=refund" style="display:block">有 <?=h($od->refund)?> 个退款申请待处理<?=$this->data->refundMinutes > 0 ? '，顾客申请后 '.h($this->data->refundMinutes).' 分钟内没处理系统会自动同意退款' : ''?>，点这里处理 ›</a><?php endif; ?>
 <div class="card">
     <h2>今日订单</h2>
     <div class="stats">

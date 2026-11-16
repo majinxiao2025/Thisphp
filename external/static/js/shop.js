@@ -3,6 +3,7 @@
  * <form data-ajax [data-confirm="确定？"]>   表单 AJAX 提交，成功后跳 data.url 或刷新
  * <button data-post="/x/y" data-id="1" data-confirm="确定？">   POST 一个动作，附带 data-* 参数
  * <input type="checkbox" data-toggle="/x/toggle" data-id="1" data-field="is_show">   开关即时保存
+ * <b data-countdown="秒数" data-done="到时显示的文字">   倒计时「X分XX秒」（退款申请自动退款提醒，2026-11-16）
  */
 (function () {
     var csrf = (document.querySelector('meta[name=csrf]') || {}).content || '';
@@ -172,4 +173,18 @@
         body.append('value', el.checked ? '1' : '0');
         post(el.dataset.toggle, body).catch(function () { el.checked = !el.checked; });
     });
+
+    //倒计时：按页面打开时服务器给的剩余秒数算，不依赖手机时间准不准
+    var cds = [].slice.call(document.querySelectorAll('[data-countdown]'));
+    if (cds.length) {
+        var start = Date.now();
+        var tick = function () {
+            var gone = Math.floor((Date.now() - start) / 1000);
+            cds.forEach(function (el) {
+                var left = parseInt(el.dataset.countdown, 10) - gone;
+                el.textContent = left > 0 ? Math.floor(left / 60) + '分' + ('0' + left % 60).slice(-2) + '秒' : (el.dataset.done || '');
+            });
+        };
+        setInterval(tick, 1000);
+    }
 })();
