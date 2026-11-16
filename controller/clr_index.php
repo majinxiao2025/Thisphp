@@ -20,10 +20,10 @@ class clr_index extends controller
                 (select count(*) from qd_dish where shop_id=$sid and status<>1) as dish_off,
                 (select count(*) from qd_category where shop_id=$sid) as cate_num,
                 (select count(*) from qd_dish where shop_id=$sid and status=1 and image='') as no_image")[0];
-        //今天(北京时间)的订单：已付款的，取消的不算营业额
+        //今天(北京时间)的订单：已付款的，取消的不算营业额；营业额不含配送费（配送费归配送员）2026-11-16
         $this->data->orders = $this->db->rows("select count(*) filter (where status=1) as new,
                 count(*) filter (where paid_at >= current_date) as today,
-                coalesce(sum(pay_total) filter (where paid_at >= current_date and status<>9),0) as turnover
+                coalesce(sum(pay_total - delivery_fee) filter (where paid_at >= current_date and status<>9),0) as turnover
             from qd_order where shop_id=$sid and paid_at is not null")[0];
         $this->data->shop = $this->db->rows("select to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,
                 coalesce(x.license_img,'') as license_img,coalesce(x.food_license_img,'') as food_license_img,coalesce(x.health_cert_img,'') as health_cert_img,
