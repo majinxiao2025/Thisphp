@@ -32,9 +32,13 @@ class cls_menu
                 ['key'=>'order/dinein','title'=>'店内-所有订单','url'=>'/order/dinein'],
             ]],
             ['title'=>'数据','items'=>[
+                ['key'=>'stat/kpi','title'=>'经营指标','url'=>'/stat/kpi'],
                 ['key'=>'stat/order','title'=>'订单统计','url'=>'/stat'],
                 ['key'=>'stat/pay','title'=>'支付方式统计','url'=>'/stat/pay'],
                 ['key'=>'stat/delivery','title'=>'配送统计','url'=>'/stat/delivery'],
+            ]],
+            ['title'=>'顾客','items'=>[
+                ['key'=>'customer/stat','title'=>'顾客统计','url'=>'/stat/customer'],
             ]],
             ['title'=>'售后','items'=>[
                 ['key'=>'service/comment','title'=>'用户评价','url'=>'/comment'],
