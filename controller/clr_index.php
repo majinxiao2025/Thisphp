@@ -29,7 +29,6 @@ class clr_index extends controller
             count(*) filter (where paid_at is not null and status=9) as canceled,
             count(*) $done as done,
             round(coalesce(sum($net) $paid,0)/100.0,2) as paid_amount,
-            round(coalesce(sum(delivery_fee) $paid,0)/100.0,2) as paid_delivery_fee,
             round(coalesce(sum($net) $done,0)/100.0,2) as turnover,
             round(coalesce(sum(delivery_fee) $done,0)/100.0,2) as delivery_fee,
             round(coalesce(sum(store_income) $done,0)/100.0,2) as store_income,
@@ -44,7 +43,6 @@ class clr_index extends controller
                 //付款后又取消的（顾客取消、商家拒单、整单退款），没付款就关掉的算在未付款里；已付款 + 未付款 + 已取消 = 今日订单 2026-11-16
                 '已取消订单'=>$today->canceled ?? 0,
                 '下单金额(元)'=>$today->paid_amount ?? '0.00',
-                '下单配送费(元)'=>$today->paid_delivery_fee ?? '0.00',
             ],
             '今日已完成'=>[
                 '完成订单'=>$today->done ?? 0,
