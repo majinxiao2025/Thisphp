@@ -12,8 +12,87 @@ class cls_account
     //owner_type => 余额所在的表
     private array $owners = ['store'=>'qd_store','deliveryer'=>'qd_deliveryer','agent'=>'qd_agent'];
 
+    /**
+     * 顾客申请退款的时间（SQL 表达式，订单表别名 o）：qd_order 没有申请时间列，取 api clr_order::refund() 写的「顾客申请退款」日志，
+     * 顾客每单只能申请一次（申请时要求 refund_status=0）。商户后台显示自动退款倒计时也用它
+     */
+    public const REFUND_APPLY_AT = "(select max(l.created_at) from qd_order_log l where l.order_id=o.id and l.operator='顾客' and l.content like '顾客申请退款%')";
+
     public function __construct($params = '')
     {
+    }
+
+    /**
+     * 这条退款申请到时间后会不会自动退款：顾客自己申请的（不是平台取消时没退成的那种）、微信支付的
+     * @param object $o 含 refund_status、refund_reason、pay_type、transaction_id
+     */
+    public static function autoRefundable(object $o): bool
+    {
+        return (int)$o->refund_status === 1 && str_starts_with((string)$o->refund_reason,'顾客申请：')
+            && ($o->pay_type ?? '') === 'wechat' && (string)($o->transaction_id ?? '') !== '';
+    }
+
+    /**
+     * 顾客申请退款后商家超过 $minutes 分钟没同意也没拒绝的，自动同意，按申请的金额原路退款（2026-11-16）
+     * 定时任务 tools/cron_auto_finish.php 每分钟调一次，分钟数是「订单相关设置」的 refund_auto_agree
+     * - 没分账的：锁住订单 → 微信退款 → 改状态（整单退款同时取消订单），和商家后台「同意退款」相同；锁住期间商家同意/拒绝会等这边做完再判断，不会退了钱又被拒
+     * - 已分账的：走 refundSettled()，由商户承担、从商户余额扣回（商户余额不够时留给平台在退款单里处理）
+     * 微信没受理的这一轮不改，下一分钟再试；退款单号固定「订单号R」，重复请求微信只退一次
+     * @param cls_postgresql $db
+     * @param int $minutes
+     * @return string[] 每单一行结果，给定时任务写日志
+     */
+    public function autoRefund(cls_postgresql $db, int $minutes): array
+    {
+        if($minutes <= 0){
+            return [];
+        }
+        if(!class_exists('cls_wxpay')){
+            require_once __DIR__.'/cls_wxpay.php';
+        }
+        $wxpay = new cls_wxpay();
+        if(!$wxpay->enabled()){
+            return ['微信支付没有配置好，跳过自动退款'];
+        }
+        $rows = $db->rows("select o.id,o.order_no,o.refund_status,o.refund_reason,o.pay_type,o.transaction_id,o.is_settled from qd_order o
+            where o.refund_status=1 and o.paid_at is not null and o.refund_reason like '顾客申请：%' and o.pay_type='wechat' and o.transaction_id<>''
+            and ".self::REFUND_APPLY_AT." < now() - make_interval(mins => $minutes) order by o.id limit 100");
+        $operator = "系统（商家 {$minutes} 分钟内没处理）";
+        $refund = fn($o) => $wxpay->refund($o->order_no,(int)$o->pay_total,(int)$o->refund_amount,'商家超时未处理，自动退款');
+        $out = [];
+        foreach ($rows as $r){
+            $id = (int)$r->id;
+            if((int)$r->is_settled === 1){
+                $err = $this->refundSettled($db,$id,'store',$operator,$refund);
+                $out[] = "订单 $r->order_no ".($err === '' ? '已自动退款（已分账，从商户余额扣回）' : "自动退款失败：$err");
+                continue;
+            }
+            $db->query('BEGIN');
+            $q = $db->query("select id,order_no,pay_total,refund_amount,refund_status,refund_reason,pay_type,transaction_id,is_settled from qd_order where id=$id for update");
+            $o = $q ? pg_fetch_object($q) : null;
+            if(!$o || !self::autoRefundable($o) || (int)$o->is_settled !== 0){
+                $db->query('ROLLBACK');
+                continue; //刚好被商家或平台处理了、或者刚分账（下一轮走分账的路子）
+            }
+            if((int)$o->refund_amount <= 0 || (int)$o->refund_amount > (int)$o->pay_total){
+                $db->query('ROLLBACK');
+                $out[] = "订单 $o->order_no 退款金额不正确，留给平台处理";
+                continue;
+            }
+            if(!$refund($o)){
+                $db->query('ROLLBACK');
+                $out[] = "订单 $o->order_no 微信退款没有受理，下一分钟再试";
+                continue;
+            }
+            $ok = $db->query("update qd_order set refund_status=2,status=case when refund_amount>=pay_total then 9 else status end,
+                canceled_at=case when refund_amount>=pay_total then now() else canceled_at end where id=$id")
+                && $db->query("insert into qd_order_log (order_id,content,operator) values ($id,"
+                    .$db->quote("商家 {$minutes} 分钟内没有处理退款申请，系统自动同意，已原路退款 ¥".cls_order::yuan($o->refund_amount)).",'系统')");
+            $db->query($ok ? 'COMMIT' : 'ROLLBACK');
+            //微信已经受理了但状态没保存上：下一轮会再请求一次（同一个退款单号微信不会重复退），再保存状态
+            $out[] = "订单 $o->order_no ".($ok ? '已自动退款 ¥'.cls_order::yuan($o->refund_amount) : '微信已受理退款，但保存状态失败，下一分钟重试');
+        }
+        return $out;
     }
 
     /**

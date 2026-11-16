@@ -80,6 +80,8 @@ class cls_setting
                 ],
                 '退款与打印'=>[
                     ['key'=>'allow_refund','label'=>'是否允许消费者申请退款','type'=>'radio','options'=>self::YES_NO,'default'=>'1'],
+                    //2026-11-16 定时任务 tools/cron_auto_finish.php 每分钟检查，见 cls_account::autoRefund()
+                    ['key'=>'refund_auto_agree','label'=>'顾客申请退款后商家多久不处理自动退款','type'=>'number','min'=>0,'max'=>1440,'unit'=>'分钟','default'=>'10','help'=>'超时没同意也没拒绝的，系统按顾客申请的金额自动同意并原路退款（只限微信支付，已分账的从商户余额扣回）；0 为不自动退款'],
                     ['key'=>'print_on_cancel','label'=>'商家/系统/顾客取消订单是否打印订单','type'=>'radio','options'=>self::YES_NO,'default'=>'0','help'=>'需要门店配置了打印机'],
                     ['key'=>'print_on_user_cancel','label'=>'顾客申请取消订单是否打印订单','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
                     ['key'=>'store_can_finish','label'=>'平台配送是否允许商户完成订单','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],

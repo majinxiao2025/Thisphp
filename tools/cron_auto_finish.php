@@ -1,8 +1,8 @@
 <?php
 /**
  * 定时任务：按"订单相关设置"自动完成订单并分账
- * crontab 建议每 5 分钟一次：
- *   (星号)/5 * * * * php /站点目录/tools/cron_auto_finish.php >> /tmp/auto_finish.log 2>&1
+ * crontab 每分钟一次（自动退款要按分钟算，服务器上就是每分钟）：
+ *   (星号) * * * * php /站点目录/tools/cron_auto_finish.php >> /tmp/auto_finish.log 2>&1
  *
  * 规则：
  *  - 外卖/店内分别读 takeout_auto_finish / dinein_auto_finish(分钟)，0 表示不自动完成
@@ -10,6 +10,7 @@
  *  - 外卖单从骑手取餐（配送中，picked_at）起算，还没取餐的（未出餐也自动完成时）从接单起算；店内单从接单起算 2026-11-01
  *  - 状态按顾客端编号：2已接单 3配送中；"未出餐是否自动完成"为否时，外卖单只完成配送中(3)的
  *  - 完成走 cls_account::settleOrder()，与后台"完成"按钮同一套分账逻辑，is_settled 防重复入账
+ *  - 每轮先处理退款申请：顾客申请退款后商家超过"订单相关设置"的 refund_auto_agree 分钟（默认 10）没处理的自动同意并原路退款（cls_account::autoRefund()）
  * 2026-10-23
  */
 if(PHP_SAPI !== 'cli'){
@@ -31,6 +32,10 @@ if(!$lock || !flock($lock,LOCK_EX|LOCK_NB)){
 $db = new cls_postgresql();
 $set = (new cls_setting())->get($db,'order');
 $account = new cls_account();
+//顾客申请退款后商家超时没处理的自动退款（2026-11-16，见 cls_account::autoRefund()），放在这里是因为这个任务已经每分钟跑一次
+foreach ($account->autoRefund($db,(int)($set['refund_auto_agree'] ?? 0)) as $msg){
+    echo date('Y-m-d H:i:s')." 自动退款：$msg\n";
+}
 $plans = [
     'takeout'=>[(int)$set['takeout_auto_finish'], (string)$set['auto_finish_unmade'] === '1' ? '2,3' : '3','coalesce(picked_at,accepted_at)'],
     'dinein'=>[(int)$set['dinein_auto_finish'], '2,3','accepted_at'],
