@@ -70,7 +70,7 @@ class clr_order extends controller
         $this->data->o = $o;
         $this->data->shop = $this->db->select_one('shop',['id'=>(int)$o->shop_id],'id,name,canteen,floor');
         $this->data->deliveryer = $o->deliveryer_id ? $this->db->select_one('deliveryer',['id'=>(int)$o->deliveryer_id],'id,realname,mobile') : null;
-        $this->data->items = $this->db->select('order_item',"where order_id=$id order by id",'name,spec,price,count');
+        $this->data->items = $this->db->select('order_item',"where order_id=$id order by id",'name,spec,combo,price,count');
         $this->data->logs = $this->db->select('order_log',"where order_id=$id order by id desc",'content,operator,created_at');
         $this->data->prints = $this->db->rows("select j.kind,j.status,j.tries,j.error,j.updated_at,p.sn,p.name from qd_print_job j
             left join qd_printer p on p.id=j.printer_id where j.order_id=$id order by j.id");

@@ -33,7 +33,7 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
     <table>
         <tr><th>商品</th><th>单价</th><th>数量</th><th>小计</th></tr>
         <?php foreach ($this->data->items as $g): ?>
-            <tr><td><?=h($g->name)?><?=($g->spec ?? '')!=='' ? ' <span class="muted">('.h($g->spec).')</span>' : ''?></td><td>¥<?=h($y($g->price))?></td><td><?=h($g->count)?></td><td>¥<?=h($y($g->count*$g->price))?></td></tr>
+            <tr><td><?=h($g->name)?><?=($g->spec ?? '')!=='' ? ' <span class="muted">('.h($g->spec).')</span>' : ''?><?=($g->combo ?? '')!=='' ? '<br><span class="muted small">套餐：'.h($g->combo).'</span>' : ''?></td><td>¥<?=h($y($g->price))?></td><td><?=h($g->count)?></td><td>¥<?=h($y($g->count*$g->price))?></td></tr>
         <?php endforeach; ?>
     </table>
     <div class="kv" style="margin-top:12px">
