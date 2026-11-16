@@ -447,7 +447,36 @@ class clr_order extends controller
             'reply'=>(string)($row->reply ?? ''),
             'createdAt'=>$row->created_at,
         ],$this->db->select('complaint',"where order_id=$order->id order by id","target,content,images,status,reply,to_char(created_at,'YYYY-MM-DD HH24:MI') as created_at"));
+        $data['autoRefundHint'] = $this->autoRefundHint($order);
         $this->echo_json($data);
+    }
+
+    /**
+     * 退款申请中时给顾客的小字提示：商家多少分钟内不处理会自动同意退款（2026-11-16）
+     * 自动退款由总后台定时任务做（../global_admin 的 cls_account::autoRefund()），规则要和那边一致：
+     * 顾客自己申请的（refund_reason 以「顾客申请：」开头）、微信支付的；分钟数是总后台「订单相关设置」的 refund_auto_agree（没保存过默认 10，0 为关闭）；
+     * 申请时间取 refund() 写的「顾客申请退款」日志
+     * @param object $order ORDER_FIELDS 查询结果
+     * @return string 不会自动退款的返回空串
+     */
+    private function autoRefundHint(object $order): string
+    {
+        if((int)$order->refund_status !== 1 || !str_starts_with((string)$order->refund_reason,'顾客申请：')){
+            return '';
+        }
+        $pre = $this->db->tablePre;
+        $row = $this->db->fetch_object($this->db->query("select o.pay_type,o.transaction_id,
+                (select s.value::jsonb->>'refund_auto_agree' from {$pre}setting s where s.key='order') as minutes, --value 是 text 存的 JSON
+                extract(epoch from (select max(l.created_at) from {$pre}order_log l where l.order_id=o.id and l.operator='顾客' and l.content like '顾客申请退款%'))::bigint as apply_ts
+            from {$pre}order o where o.id=".(int)$order->id))[0] ?? null;
+        $minutes = $row && isset($row->minutes) && $row->minutes !== '' ? (int)$row->minutes : 10;
+        if(!$row || $minutes <= 0 || ($row->pay_type ?? '') !== 'wechat' || (string)($row->transaction_id ?? '') === '' || empty($row->apply_ts)){
+            return '';
+        }
+        $deadline = (int)$row->apply_ts + $minutes * 60;
+        return $deadline > time()
+            ? "商家 {$minutes} 分钟内（".date('H:i',$deadline)." 前）没有处理的，系统将自动同意退款，钱原路退回"
+            : '商家超时没有处理，系统正在自动退款，钱将原路退回';
     }
 
     /**
