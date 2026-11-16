@@ -110,7 +110,7 @@ class clr_index extends controller
 
     /**
      * 概述页点「今日订单」进来：一段日期内（默认今天，按下单时间）各商户的订单数、完成数和完成的营业额
-     * 完成营业额：已完成订单的实付金额减去部分退款；商户收入为完成分账后商户实得；口径与概述页、数据统计一致
+     * 营业额：已完成订单的实付金额减去配送费和已退款金额，配送费单独列，总收入 = 营业额 + 配送费；商户收入为完成分账后商户实得
      * GET /index/today?start=2026-11-01&end=2026-11-07（只看一天也可以传 date=2026-11-01），最长一年，见 range()
      */
     public function today()
@@ -133,24 +133,24 @@ class clr_index extends controller
         $n = fn($v) => round((float)$v,2);
         $rows = [
             ['各商户收入报表（'.($start === $end ? $start : "$start 至 $end").'，按下单时间统计）'],
-            ['完成营业额 = 已完成订单的实付金额 - 部分退款；商户收入、配送费只算已完成订单；金额单位：元'],
+            ['只算已完成订单：营业额 = 实付 - 配送费 - 已退款；总收入 = 营业额 + 配送费；金额单位：元'],
             [],
-            ['商户ID','商户','订单数','已完成','已取消','完成营业额(元)','商户收入(元)','配送费(元)'],
+            ['商户ID','商户','订单数','已完成','已取消','营业额(元)','商户收入(元)','配送费(元)','总收入(元)'],
         ];
         foreach ($this->data->shops as $s){
             $rows[] = [(int)$s->shop_id ?: null,$s->name ?? ((int)$s->shop_id ? '#'.$s->shop_id : '其他（跑腿等）'),
-                (int)$s->num,(int)$s->done,(int)$s->canceled,$n($s->turnover),$n($s->store_income),$n($s->delivery_fee)];
+                (int)$s->num,(int)$s->done,(int)$s->canceled,$n($s->turnover),$n($s->store_income),$n($s->delivery_fee),$n($s->total_income)];
         }
         $t = $this->data->total;
         $rows[] = [null,'合计',(int)($t->num ?? 0),(int)($t->done ?? 0),(int)($t->canceled ?? 0),
-            $n($t->turnover ?? 0),$n($t->store_income ?? 0),$n($t->delivery_fee ?? 0)];
+            $n($t->turnover ?? 0),$n($t->store_income ?? 0),$n($t->delivery_fee ?? 0),$n($t->total_income ?? 0)];
         $name = '各商户收入_'.($start === $end ? $start : $start.'_'.$end).'.xlsx';
         inClass('xlsx')->download($name,'各商户收入',$rows,
-            ['bold'=>[0,3,count($rows) - 1],'widths'=>[10,28,10,10,10,16,16,14],'money'=>[5,6,7]]);
+            ['bold'=>[0,3,count($rows) - 1],'widths'=>[10,28,10,10,10,16,16,14,16],'money'=>[5,6,7,8]]);
     }
 
     /**
-     * 报表页和导出共用：日期区间内各商户的订单数、完成数、取消数、完成营业额、商户收入、配送费，以及合计
+     * 报表页和导出共用：日期区间内各商户的订单数、完成数、取消数、营业额(不含配送费)、商户收入、配送费、总收入，以及合计
      * 结果放进 $this->data->shops / total
      * @return array [开始日期, 结束日期]
      */
@@ -159,10 +159,14 @@ class clr_index extends controller
         [$start,$end,$where] = $this->range();
         $y = fn($expr) => "round(coalesce($expr,0)/100.0,2)";
         $done = 'filter (where o.status=4)';
+        //总收入 = 实付 - 已退款；营业额 = 总收入里去掉配送费（配送费归配送员，单独显示）；配送费 = 两者之差，三项总能对上 2026-11-16
+        $income = 'greatest(0,o.pay_total-case when o.refund_status=2 then coalesce(o.refund_amount,0) else 0 end)';
+        $goods = 'greatest(0,o.pay_total-o.delivery_fee-case when o.refund_status=2 then coalesce(o.refund_amount,0) else 0 end)';
         $sum = "count(*) as num,count(*) $done as done,count(*) filter (where o.status=9) as canceled,"
-            .$y("sum(o.pay_total-case when o.refund_status=2 then o.refund_amount else 0 end) $done").' as turnover,'
+            .$y("sum($goods) $done").' as turnover,'
             .$y("sum(o.store_income) $done").' as store_income,'
-            .$y("sum(o.delivery_fee) $done").' as delivery_fee';
+            .$y("sum($income - $goods) $done").' as delivery_fee,'
+            .$y("sum($income) $done").' as total_income';
         $this->data->shops = $this->db->rows("select o.shop_id,s.name,$sum from qd_order o left join qd_shop s on s.id=o.shop_id $where "
             ."group by o.shop_id,s.name order by turnover desc,done desc,num desc");
         $this->data->total = $this->db->rows("select $sum from qd_order o $where")[0] ?? null;
