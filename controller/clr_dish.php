@@ -86,7 +86,7 @@ class clr_dish extends controller
             'name'=>$this->str('name',50),
             'description'=>$this->str('description',100),
             //套餐内容（batch34），小票在菜名下面打印
-            'combo'=>$this->str('combo',200),
+            'combo'=>cls_order::comboJson($_POST['combo'] ?? ''),
             'image'=>$this->str('image',255),
             'price'=>cls_order::cents($this->money('price')),
             'monthly_sales'=>max(0,$this->int('monthly_sales')),

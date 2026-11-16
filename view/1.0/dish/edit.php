@@ -20,7 +20,11 @@
         </div></div>
         <div class="row"><span>预览</span><div><img id="dish-preview" class="logo" style="width:120px;height:120px" src="<?=h($r->image ?? '')?>" alt="" <?=empty($r->image)?'hidden':''?>></div></div>
         <label class="row"><span>描述</span><input name="description" value="<?=h($r->description ?? '')?>" maxlength="100"></label>
-        <label class="row"><span>套餐内容</span><input name="combo" value="<?=h($r->combo ?? '')?>" maxlength="200" placeholder="如 汉堡+薯条+可乐"> <span class="muted">套餐才填，小票上打印在菜名下面，后台订单详情也显示；下单时存快照，改了不影响已下的单</span></label>
+        <div class="row"><span>套餐内容 <span class="muted">套餐才填</span></span><div>
+            <input type="hidden" name="combo" id="dish-combo" value="<?=h(cls_order::comboJson($r->combo ?? ''))?>">
+            <div data-dish-combo="dish-combo"></div>
+            <p class="muted small">一样一行，如 香辣鸡腿堡 1 个、薯条(中) 1 个、可乐(中) 1 个。小票上在菜名下面一样一行竖着打印，后台订单详情也显示；下单时存快照，改了不影响已下的单。</p>
+        </div></div>
         <div class="row"><span>规格/口味</span><div>
             <input type="hidden" name="options" id="dish-options" value="<?=h(json_encode($r->options ?? [],JSON_UNESCAPED_UNICODE))?>">
             <div data-dish-options="dish-options"></div>
@@ -58,6 +62,7 @@
     </form>
 </div>
 <script src="<?=h($this->asset('js/dish-options.js'))?>"></script>
+<script src="<?=h($this->asset('js/dish-combo.js'))?>"></script>
 <script>
 // 图片地址改了就刷新预览
 document.getElementById('dish-image').addEventListener('input', function () {

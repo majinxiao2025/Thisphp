@@ -87,4 +87,46 @@ class cls_order
     {
         return (int)round((float)$yuan * 100);
     }
+
+    /**
+     * 套餐内容（qd_dish.combo / qd_order_item.combo，batch34/35）整理成 [['name'=>..,'count'=>..], ...]
+     * 存的是 JSON 文本 [{"name":"可乐","count":1}]（数据库类读出来已经解成数组）；也认最早的逗号写法「汉堡，薯条，可乐」（每样 1 个）
+     * 最多 20 样，名称 20 字以内，数量 1~99；和 api 的 cls_qindian::comboItems() 规则一致 2026-11-16
+     * @param mixed $combo
+     * @return array
+     */
+    public static function comboItems(mixed $combo): array
+    {
+        if(is_string($combo)){
+            $combo = trim($combo);
+            $combo = str_starts_with($combo,'[') ? (json_decode($combo,true) ?? [])
+                : array_map(fn($name) => ['name'=>$name,'count'=>1],preg_split('/[，,、+＋\n]+/u',$combo));
+        }
+        $items = [];
+        foreach (is_array($combo) ? $combo : [] as $item){
+            $item = (array)$item;
+            $name = mb_substr(trim((string)($item['name'] ?? '')),0,20);
+            if($name !== ''){
+                $items[] = ['name'=>$name,'count'=>max(1,min(99,(int)($item['count'] ?? 1)))];
+            }
+        }
+        return array_slice($items,0,20);
+    }
+
+    /**
+     * 套餐内容写进数据库的文本：没有内容存空串
+     */
+    public static function comboJson(mixed $combo): string
+    {
+        $items = self::comboItems($combo);
+        return $items ? json_encode($items,JSON_UNESCAPED_UNICODE) : '';
+    }
+
+    /**
+     * 页面上显示的套餐内容：「香辣鸡腿堡x1、薯条x1、可乐x1」
+     */
+    public static function comboText(mixed $combo): string
+    {
+        return implode('、',array_map(fn($i) => $i['name'].'x'.$i['count'],self::comboItems($combo)));
+    }
 }
