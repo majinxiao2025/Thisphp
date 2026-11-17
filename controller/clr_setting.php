@@ -129,7 +129,8 @@ class clr_setting extends controller
         if($err !== ''){
             $this->fail($err);
         }
-        $where = 'where deleted_at is null';
+        //只改本代理的商户/配送员（多代理 2026-11-17）
+        $where = 'where deleted_at is null and '.($target === 'store' ? 'id in '.$this->shopIds() : $this->agentWhere());
         $type = $this->str('target_type',20);
         $ids = array_values(array_unique(array_filter(array_map('intval',preg_split('/[\s,，]+/',$this->str('ids',2000))))));
         if($type === 'ids' || $type === 'circles'){
@@ -189,7 +190,7 @@ class clr_setting extends controller
         $this->data->target = $target;
         $this->data->groups = $setting->batch()[$target];
         $this->data->defaults = $target === 'store' ? $setting->storeDefault($this->db) : [];
-        $this->data->circles = $target === 'store' ? $this->db->select('circle','order by sort desc,id','id,name') : [];
+        $this->data->circles = $target === 'store' ? $this->db->select('circle','where '.$this->agentWhere().' order by sort desc,id','id,name') : [];
         $this->page_view($title,'setting/batch');
     }
 }

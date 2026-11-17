@@ -1,4 +1,4 @@
-<?php $a = $this->data->agent; $super = (int)$this->data->admin->is_super === 1; ?>
+<?php $a = $this->data->agent; $super = (int)$this->data->admin->is_super === 1 && $this->isMain(); //提现规则只有 1 号代理的超级管理员能改，其它代理由平台定 ?>
 <div class="card">
     <h2>余额提现 <span class="muted">可提现金额 <b style="color:var(--text)"><?=h($a->balance)?></b> 元</span></h2>
     <form class="form" method="post" action="/finance/cash_apply" data-ajax>

@@ -6,6 +6,7 @@
  * 状态变更一律用"带当前状态条件的 update"，并发重复点击只会成功一次
  * 2026-10-22
  * update 2026-10-23 改为直接读写 qd_order
+ * 多代理（2026-11-17）：列表、调度、统计都加 orderScope()；按 id 操作的都先过 orderPerm()/ownOrder()，配送员只能指派本代理的
  */
 class clr_order extends controller
 {
@@ -60,7 +61,7 @@ class clr_order extends controller
     public function detail()
     {
         $id = (int)get('id');
-        $o = $this->db->select_one('order',['id'=>$id]);
+        $o = $this->ownOrder($id) ? $this->db->select_one('order',['id'=>$id]) : null;
         if(!$o){
             $this->not404();
         }
@@ -74,7 +75,7 @@ class clr_order extends controller
         $this->data->logs = $this->db->select('order_log',"where order_id=$id order by id desc",'content,operator,created_at');
         $this->data->prints = $this->db->rows("select j.kind,j.status,j.tries,j.error,j.updated_at,p.sn,p.name from qd_print_job j
             left join qd_printer p on p.id=j.printer_id where j.order_id=$id order by j.id");
-        $this->data->deliveryers = $this->db->select('deliveryer','where deleted_at is null and is_audit=1 order by work_status desc,sort desc,id','id,realname,work_status');
+        $this->data->deliveryers = $this->db->select('deliveryer','where deleted_at is null and is_audit=1 and '.$this->agentWhere().' order by work_status desc,sort desc,id','id,realname,work_status');
         $this->page_view('订单详情');
     }
 
@@ -88,7 +89,7 @@ class clr_order extends controller
         $this->data->orders = $this->db->rows(
             "select o.id,o.order_no,o.serial_no,o.status,o.building_name,o.floor,o.room,o.pickup_address,o.delivery_time,o.delivery_at,o.created_at,s.name as shop_name
              from qd_order o left join qd_shop s on s.id=o.shop_id
-             where o.type in ('takeout','errand') and o.status=2 and o.deliveryer_id=0 and o.take_type<>2
+             where o.type in ('takeout','errand') and o.status=2 and o.deliveryer_id=0 and o.take_type<>2 and ".$this->orderScope('o')."
              order by o.id limit 100"
         );
         $this->data->deliveryers = $this->db->rows(
@@ -96,7 +97,7 @@ class clr_order extends controller
                 (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=2) as wait_pick,
                 (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=3) as delivering,
                 (select count(*) from qd_order o where o.deliveryer_id=d.id and o.status=4 and o.finished_at>=current_date) as today_done
-             from qd_deliveryer d where d.deleted_at is null and d.is_audit=1 and d.perm_takeout=1
+             from qd_deliveryer d where d.deleted_at is null and d.is_audit=1 and d.perm_takeout=1 and ".$this->agentWhere('d')."
              order by d.work_status desc,d.sort desc,d.id"
         );
         $this->page_view('调度中心');
@@ -119,7 +120,8 @@ class clr_order extends controller
         $this->mustPost();
         $id = $this->int('id');
         $did = $this->int('deliveryer_id');
-        $d = $this->db->select_one('deliveryer',"where id=$did and deleted_at is null and is_audit=1",'id,realname,takeout_limit');
+        $this->mustOwn($this->ownOrder($id),'订单不存在');
+        $d = $this->db->select_one('deliveryer',"where id=$did and deleted_at is null and is_audit=1 and ".$this->agentWhere(),'id,realname,takeout_limit');
         if(!$d){
             $this->fail('配送员不存在或未审核');
         }
@@ -202,6 +204,7 @@ class clr_order extends controller
         $this->need('order/remind');
         $this->mustPost();
         $id = $this->int('id');
+        $this->mustOwn($this->ownOrder($id),'订单不存在');
         $reply = $this->str('remark');
         $n = $this->db->update('order',"where id=$id and is_remind=1",['is_remind'=>0]);
         if(!$n){
@@ -221,6 +224,7 @@ class clr_order extends controller
         $this->need('order/refund');
         $this->mustPost();
         $id = $this->int('id');
+        $this->mustOwn($this->ownOrder($id),'退款申请不存在或已处理');
         $o = $this->db->select_one('order',['id'=>$id],'id,refund_status,is_settled');
         if(!$o || (int)$o->refund_status !== 1){
             $this->fail('退款申请不存在或已处理');
@@ -254,6 +258,7 @@ class clr_order extends controller
         $this->need('order/refund');
         $this->mustPost();
         $id = $this->int('id');
+        $this->mustOwn($this->ownOrder($id),'退款申请不存在或已处理');
         $reason = $this->str('remark');
         if($reason === ''){
             $this->fail('请填写拒绝原因');
@@ -277,7 +282,7 @@ class clr_order extends controller
         $f['start'] = isset($f['start']) && $this->isDate($f['start']) ? $f['start'] : date('Y-m-d',strtotime('-'.$days.' days'));
         $f['end'] = isset($f['end']) && $this->isDate($f['end']) ? $f['end'] : date('Y-m-d');
         $timeCol = ($f['time_by'] ?? '') === 'finished' ? 'o.finished_at' : 'o.created_at';
-        $where = 'where o.type='.$this->db->quote($type).$preset
+        $where = 'where o.type='.$this->db->quote($type).$preset.' and '.$this->orderScope('o')
             ." and $timeCol >= ".$this->db->quote($f['start'])." and $timeCol < ".$this->db->quote($f['end']).'::date + 1';
         if(isset($f['status']) && ctype_digit($f['status']) && isset($this->dict->status[(int)$f['status']])){
             $where .= ' and o.status='.(int)$f['status'];
@@ -324,17 +329,17 @@ class clr_order extends controller
         $this->data->prints = $prints;
         //近 7 天小票打印失败（被自动拒单）的订单数，列表顶部标红提醒
         $this->data->printFailed = (int)($this->db->rows('select count(*) as n from qd_order o where o.type='.$this->db->quote($type)
-            ." and o.created_at >= current_date - 7 and ".cls_order::PRINT_FAILED_SQL)[0]->n ?? 0);
+            ." and o.created_at >= current_date - 7 and ".$this->orderScope('o').' and '.cls_order::PRINT_FAILED_SQL)[0]->n ?? 0);
         $this->data->list = $list;
         $this->data->items = $items;
         $this->data->type = $type;
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
-        $this->data->schools = $this->db->select('school','order by sort,id','id,name');
+        $this->data->schools = $this->db->select('school','where '.$this->agentWhere().' order by sort,id','id,name');
         $this->data->formAction = '/'.$GLOBALS['route']->class.'/'.$GLOBALS['route']->method;
         $this->data->today = $this->db->rows(
             'select count(*) filter (where status=4) as done, coalesce(sum(store_income) filter (where status=4),0) as income
-             from qd_order where type='.$this->db->quote($type).' and created_at >= current_date'
+             from qd_order o where o.type='.$this->db->quote($type).' and o.created_at >= current_date and '.$this->orderScope('o')
         )[0] ?? null;
         $this->page_view($title,'order/list');
     }
@@ -344,7 +349,7 @@ class clr_order extends controller
      */
     private function orderPerm(int $id): void
     {
-        $type = $this->db->select_one('order',['id'=>$id],'type');
+        $type = $this->ownOrder($id) ? $this->db->select_one('order',['id'=>$id],'type') : null;
         if(!$type){
             $this->fail('订单不存在');
         }

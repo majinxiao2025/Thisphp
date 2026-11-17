@@ -1,6 +1,7 @@
 <?php
 /**
  * 权限管理 - 角色(勾选 cls_menu 里的页面作为权限)
+ * 多代理（2026-11-17）：角色按代理隔离（qd_role.agent_id）；不是 1 号代理的，只能勾本代理开放的权限（controller::agentAllows()）
  * 2026-10-22
  */
 class clr_role extends controller
@@ -14,7 +15,7 @@ class clr_role extends controller
 
     public function index()
     {
-        $where = 'where 1=1';
+        $where = 'where '.$this->agentWhere();
         $status = get('status');
         if($status === '0' || $status === '1'){
             $where .= ' and status='.(int)$status;
@@ -33,7 +34,7 @@ class clr_role extends controller
     public function edit()
     {
         $id = (int)get('id');
-        $row = $id ? $this->db->select_one('role',['id'=>$id],'id,name,status,perms') : null;
+        $row = $id ? $this->db->select_one('role',['id'=>$id,'agent_id'=>$this->agentId()],'id,name,status,perms') : null;
         if($id && !$row){
             $this->not404();
         }
@@ -47,7 +48,7 @@ class clr_role extends controller
     {
         $this->mustPost();
         $id = $this->int('id');
-        if($id && !$this->db->select_one('role',['id'=>$id],'id')){
+        if($id && !$this->db->select_one('role',['id'=>$id,'agent_id'=>$this->agentId()],'id')){
             $this->fail('角色不存在');
         }
         $name = $this->str('name',50);
@@ -56,11 +57,12 @@ class clr_role extends controller
         }
         $posted = $_POST['perms'] ?? [];
         //只保留 cls_menu 里存在的 key
-        $perms = array_values(array_intersect(inClass('menu')->keys(),is_array($posted) ? $posted : []));
+        $perms = array_values(array_filter(array_intersect(inClass('menu')->keys(),is_array($posted) ? $posted : []),fn($k)=>$this->agentAllows($k)));
         $data = ['name'=>$name,'status'=>$this->int('status') ? 1 : 0,'perms'=>$perms];
         if($id){
-            $this->db->update('role',['id'=>$id],$data);
+            $this->db->update('role',['id'=>$id,'agent_id'=>$this->agentId()],$data);
         }else{
+            $data['agent_id'] = $this->agentId();
             $this->db->insert('role',$data);
         }
         $this->echo_json(['url'=>'/role'],'已保存');
@@ -70,6 +72,9 @@ class clr_role extends controller
     {
         $this->mustPost();
         $id = $this->int('id');
+        if(!$this->db->select_one('role',['id'=>$id,'agent_id'=>$this->agentId()],'id')){
+            $this->fail('角色不存在');
+        }
         if($this->db->select_one('admin',['role_id'=>$id],'id')){
             $this->fail('还有操作员在使用这个角色，不能删除');
         }

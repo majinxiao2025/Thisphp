@@ -17,6 +17,10 @@ class clr_index extends controller
         $this->need('dashboard');
         $this->data->active = 'dashboard';
         $db = $this->db;
+        //多代理（2026-11-17）：全部数字只算本代理的学校/商户/配送员
+        $os = $this->orderScope('o');
+        $ss = 's.school_id in '.$this->schoolIds();
+        $dw = $this->agentWhere();
         //qd_order 金额单位分，这里直接换算成元；状态 4 已完成，9 已取消
         //分两组：「今日已下单」是今天下单、已付款没取消的（顾客一付款就算），「今日已完成」只算已完成的，和点进去的各商户报表、配送费明细一致
         //金额都减去已退的部分退款；商户、平台收入要订单完成分账后才有
@@ -33,7 +37,7 @@ class clr_index extends controller
             round(coalesce(sum(delivery_fee) $done,0)/100.0,2) as delivery_fee,
             round(coalesce(sum(store_income) $done,0)/100.0,2) as store_income,
             round(coalesce(sum(agent_fee+agent_delivery_income-agent_subsidy-platform_fee-deliveryer_fee) $done,0)/100.0,2) as agent_income
-            from qd_order where created_at >= current_date")[0] ?? null;
+            from qd_order o where created_at >= current_date and $os")[0] ?? null;
         $this->data->groups = [
             '今日已下单（已付款、没取消）'=>[
                 '今日订单(含未付款)'=>$today->num ?? 0,
@@ -52,15 +56,15 @@ class clr_index extends controller
                 '平台收入(元)'=>$today->agent_income ?? '0.00',
             ],
             '实时'=>[
-                '待接单'=>$db->select_count('order','where status=1'),
-                '待配送'=>$db->select_count('order','where status=2'),
+                '待接单'=>$db->select_count('order o',"where status=1 and $os"),
+                '待配送'=>$db->select_count('order o',"where status=2 and $os"),
                 //商户以 qd_shop 为准，扩展表 qd_store 没有记录的视为已审核
-                '商户总数'=>$db->select_count('shop s left join qd_store x on x.id=s.id','where coalesce(x.status,1)=1 and x.deleted_at is null'),
-                '营业中商户'=>$db->select_count('shop s left join qd_store x on x.id=s.id','where coalesce(x.status,1)=1 and x.deleted_at is null and s.is_open and s.status=1'),
-                '入驻待审核'=>$db->select_count('store','where status=0 and deleted_at is null'),
-                '7日内新入驻'=>$db->select_count('shop',"where created_at > now() - interval '7 days'"),
-                '配送员总数'=>$db->select_count('deliveryer','where deleted_at is null'),
-                '接单中配送员'=>$db->select_count('deliveryer','where work_status=1 and deleted_at is null'),
+                '商户总数'=>$db->select_count('shop s left join qd_store x on x.id=s.id',"where coalesce(x.status,1)=1 and x.deleted_at is null and $ss"),
+                '营业中商户'=>$db->select_count('shop s left join qd_store x on x.id=s.id',"where coalesce(x.status,1)=1 and x.deleted_at is null and s.is_open and s.status=1 and $ss"),
+                '入驻待审核'=>$db->select_count('store','where status=0 and deleted_at is null and id in '.$this->shopIds()),
+                '7日内新入驻'=>$db->select_count('shop s',"where created_at > now() - interval '7 days' and $ss"),
+                '配送员总数'=>$db->select_count('deliveryer',"where deleted_at is null and $dw"),
+                '接单中配送员'=>$db->select_count('deliveryer',"where work_status=1 and deleted_at is null and $dw"),
             ],
         ];
         //打印机提醒：和「商户总数」同一批商户（没删除、已审核），每家店的小票打印机状态（定时任务每分钟查一次芯烨云，记在 qd_printer_status）
@@ -73,12 +77,12 @@ class clr_index extends controller
         $this->data->links = ['今日订单(含未付款)'=>'/index/today','未付款订单'=>'/order?pay_status=0&start='.date('Y-m-d').'&end='.date('Y-m-d'),
             '已取消订单'=>'/order?pay_status=1&status=9&start='.date('Y-m-d').'&end='.date('Y-m-d'),'完成订单'=>'/index/today','营业额(元)'=>'/index/today','配送费(元)'=>'/index/delivery'];
         $this->data->todo = [
-            ['商家提现','merchant/cash','/merchant/cash',$db->select_count('cash',"where owner_type='store' and status=0")],
-            ['配送员提现','deliveryer/cash','/deliveryer/cash',$db->select_count('cash',"where owner_type='deliveryer' and status=0")],
+            ['商家提现','merchant/cash','/merchant/cash',$db->select_count('cash',"where owner_type='store' and status=0 and owner_id in ".$this->ownerIds('store'))],
+            ['配送员提现','deliveryer/cash','/deliveryer/cash',$db->select_count('cash',"where owner_type='deliveryer' and status=0 and owner_id in ".$this->ownerIds('deliveryer'))],
             ['门店审核','merchant/join','/merchant/join',$this->data->groups['实时']['入驻待审核']],
-            ['催单','order/remind','/order/remind',$db->select_count('order','where is_remind=1')],
-            ['退款申请','order/refund','/order/refund',$db->select_count('order','where refund_status=1')],
-            ['待审核评价','service/comment','/comment?status=0',$db->select_count('comment','where status=0')],
+            ['催单','order/remind','/order/remind',$db->select_count('order o',"where is_remind=1 and $os")],
+            ['退款申请','order/refund','/order/refund',$db->select_count('order o',"where refund_status=1 and $os")],
+            ['待审核评价','service/comment','/comment?status=0',$db->select_count('comment','where status=0 and store_id in '.$this->shopIds())],
         ];
         $this->page_view('运营概述');
     }
@@ -100,7 +104,7 @@ class clr_index extends controller
             from qd_shop s left join qd_store x on x.id=s.id
             left join qd_printer p on p.store_id=s.id and p.status=1 and p.brand='xinye'
             left join qd_printer_status t on t.printer_id=p.id and t.checked_at > now() - interval '5 minutes'
-            where coalesce(x.status,1)=1 and x.deleted_at is null
+            where coalesce(x.status,1)=1 and x.deleted_at is null and s.school_id in ".$this->schoolIds()."
             group by s.id,s.name,s.is_open order by s.id");
         $text = ['online'=>'在线','abnormal'=>'在线但异常（缺纸或开盖）','offline'=>'离线（没开机或没联网）','unknown'=>'状态未知（超过 5 分钟没查到）','none'=>'没有绑定打印机'];
         $order = ['offline'=>0,'none'=>1,'abnormal'=>2,'unknown'=>3,'online'=>4];
@@ -217,7 +221,7 @@ class clr_index extends controller
         }
         $this->data->start = $start;
         $this->data->end = $end;
-        return [$start,$end,'where o.created_at >= '.$this->db->quote($start).'::date and o.created_at < '.$this->db->quote($end).'::date + 1'];
+        return [$start,$end,'where o.created_at >= '.$this->db->quote($start).'::date and o.created_at < '.$this->db->quote($end).'::date + 1 and '.$this->orderScope('o')];
     }
 
     /**

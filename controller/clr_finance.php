@@ -1,7 +1,8 @@
 <?php
 /**
  * 财务(代理自己的账户)：交易记录 / 余额提现 / 账户明细
- * 代理账户在 qd_agent(id=1)，余额变动走 cls_account
+ * 代理账户在 qd_agent（多代理 2026-11-17 起按当前账号的 agent_id，不再固定 1），余额变动走 cls_account
+ * 提现规则（费率、最低）和审核：1 号代理的超级管理员管自己的；其它代理的提现由平台总后台审核
  * 2026-10-22
  */
 class clr_finance extends controller
@@ -24,7 +25,7 @@ class clr_finance extends controller
         $f = $this->filters(['state','pay_type','start','end','kw']);
         $f['start'] = isset($f['start']) && $this->isDate($f['start']) ? $f['start'] : date('Y-m-d',strtotime('-30 days'));
         $f['end'] = isset($f['end']) && $this->isDate($f['end']) ? $f['end'] : date('Y-m-d');
-        $where = 'where o.paid_at is not null and o.created_at >= '.$this->db->quote($f['start']).' and o.created_at < '.$this->db->quote($f['end']).'::date + 1';
+        $where = 'where o.paid_at is not null and '.$this->orderScope('o').' and o.created_at >= '.$this->db->quote($f['start']).' and o.created_at < '.$this->db->quote($f['end']).'::date + 1';
         $where .= match($f['state'] ?? ''){
             'done'=>' and o.status=4',
             'canceled'=>' and o.status=9',
@@ -59,8 +60,8 @@ class clr_finance extends controller
         $this->data->agent = $this->agent();
         $this->data->cashTypes = $this->cashTypes;
         $this->cashList('agent','qd_agent','s.name');
-        //代理的提现由平台处理；这套系统里由超级管理员代为标记
-        $this->data->canHandle = (int)$this->admin()->is_super === 1;
+        //代理的提现由平台处理；1 号代理（平台自营）由它的超级管理员代为标记，其它代理在平台总后台审核
+        $this->data->canHandle = (int)$this->admin()->is_super === 1 && $this->isMain();
         $this->page_view('余额提现');
     }
 
@@ -79,14 +80,14 @@ class clr_finance extends controller
         if($data['cash_account'] === '' || $data['cash_name'] === ''){
             $this->fail('请填写账号和真实姓名');
         }
-        if((int)$this->admin()->is_super === 1){
+        if((int)$this->admin()->is_super === 1 && $this->isMain()){
             $rate = $this->money('cash_fee_rate');
             if((float)$rate > 100){
                 $this->fail('服务费率不能超过 100%');
             }
             $data += ['cash_fee_rate'=>$rate,'cash_fee_min'=>$this->money('cash_fee_min'),'cash_min'=>$this->money('cash_min')];
         }
-        $this->db->update('agent',['id'=>1],$data);
+        $this->db->update('agent',['id'=>$this->agentId()],$data);
         $this->echo_json([],'已保存');
     }
 
@@ -112,7 +113,7 @@ class clr_finance extends controller
         if($fee >= (float)$amount){
             $this->fail('提现金额不足以支付手续费');
         }
-        $err = inClass('account')->applyCash($this->db,'agent',1,number_format((float)$amount,2,'.',''),number_format($fee,2,'.',''),
+        $err = inClass('account')->applyCash($this->db,'agent',$this->agentId(),number_format((float)$amount,2,'.',''),number_format($fee,2,'.',''),
             ['type'=>$agent->cash_type,'no'=>$agent->cash_account,'name'=>$agent->cash_name]);
         $err === '' ? $this->echo_json([],'已提交提现申请') : $this->fail($err);
     }
@@ -121,9 +122,10 @@ class clr_finance extends controller
     {
         $this->need('finance/cash');
         $this->mustPost();
-        if((int)$this->admin()->is_super !== 1){
-            $this->fail('提现需由超级管理员处理');
+        if((int)$this->admin()->is_super !== 1 || !$this->isMain()){
+            $this->fail('提现需由平台处理');
         }
+        $this->mustOwn($this->ownCash('agent',$this->int('id')),'提现申请不存在');
         $err = inClass('account')->handleCash($this->db,'agent',$this->int('id'),$this->str('act') === 'pass',$this->str('remark'));
         $err === '' ? $this->echo_json([],'已处理') : $this->fail($err);
     }
@@ -138,7 +140,7 @@ class clr_finance extends controller
 
     private function agent(): object
     {
-        $agent = $this->db->select_one('agent',['id'=>1]);
+        $agent = $this->db->select_one('agent',['id'=>$this->agentId()]);
         if(!$agent){
             exit('平台账户未初始化，请先执行 sql/batch2.sql');
         }

@@ -2,6 +2,7 @@
 /**
  * 配送员：列表 / 编辑 / 回收站 / 配送组 / 提现 / 账户明细
  * 2026-10-22
+ * 多代理（2026-11-17）：配送员、配送组都带 agent_id，只看得到、只能改本代理的；手机号全平台唯一（配送端用手机号登录）
  */
 class clr_deliveryer extends controller
 {
@@ -32,7 +33,7 @@ class clr_deliveryer extends controller
         $this->need('deliveryer/list');
         $this->data->active = 'deliveryer/list';
         $id = (int)get('id');
-        $row = $id ? $this->db->select_one('deliveryer',"where id=$id and deleted_at is null") : null;
+        $row = $id ? $this->db->select_one('deliveryer',"where id=$id and deleted_at is null and ".$this->agentWhere()) : null;
         if($id && !$row){
             $this->not404();
         }
@@ -51,7 +52,7 @@ class clr_deliveryer extends controller
         $this->need('deliveryer/list');
         $this->mustPost();
         $id = $this->int('id');
-        if($id && !$this->db->select_one('deliveryer',"where id=$id and deleted_at is null",'id')){
+        if($id && !$this->db->select_one('deliveryer',"where id=$id and deleted_at is null and ".$this->agentWhere(),'id')){
             $this->fail('配送员不存在');
         }
         $data = [
@@ -73,6 +74,9 @@ class clr_deliveryer extends controller
         if($data['realname'] === ''){
             $this->fail('请填写配送员名称');
         }
+        if($data['group_id'] && !$this->db->select_one('deliveryer_group',['id'=>$data['group_id'],'agent_id'=>$this->agentId()],'id')){
+            $this->fail('请选择配送组');
+        }
         if(!preg_match('/^1\d{10}$/',$data['mobile'])){
             $this->fail('手机号格式不正确');
         }
@@ -81,7 +85,7 @@ class clr_deliveryer extends controller
         }
         $dup = $this->db->select_one('deliveryer','where mobile='.$this->db->quote($data['mobile']).' and deleted_at is null','id');
         if($dup && (int)$dup !== $id){
-            $this->fail('该手机号已是配送员');
+            $this->fail('该手机号已是配送员（可能在别的代理）');
         }
         //配送端登录密码：留空不修改；改密码后配送员已登录的会话会失效(配送端核对密码指纹)
         $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
@@ -91,7 +95,7 @@ class clr_deliveryer extends controller
             }
             $data['password'] = password_hash($password,PASSWORD_DEFAULT);
         }
-        $id ? $this->db->update('deliveryer',['id'=>$id],$data) : $this->db->insert('deliveryer',$data);
+        $id ? $this->db->update('deliveryer',['id'=>$id],$data) : $this->db->insert('deliveryer',$data + ['agent_id'=>$this->agentId()]);
         $this->echo_json(['url'=>'/deliveryer'],'已保存');
     }
 
@@ -106,7 +110,7 @@ class clr_deliveryer extends controller
         if(!isset($this->switches[$field]) && !in_array($field,['work_status','is_audit'],true)){
             $this->fail('字段错误');
         }
-        $n = $this->db->update('deliveryer',"where id={$this->int('id')} and deleted_at is null",[$field=>$this->int('value') ? 1 : 0]);
+        $n = $this->db->update('deliveryer',"where id={$this->int('id')} and deleted_at is null and ".$this->agentWhere(),[$field=>$this->int('value') ? 1 : 0]);
         $n ? $this->echo_json([],'已保存') : $this->fail('配送员不存在');
     }
 
@@ -114,7 +118,7 @@ class clr_deliveryer extends controller
     {
         $this->need('deliveryer/list');
         $this->mustPost();
-        $n = $this->db->update('deliveryer',"where id={$this->int('id')} and deleted_at is null",['deleted_at'=>date('c'),'work_status'=>0]);
+        $n = $this->db->update('deliveryer',"where id={$this->int('id')} and deleted_at is null and ".$this->agentWhere(),['deleted_at'=>date('c'),'work_status'=>0]);
         $n ? $this->echo_json([],'已移入回收站') : $this->fail('配送员不存在');
     }
 
@@ -135,7 +139,7 @@ class clr_deliveryer extends controller
         $this->need('deliveryer/storage');
         $this->mustPost();
         $id = $this->int('id');
-        $row = $this->db->select_one('deliveryer',"where id=$id and deleted_at is not null",'id,mobile');
+        $row = $this->db->select_one('deliveryer',"where id=$id and deleted_at is not null and ".$this->agentWhere(),'id,mobile');
         if(!$row){
             $this->fail('配送员不在回收站');
         }
@@ -151,7 +155,7 @@ class clr_deliveryer extends controller
         $this->need('deliveryer/storage');
         $this->mustPost();
         $id = $this->int('id');
-        $row = $this->db->select_one('deliveryer',"where id=$id and deleted_at is not null",'id,balance');
+        $row = $this->db->select_one('deliveryer',"where id=$id and deleted_at is not null and ".$this->agentWhere(),'id,balance');
         if(!$row){
             $this->fail('配送员不在回收站');
         }
@@ -175,6 +179,7 @@ class clr_deliveryer extends controller
             $this->fail('金额格式不正确');
         }
         $remark = $this->str('remark');
+        $this->mustOwn($this->ownDeliveryer($this->int('id')),'配送员不存在');
         $err = inClass('account')->adjust($this->db,'deliveryer',$this->int('id'),$amount,'后台调整'.($remark!==''?'：'.$remark:'').'（操作员 '.$this->admin()->username.'）');
         $err === '' ? $this->echo_json([],'已调整') : $this->fail($err);
     }
@@ -184,7 +189,7 @@ class clr_deliveryer extends controller
         $this->need('deliveryer/group');
         $this->data->active = 'deliveryer/group';
         $f = $this->filters(['kw']);
-        $where = isset($f['kw']) ? 'where g.name ilike '.$this->db->like($f['kw']) : '';
+        $where = 'where '.$this->agentWhere('g').(isset($f['kw']) ? ' and g.name ilike '.$this->db->like($f['kw']) : '');
         $this->data->list = $this->db->select_page('qd_deliveryer_group g',$where,
             'g.id,g.name,g.sort,(select count(*) from qd_deliveryer d where d.group_id=g.id and d.deleted_at is null) as num','order by g.sort desc,g.id');
         $this->data->f = $f;
@@ -201,7 +206,7 @@ class clr_deliveryer extends controller
         if($data['name'] === ''){
             $this->fail('请填写分组名称');
         }
-        $id ? $this->db->update('deliveryer_group',['id'=>$id],$data) : $this->db->insert('deliveryer_group',$data);
+        $id ? $this->db->update('deliveryer_group',['id'=>$id,'agent_id'=>$this->agentId()],$data) : $this->db->insert('deliveryer_group',$data + ['agent_id'=>$this->agentId()]);
         $this->echo_json([],'已保存');
     }
 
@@ -213,6 +218,7 @@ class clr_deliveryer extends controller
         $this->need('deliveryer/group');
         $this->mustPost();
         $id = $this->int('id');
+        $this->mustOwn((bool)$this->db->select_one('deliveryer_group',['id'=>$id,'agent_id'=>$this->agentId()],'id'),'分组不存在');
         $this->db->update('deliveryer',['group_id'=>$id],['group_id'=>0]);
         $this->db->delete('deliveryer_group',['id'=>$id]);
         $this->echo_json([],'已删除');
@@ -231,6 +237,7 @@ class clr_deliveryer extends controller
         $this->need('deliveryer/cash');
         $this->mustPost();
         //act：pass 已线下打款、reject 驳回、alipay 用支付宝转账打款
+        $this->mustOwn($this->ownCash('deliveryer',$this->int('id')),'提现申请不存在');
         if($this->str('act') === 'alipay'){
             $err = inClass('account')->payAlipay($this->db,'deliveryer',$this->int('id'));
             $err === '' ? $this->echo_json([],'已转账到对方支付宝') : $this->fail($err);
@@ -253,7 +260,7 @@ class clr_deliveryer extends controller
      */
     private function where(array $f): string
     {
-        $w = '';
+        $w = ' and '.$this->agentWhere('d');
         foreach (['work_status','is_audit','perm_takeout','perm_errand','perm_central'] as $k){
             if(isset($f[$k]) && in_array($f[$k],['0','1'],true)){
                 $w .= " and d.$k=".(int)$f[$k];
@@ -271,6 +278,6 @@ class clr_deliveryer extends controller
 
     private function groups(): array
     {
-        return $this->db->select('deliveryer_group','order by sort desc,id','id,name');
+        return $this->db->select('deliveryer_group','where '.$this->agentWhere().' order by sort desc,id','id,name');
     }
 }

@@ -10,7 +10,10 @@
                 <label><input type="radio" name="status" value="0" <?=($r->status ?? 1)==0?'checked':''?>> 禁用</label>
             </div>
         </div>
-        <?php foreach ($this->data->tree as $nav): ?>
+        <?php foreach ($this->data->tree as $nav):
+            //不是 1 号代理：只列本代理开放的权限，整组都不开放的不显示（多代理 2026-11-17）
+            $nav['items'] = array_values(array_filter($nav['items'],fn($i)=>$this->agentAllows($i['key'])));
+            if(!array_filter($nav['items'],fn($i)=>empty($i['public']) && !isset($i['perm'])))continue; ?>
             <div class="row"><span><?=h($nav['title'])?></span>
                 <div class="checks">
                     <?php $group = null; foreach ($nav['items'] as $item): if(!empty($item['public']) || isset($item['perm']))continue; ?>

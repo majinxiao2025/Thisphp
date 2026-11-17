@@ -419,8 +419,10 @@ class controller extends core
         }
         $this->startSession();
         $id = $_SESSION['admin_id'] ?? 0;
-        $row = $id ? $this->db->select_one('admin',['id'=>(int)$id],'id,role_id,realname,username,is_super,status') : null;
-        if(!$row || (int)$row->status !== 1){
+        //多代理（2026-11-17）：账号属于哪个代理（qd_admin.agent_id），代理被平台停用后它的账号都不能用
+        $row = $id ? ($this->db->rows('select m.id,m.role_id,m.realname,m.username,m.is_super,m.status,m.agent_id,a.status as agent_status,a.name as agent_name
+            from qd_admin m left join qd_agent a on a.id=m.agent_id where m.id='.(int)$id)[0] ?? null) : null;
+        if(!$row || (int)$row->status !== 1 || (int)$row->agent_status !== 1){
             unset($_SESSION['admin_id']);
             if($this->isAjax()){
                 http_response_code(401);
@@ -428,9 +430,11 @@ class controller extends core
             }
             $this->location('/login');
         }
+        $row->agent_id = (int)$row->agent_id;
         $row->perms = [];
         if((int)$row->is_super !== 1 && $row->role_id){
-            $role = $this->db->select_one('role',['id'=>(int)$row->role_id,'status'=>1],'perms');
+            //角色也按代理隔离，别的代理的角色不认
+            $role = $this->db->select_one('role',['id'=>(int)$row->role_id,'status'=>1,'agent_id'=>$row->agent_id],'perms');
             $row->perms = is_array($role) ? $role : [];
         }
         $this->data->admin = $admin = $row;
@@ -439,6 +443,7 @@ class controller extends core
 
     /**
      * 当前操作员是否有某个权限(权限 key 见 cls_menu)，超级管理员全部放行
+     * 不是 1 号代理的账号，全平台共用的页面（设置、小程序管理、大部分应用插件、监控）一律没有权限，见 agentAllows()
      * @param string $perm
      * @return bool
      * 2026-10-22
@@ -446,7 +451,135 @@ class controller extends core
     protected function can(string $perm): bool
     {
         $admin = $this->admin();
+        if(!$this->agentAllows($perm)){
+            return false;
+        }
         return (int)$admin->is_super === 1 || in_array($perm,$admin->perms,true);
+    }
+
+    /* ---------- 多代理数据隔离（2026-11-17） ----------
+       学校归属代理（qd_school.agent_id，平台总后台 admin.qindian.link 分配）；商户跟学校走，订单/评价/投诉/红包/菜品/打印机跟商户或学校走；
+       配送员、配送组、角色、商圈、操作员直接带 agent_id。1 号代理是平台自己运营的那个代理，全平台共用的设置只有它能改。
+       列表查询拼 schoolIds()/shopIds()/agentWhere()；按 id 改/看单条数据前必须先 ownShop()/ownOrder()/ownDeliveryer()，不是自己的按不存在处理。 */
+
+    //不是 1 号代理也能用的「应用」插件：都是按门店配置的，按本代理的门店过滤（clr_plugin）
+    public const AGENT_PLUGINS = ['plugin/printer','plugin/multi_fee','plugin/discount','plugin/business_time','plugin/auto_order'];
+
+    /**
+     * 当前账号所属代理
+     */
+    protected function agentId(): int
+    {
+        return (int)$this->admin()->agent_id;
+    }
+
+    /**
+     * 是不是 1 号代理（平台自营，能改全平台共用的设置）
+     */
+    protected function isMain(): bool
+    {
+        return $this->agentId() === 1;
+    }
+
+    /**
+     * 这个权限对当前代理开不开放：1 号代理全部开放；其它代理不开放全平台共用的页面
+     */
+    protected function agentAllows(string $perm): bool
+    {
+        if($this->isMain()){
+            return true;
+        }
+        if(str_starts_with($perm,'plugin/')){
+            return in_array($perm,self::AGENT_PLUGINS,true);
+        }
+        return !str_starts_with($perm,'setting/') && !str_starts_with($perm,'wxapp/') && $perm !== 'monitor';
+    }
+
+    /**
+     * 本代理学校 id 的子查询，用法："o.school_id in ".$this->schoolIds()
+     */
+    protected function schoolIds(): string
+    {
+        return '(select id from qd_school where agent_id='.$this->agentId().')';
+    }
+
+    /**
+     * 本代理商户（qd_shop.id = qd_store.id）的子查询，用法："x.store_id in ".$this->shopIds()
+     */
+    protected function shopIds(): string
+    {
+        return '(select id from qd_shop where school_id in '.$this->schoolIds().')';
+    }
+
+    /**
+     * 直接带 agent_id 的表（配送员、配送组、角色、商圈、操作员）的条件，$alias 是表别名（不带点）
+     */
+    protected function agentWhere(string $alias = ''): string
+    {
+        return ($alias !== '' ? $alias.'.' : '').'agent_id='.$this->agentId();
+    }
+
+    protected function ownShop(int $id): bool
+    {
+        return $id > 0 && $this->db->rows("select 1 as ok from qd_shop s join qd_school sc on sc.id=s.school_id where s.id=$id and sc.agent_id=".$this->agentId()) !== [];
+    }
+
+    /**
+     * 订单（别名 $alias）属于本代理的条件：按订单所在学校；没有学校的单（如跑腿）归 1 号代理
+     */
+    protected function orderScope(string $alias = 'o'): string
+    {
+        $c = "$alias.school_id in ".$this->schoolIds();
+        return $this->isMain() ? "($c or $alias.school_id is null)" : $c;
+    }
+
+    protected function ownOrder(int $id): bool
+    {
+        return $id > 0 && $this->db->rows("select 1 as ok from qd_order o where o.id=$id and ".$this->orderScope('o')) !== [];
+    }
+
+    protected function ownDeliveryer(int $id): bool
+    {
+        return $id > 0 && $this->db->rows("select 1 as ok from qd_deliveryer where id=$id and agent_id=".$this->agentId()) !== [];
+    }
+
+    protected function ownSchool(int $id): bool
+    {
+        return $id > 0 && $this->db->rows("select 1 as ok from qd_school where id=$id and agent_id=".$this->agentId()) !== [];
+    }
+
+    /**
+     * 账户（余额、提现、账户明细）主人 id 的子查询：商户=本代理的店，配送员=本代理的配送员，代理=自己
+     */
+    protected function ownerIds(string $type): string
+    {
+        return match($type){
+            'store'=>$this->shopIds(),
+            'deliveryer'=>'(select id from qd_deliveryer where agent_id='.$this->agentId().')',
+            'agent'=>'('.$this->agentId().')',
+            default=>'(0)',
+        };
+    }
+
+    /**
+     * 这条提现申请是不是本代理的（商户/配送员/代理自己）
+     */
+    protected function ownCash(string $type, int $id): bool
+    {
+        return $id > 0 && $this->db->rows('select 1 as ok from qd_cash where id='.$id.' and owner_type='.$this->db->quote($type).' and owner_id in '.$this->ownerIds($type)) !== [];
+    }
+
+    /**
+     * 不是自己代理的数据：页面 404，AJAX 返回「不存在」（不暴露别的代理有这条数据）
+     */
+    protected function mustOwn(bool $own, string $msg = '数据不存在'): void
+    {
+        if(!$own){
+            if(($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || $this->isAjax()){
+                $this->fail($msg);
+            }
+            $this->not404();
+        }
     }
 
     /**
@@ -573,7 +706,7 @@ class controller extends core
     protected function cashList(string $type, string $table, string $nameField): void
     {
         $f = $this->filters(['status','owner_id']);
-        $where = 'where c.owner_type='.$this->db->quote($type);
+        $where = 'where c.owner_type='.$this->db->quote($type).' and c.owner_id in '.$this->ownerIds($type);
         if(isset($f['status']) && in_array($f['status'],['0','1','2'],true)){
             $where .= ' and c.status='.(int)$f['status'];
         }
@@ -597,7 +730,7 @@ class controller extends core
     protected function logList(string $type, string $table, string $nameField): void
     {
         $f = $this->filters(['owner_id','start','end']);
-        $where = 'where l.owner_type='.$this->db->quote($type);
+        $where = 'where l.owner_type='.$this->db->quote($type).' and l.owner_id in '.$this->ownerIds($type);
         if(!empty($f['owner_id'])){
             $where .= ' and l.owner_id='.(int)$f['owner_id'];
         }

@@ -4,6 +4,8 @@
  * 数据：qd_shop(别名 s，顾客端看得到的店铺信息，金额单位分) + qd_store(别名 x，后台扩展表，id 与 qd_shop.id 相同)
  * 2026-10-22
  * update 2026-10-23 改为 qd_shop + qd_store 扩展表
+ * 多代理（2026-11-17）：只管本代理学校的商户——列表都走 storeWhere()、单条都走 row()，两处都限定 s.school_id in schoolIds()；
+ *   批量操作、商圈（qd_circle.agent_id）、商户后台账号、提现和账户明细另外限定
  */
 class clr_merchant extends controller
 {
@@ -124,8 +126,11 @@ class clr_merchant extends controller
         if($shop['name'] === ''){
             $this->fail('请填写门店名称');
         }
-        if(!$this->db->select_one('school',['id'=>$shop['school_id']],'id')){
+        if(!$this->ownSchool($shop['school_id'])){
             $this->fail('请选择所属学校');
+        }
+        if($ext['circle_id'] && !$this->db->select_one('circle',['id'=>$ext['circle_id'],'agent_id'=>$this->agentId()],'id')){
+            $this->fail('请选择商圈');
         }
         foreach (['open_time'=>'营业开始时间','close_time'=>'营业结束时间'] as $k=>$label){
             if(!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$shop[$k])){
@@ -202,7 +207,7 @@ class clr_merchant extends controller
         $this->need('merchant/list');
         $this->mustPost();
         $on = $this->int('on') ? 1 : 0;
-        $n = $this->db->update('shop',"where status<>$on and id in (select x.id from qd_store x where x.status=1 and x.deleted_at is null)",['status'=>$on]);
+        $n = $this->db->update('shop',"where status<>$on and school_id in ".$this->schoolIds()." and id in (select x.id from qd_store x where x.status=1 and x.deleted_at is null)",['status'=>$on]);
         $this->echo_json([],($on ? '已上架 ' : '已下架 ').(int)$n.' 个商户');
     }
 
@@ -213,7 +218,7 @@ class clr_merchant extends controller
     private function currentHours(): object
     {
         $rows = $this->db->rows("select to_char(s.open_time,'HH24:MI') as open,to_char(s.close_time,'HH24:MI') as close,count(*) as n
-            from qd_shop s join qd_store x on x.id=s.id where x.status=1 and x.deleted_at is null
+            from qd_shop s join qd_store x on x.id=s.id where x.status=1 and x.deleted_at is null and s.school_id in ".$this->schoolIds()."
             group by 1,2 order by n desc,1,2");
         $top = $rows[0] ?? null;
         $total = array_sum(array_map(fn($r)=>(int)$r->n,$rows));
@@ -239,7 +244,7 @@ class clr_merchant extends controller
         if($open === $close){
             $this->fail('开始和结束时间不能相同');
         }
-        $ids = 'select x.id from qd_store x where x.status=1 and x.deleted_at is null';
+        $ids = 'select x.id from qd_store x where x.status=1 and x.deleted_at is null and x.id in '.$this->shopIds();
         $this->db->query('BEGIN');
         $n = $this->db->update('shop',"where id in ($ids)",['open_time'=>$open,'close_time'=>$close]);
         $this->db->delete('business_time',"where store_id in ($ids)");
@@ -285,6 +290,7 @@ class clr_merchant extends controller
         $this->need('merchant/storage');
         $this->mustPost();
         $id = $this->int('id');
+        $this->mustOwn($this->ownShop($id),'商户不在回收站');
         $n = $this->db->update('store',"where id=$id and deleted_at is not null",['deleted_at'=>null]);
         if(!$n){
             $this->fail('商户不在回收站');
@@ -302,6 +308,7 @@ class clr_merchant extends controller
         $this->need('merchant/storage');
         $this->mustPost();
         $id = $this->int('id');
+        $this->mustOwn($this->ownShop($id),'商户不在回收站');
         $row = $this->db->select_one('store',"where id=$id and deleted_at is not null",'id,balance');
         if(!$row){
             $this->fail('商户不在回收站');
@@ -346,7 +353,7 @@ class clr_merchant extends controller
         $id = (int)get('id');
         $this->syncExt();
         $row = $this->db->rows('select s.id,s.name,round(s.delivery_fee/100.0,2) as delivery_fee,x.balance,x.delivery_mode,x.cash_fee_rate,x.cash_cycle_days,x.cash_min,x.deposit,x.is_split,x.split_account
-            from '.self::FROM." where s.id=$id and x.deleted_at is null")[0] ?? null;
+            from '.self::FROM." where s.id=$id and x.deleted_at is null and s.school_id in ".$this->schoolIds())[0] ?? null;
         if(!$row){
             $this->not404();
         }
@@ -390,6 +397,7 @@ class clr_merchant extends controller
             $this->fail('金额格式不正确');
         }
         $remark = $this->str('remark');
+        $this->mustOwn($this->ownShop($this->int('id')),'商户不存在');
         $err = inClass('account')->adjust($this->db,'store',$this->int('id'),$amount,'后台调整'.($remark!==''?'：'.$remark:'').'（操作员 '.$this->admin()->username.'）');
         $err === '' ? $this->echo_json([],'已调整') : $this->fail($err);
     }
@@ -398,7 +406,7 @@ class clr_merchant extends controller
     {
         $this->need('merchant/circle');
         $this->data->active = 'merchant/circle';
-        $this->data->list = $this->db->select_page('qd_circle c','',
+        $this->data->list = $this->db->select_page('qd_circle c','where '.$this->agentWhere('c'),
             'c.id,c.name,c.sort,(select count(*) from qd_store x where x.circle_id=c.id and x.deleted_at is null) as store_num','order by c.sort desc,c.id');
         $this->data->query = '';
         $this->page_view('商户商圈');
@@ -413,7 +421,7 @@ class clr_merchant extends controller
         if($data['name'] === ''){
             $this->fail('请填写商圈名称');
         }
-        $id ? $this->db->update('circle',['id'=>$id],$data) : $this->db->insert('circle',$data);
+        $id ? $this->db->update('circle',['id'=>$id,'agent_id'=>$this->agentId()],$data) : $this->db->insert('circle',$data + ['agent_id'=>$this->agentId()]);
         $this->echo_json([],'已保存');
     }
 
@@ -422,6 +430,7 @@ class clr_merchant extends controller
         $this->need('merchant/circle');
         $this->mustPost();
         $id = $this->int('id');
+        $this->mustOwn((bool)$this->db->select_one('circle',['id'=>$id,'agent_id'=>$this->agentId()],'id'),'商圈不存在');
         if($this->db->select_one('store',"where circle_id=$id and deleted_at is null",'id')){
             $this->fail('还有商户属于这个商圈，不能删除');
         }
@@ -494,6 +503,7 @@ class clr_merchant extends controller
         $this->need('merchant/cash');
         $this->mustPost();
         //act：pass 已线下打款、reject 驳回、alipay 用支付宝转账打款
+        $this->mustOwn($this->ownCash('store',$this->int('id')),'提现申请不存在');
         if($this->str('act') === 'alipay'){
             $err = inClass('account')->payAlipay($this->db,'store',$this->int('id'));
             $err === '' ? $this->echo_json([],'已转账到对方支付宝') : $this->fail($err);
@@ -560,7 +570,7 @@ class clr_merchant extends controller
         $this->need('merchant/user');
         $this->data->active = 'merchant/user';
         $f = $this->filters(['shop_id','kw']);
-        $where = 'where x.deleted_at is null';
+        $where = 'where x.deleted_at is null and s.school_id in '.$this->schoolIds();
         if(!empty($f['shop_id']) && ctype_digit($f['shop_id'])){
             $where .= ' and u.shop_id='.(int)$f['shop_id'];
         }
@@ -582,6 +592,9 @@ class clr_merchant extends controller
         $this->data->active = 'merchant/user';
         $id = (int)get('id');
         $row = $id ? $this->db->select_one('shop_user',['id'=>$id],'id,shop_id,phone,name,status') : null;
+        if($row && !$this->ownShop((int)$row->shop_id)){
+            $row = null;
+        }
         if($id && !$row){
             $this->not404();
         }
@@ -599,7 +612,8 @@ class clr_merchant extends controller
         $this->need('merchant/user');
         $this->mustPost();
         $id = $this->int('id');
-        if($id && !$this->db->select_one('shop_user',['id'=>$id],'id')){
+        $old = $id ? $this->db->select_one('shop_user',['id'=>$id],'shop_id') : null;
+        if($id && ($old === null || !$this->ownShop((int)$old))){
             $this->fail('账号不存在');
         }
         $data = [
@@ -640,6 +654,7 @@ class clr_merchant extends controller
         if($this->str('field') !== 'status'){
             $this->fail('字段错误');
         }
+        $this->mustOwn($this->ownShop((int)$this->db->select_one('shop_user',['id'=>$this->int('id')],'shop_id')),'账号不存在');
         $n = $this->db->update('shop_user',['id'=>$this->int('id')],['status'=>$this->int('value') ? 1 : 0,'updated_at'=>date('c')]);
         $n ? $this->echo_json([],'已保存') : $this->fail('账号不存在');
     }
@@ -649,7 +664,7 @@ class clr_merchant extends controller
      */
     private function shopOptions(): array
     {
-        return $this->db->rows('select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null order by s.sort,s.id');
+        return $this->db->rows('select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null and s.school_id in '.$this->schoolIds().' order by s.sort,s.id');
     }
 
     /**
@@ -665,7 +680,7 @@ class clr_merchant extends controller
                 s.full_reduce,s.pickup_allowed,s.pickup_on,s.book_tomorrow,
                 x.address,x.phone,x.circle_id,x.salesman,x.cate_main,x.cate_sub,x.tag,x.is_show,x.show_sales,x.is_recommend,x.is_top,x.is_brand,x.is_dinein,x.hot,
                 x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
-            from '.self::FROM." where s.id=$id and x.deleted_at is null")[0] ?? null;
+            from '.self::FROM." where s.id=$id and x.deleted_at is null and s.school_id in ".$this->schoolIds())[0] ?? null;
     }
 
     /**
@@ -757,7 +772,7 @@ class clr_merchant extends controller
      */
     private function storeWhere(array $f): string
     {
-        $w = '';
+        $w = ' and s.school_id in '.$this->schoolIds();
         if(isset($f['tag']) && in_array($f['tag'],$this->tags,true)){
             $w .= ' and x.tag='.$this->db->quote($f['tag']);
         }
@@ -783,11 +798,11 @@ class clr_merchant extends controller
 
     private function circles(): array
     {
-        return $this->db->select('circle','order by sort desc,id','id,name');
+        return $this->db->select('circle','where '.$this->agentWhere().' order by sort desc,id','id,name');
     }
 
     private function schools(): array
     {
-        return $this->db->select('school','order by sort,id','id,name');
+        return $this->db->select('school','where '.$this->agentWhere().' order by sort,id','id,name');
     }
 }

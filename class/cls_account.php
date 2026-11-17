@@ -13,6 +13,16 @@ class cls_account
     private array $owners = ['store'=>'qd_store','deliveryer'=>'qd_deliveryer','agent'=>'qd_agent'];
 
     /**
+     * 订单归哪个代理：订单所在学校的代理（qd_school.agent_id）；没有学校的单（跑腿等）归 1 号代理
+     * 多代理 2026-11-17；shop_admin、定时任务也走这里分账
+     */
+    public static function agentOfOrder(cls_postgresql $db, int $orderId): int
+    {
+        $id = (int)($db->rows("select sc.agent_id from qd_order o join qd_school sc on sc.id=o.school_id where o.id=$orderId")[0]->agent_id ?? 0);
+        return $id > 0 ? $id : 1;
+    }
+
+    /**
      * 顾客申请退款的时间（SQL 表达式，订单表别名 o）：qd_order 没有申请时间列，取 api clr_order::refund() 写的「顾客申请退款」日志，
      * 顾客每单只能申请一次（申请时要求 refund_status=0）。商户后台显示自动退款倒计时也用它
      */
@@ -237,7 +247,8 @@ class cls_account
             }
         }
         $remark = '订单 '.$o->order_no.' 完成入账';
-        $parts = [['store',(int)$o->shop_id,cls_order::yuan($o->store_income)],['agent',1,cls_order::yuan($o->agent_income)]];
+        //代理收入记到订单所在学校的代理名下（多代理 2026-11-17，以前固定 1 号）
+        $parts = [['store',(int)$o->shop_id,cls_order::yuan($o->store_income)],['agent',self::agentOfOrder($db,$orderId),cls_order::yuan($o->agent_income)]];
         if((int)$o->deliveryer_id > 0){
             $parts[] = ['deliveryer',(int)$o->deliveryer_id,cls_order::yuan($o->deliveryer_fee)];
         }
@@ -370,7 +381,7 @@ class cls_account
             return '退款金额不正确(应大于 0 且不超过实付金额)';
         }
         $who = $bearer === 'store' ? '商户' : '平台';
-        $ownerId = $bearer === 'store' ? (int)$o->shop_id : 1;
+        $ownerId = $bearer === 'store' ? (int)$o->shop_id : self::agentOfOrder($db,$orderId);
         $amount = cls_order::yuan($o->refund_amount);
         if($ownerId <= 0){
             $db->query('ROLLBACK');

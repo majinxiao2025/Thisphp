@@ -23,7 +23,7 @@ class clr_dish extends controller
         $shop = $this->shop((int)($f['shop_id'] ?? 0));
         $this->data->shops = $this->db->rows('select s.id,s.name,(select count(*) from qd_dish d where d.shop_id=s.id) as dish_num,
             (select count(*) from qd_dish d where d.shop_id=s.id and d.is_recommend=1) as recommend_num
-            from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null order by s.sort,s.id');
+            from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null and s.school_id in '.$this->schoolIds().' order by s.sort,s.id');
         $this->data->shop = $shop;
         $this->data->f = $f;
         $this->data->list = [];
@@ -55,7 +55,7 @@ class clr_dish extends controller
     public function edit()
     {
         $id = (int)get('id');
-        $row = $id ? $this->db->select_one('dish',['id'=>$id]) : null;
+        $row = $id ? $this->db->select_one('dish','where id='.$id.' and shop_id in '.$this->shopIds()) : null;
         if($id && !$row){
             $this->not404();
         }
@@ -73,7 +73,7 @@ class clr_dish extends controller
     {
         $this->mustPost();
         $id = $this->int('id');
-        $old = $id ? $this->db->select_one('dish',['id'=>$id],'id,shop_id') : null;
+        $old = $id ? $this->db->select_one('dish','where id='.$id.' and shop_id in '.$this->shopIds(),'id,shop_id') : null;
         if($id && !$old){
             $this->fail('菜品不存在');
         }
@@ -135,13 +135,13 @@ class clr_dish extends controller
         $field = $this->str('field');
         if($field === 'sold_out'){
             $value = $this->int('value') ? "(now() at time zone 'Asia/Shanghai')::date" : 'null';
-            $n = $this->db->update('dish','where id='.$this->int('id'),"sold_out_date=$value");
+            $n = $this->db->update('dish','where id='.$this->int('id').' and shop_id in '.$this->shopIds(),"sold_out_date=$value");
             $n ? $this->echo_json([],'已保存') : $this->fail('菜品不存在');
         }
         if(!in_array($field,['status','free_delivery','is_recommend'],true)){
             $this->fail('字段错误');
         }
-        $n = $this->db->update('dish',['id'=>$this->int('id')],[$field=>$this->int('value') ? 1 : 0]);
+        $n = $this->db->update('dish','where id='.$this->int('id').' and shop_id in '.$this->shopIds(),[$field=>$this->int('value') ? 1 : 0]);
         $n ? $this->echo_json([],'已保存') : $this->fail('菜品不存在');
     }
 
@@ -152,7 +152,7 @@ class clr_dish extends controller
     {
         $this->mustPost();
         $id = $this->int('id');
-        if(!$this->db->select_one('dish',['id'=>$id],'id')){
+        if(!$this->db->select_one('dish','where id='.$id.' and shop_id in '.$this->shopIds(),'id')){
             $this->fail('菜品不存在');
         }
         if($this->db->select_one('order_item',['dish_id'=>$id],'id')){
@@ -196,6 +196,9 @@ class clr_dish extends controller
     {
         $this->mustPost();
         $id = $this->int('id');
+        if(!$this->db->select_one('category','where id='.$id.' and shop_id in '.$this->shopIds(),'id')){
+            $this->fail('分类不存在');
+        }
         if($this->db->select_one('dish',['category_id'=>$id],'id')){
             $this->fail('分类下还有菜品，请先移走或删除菜品');
         }
@@ -245,7 +248,8 @@ class clr_dish extends controller
         if($id <= 0){
             return null;
         }
-        return $this->db->rows("select s.id,s.name,s.box_fee from qd_shop s left join qd_store x on x.id=s.id where s.id=$id and x.deleted_at is null")[0] ?? null;
+        //多代理（2026-11-17）：只认本代理学校的店
+        return $this->db->rows("select s.id,s.name,s.box_fee from qd_shop s left join qd_store x on x.id=s.id where s.id=$id and x.deleted_at is null and s.school_id in ".$this->schoolIds())[0] ?? null;
     }
 
     /**

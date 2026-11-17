@@ -1,7 +1,8 @@
 <?php
 /**
  * 权限管理 - 操作员
- * 超级管理员只能用 tools/create_admin.php 创建，这里只管按角色授权的操作员
+ * 超级管理员只能用 tools/create_admin.php 或平台总后台创建，这里只管按角色授权的操作员
+ * 多代理（2026-11-17）：只看得到、只能改本代理的操作员（qd_admin.agent_id），新建的归本代理，角色只能选本代理的
  * 2026-10-22
  */
 class clr_operator extends controller
@@ -15,7 +16,7 @@ class clr_operator extends controller
 
     public function index()
     {
-        $where = 'where 1=1';
+        $where = 'where '.$this->agentWhere('a');
         $status = get('status');
         if($status === '0' || $status === '1'){
             $where .= ' and a.status='.(int)$status;
@@ -38,13 +39,13 @@ class clr_operator extends controller
     public function edit()
     {
         $id = (int)get('id');
-        $row = $id ? $this->db->select_one('admin',['id'=>$id],'id,role_id,realname,mobile,username,status,is_super') : null;
+        $row = $id ? $this->db->select_one('admin',['id'=>$id,'agent_id'=>$this->agentId()],'id,role_id,realname,mobile,username,status,is_super') : null;
         if($id && !$row){
             $this->not404();
         }
         $this->guardSuper($row);
         $this->data->row = $row;
-        $this->data->roles = $this->db->select('role','where status=1 order by id','id,name');
+        $this->data->roles = $this->db->select('role','where status=1 and '.$this->agentWhere().' order by id','id,name');
         $this->page_view($row ? '编辑操作员' : '添加操作员');
     }
 
@@ -52,7 +53,7 @@ class clr_operator extends controller
     {
         $this->mustPost();
         $id = $this->int('id');
-        $row = $id ? $this->db->select_one('admin',['id'=>$id],'id,is_super') : null;
+        $row = $id ? $this->db->select_one('admin',['id'=>$id,'agent_id'=>$this->agentId()],'id,is_super') : null;
         if($id && !$row){
             $this->fail('操作员不存在');
         }
@@ -72,7 +73,7 @@ class clr_operator extends controller
             $this->fail('手机号格式不正确');
         }
         $isSuper = $row && (int)$row->is_super === 1;
-        if(!$isSuper && !$this->db->select_one('role',['id'=>$data['role_id']],'id')){
+        if(!$isSuper && !$this->db->select_one('role',['id'=>$data['role_id'],'agent_id'=>$this->agentId()],'id')){
             $this->fail('请选择角色');
         }
         if((!$id || $password !== '') && strlen($password) < 8){
@@ -93,6 +94,7 @@ class clr_operator extends controller
             if($isSuper)unset($data['role_id']);
             $this->db->update('admin',['id'=>$id],$data);
         }else{
+            $data['agent_id'] = $this->agentId();
             $this->db->insert('admin',$data);
         }
         $this->echo_json(['url'=>'/operator'],'已保存');
@@ -105,7 +107,7 @@ class clr_operator extends controller
         if($id === (int)$this->admin()->id){
             $this->fail('不能删除自己');
         }
-        $row = $this->db->select_one('admin',['id'=>$id],'id,is_super');
+        $row = $this->db->select_one('admin',['id'=>$id,'agent_id'=>$this->agentId()],'id,is_super');
         if(!$row){
             $this->fail('操作员不存在');
         }

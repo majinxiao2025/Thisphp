@@ -53,7 +53,8 @@ class clr_monitor extends controller
     private function superOnly(): void
     {
         $admin = $this->admin();
-        if((int)$admin->is_super !== 1){
+        //全平台的数据和服务器状态，只给 1 号代理的超级管理员看（平台总后台另有一份）
+        if((int)$admin->is_super !== 1 || !$this->isMain()){
             http_response_code(403);
             if($this->isAjax()){
                 $this->fail('没有权限');

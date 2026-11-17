@@ -2,6 +2,7 @@
 /**
  * 数据统计：订单统计 / 支付方式统计 / 配送统计
  * 口径：营业额、收入类按"已完成(status=4)"订单统计，时间按下单时间；qd_order 金额单位分，SQL 里换算成元
+ * 多代理（2026-11-17）：range() 返回的 where 已带本代理范围（订单按学校）；访问、顾客、配送员另外限定
  * 2026-10-22
  */
 class clr_stat extends controller
@@ -85,7 +86,7 @@ class clr_stat extends controller
                 round(sum(extract(epoch from seg.e - seg.s))/3600.0,2) as hours
             from seg left join qd_deliveryer r on r.id=seg.d group by seg.d,r.realname order by orders desc");
         $this->data->riders = $riders;
-        $this->data->schools = $this->db->select('school','order by sort,id','id,name');
+        $this->data->schools = $this->db->select('school','where '.$this->agentWhere().' order by sort,id','id,name');
         $this->data->dayCount = $days;
         $this->data->f = $f;
         $this->page_view('经营指标');
@@ -104,7 +105,7 @@ class clr_stat extends controller
         [$where,$f] = $this->range(['school_id'],'o.paid_at','7');
         $start = $this->db->quote($f['start']);
         $end = $this->db->quote($f['end']);
-        $vWhere = "where v.created_at >= $start and v.created_at < $end::date + 1 and v.user_id>0";
+        $vWhere = "where v.created_at >= $start and v.created_at < $end::date + 1 and v.user_id>0 and v.school_id in ".$this->schoolIds();
         if(!empty($f['school_id']) && ctype_digit($f['school_id'])){
             $where .= ' and o.school_id='.(int)$f['school_id'];
             $vWhere .= ' and v.school_id='.(int)$f['school_id'];
@@ -113,14 +114,18 @@ class clr_stat extends controller
         $base = "from qd_order o $where and $valid";
         // 每个顾客第一次有效下单的时间（不分学校）
         $first = "(select p.user_id,min(p.paid_at) as first_at from qd_order p where p.paid_at is not null and p.status<>9 group by p.user_id)";
+        //本代理的顾客：在本代理学校下过单或有收货地址的（用户表不记学校）
+        //1 号代理还包括没下过单、没填地址、分不出学校的顾客（和以前的口径一样）
+        $mine = $this->isMain() ? '(select id from qd_user)'
+            : '(select o2.user_id from qd_order o2 where o2.school_id in '.$this->schoolIds().' union select a2.user_id from qd_address a2 where a2.school_id in '.$this->schoolIds().')';
 
         $this->data->total = $this->db->rows("select count(*) as orders,coalesce(sum(o.pay_total),0) as gmv,
             count(distinct o.user_id) as buyers,
             count(distinct o.user_id) filter (where fi.first_at >= $start) as new_buyers
             from qd_order o left join $first fi on fi.user_id=o.user_id $where and $valid")[0] ?? null;
-        $this->data->all = $this->db->rows("select (select count(*) from qd_user) as users,
-            (select count(distinct user_id) from qd_order where paid_at is not null and status<>9) as ordered,
-            (select count(*) from qd_user u where u.created_at >= $start and u.created_at < $end::date + 1) as registered,
+        $this->data->all = $this->db->rows("select (select count(*) from qd_user where id in $mine) as users,
+            (select count(distinct user_id) from qd_order where paid_at is not null and status<>9 and school_id in ".$this->schoolIds().") as ordered,
+            (select count(*) from qd_user u where u.created_at >= $start and u.created_at < $end::date + 1 and u.id in $mine) as registered,
             (select count(distinct v.user_id) from qd_visit v $vWhere) as visitors")[0] ?? null;
         // 下单次数分布
         $this->data->freq = $this->db->rows("select case when n=1 then '1 单' when n=2 then '2 单' when n<=5 then '3-5 单'
@@ -145,7 +150,7 @@ class clr_stat extends controller
             count(distinct o.user_id) filter (where fi.first_at::date = o.paid_at::date) as new_buyers
             from qd_order o left join $first fi on fi.user_id=o.user_id $where and $valid group by 1"));
         $merge($this->db->rows("select u.created_at::date as day,count(*) as registered from qd_user u
-            where u.created_at >= $start and u.created_at < $end::date + 1 group by 1"));
+            where u.created_at >= $start and u.created_at < $end::date + 1 and u.id in $mine group by 1"));
         $merge($this->db->rows("select v.created_at::date as day,count(distinct v.user_id) as visitors from qd_visit v $vWhere group by 1"));
         $this->data->days = array_values($days);
 
@@ -156,7 +161,7 @@ class clr_stat extends controller
             (array_agg(o.contact_phone order by o.paid_at desc))[1] as contact_phone
             from qd_order o left join qd_user u on u.id=o.user_id $where and $valid
             group by o.user_id,u.nickname,u.avatar order by amount desc,orders desc limit 50");
-        $this->data->schools = $this->db->select('school','order by sort,id','id,name');
+        $this->data->schools = $this->db->select('school','where '.$this->agentWhere().' order by sort,id','id,name');
         $this->data->f = $f;
         $this->page_view('顾客统计');
     }
@@ -186,7 +191,7 @@ class clr_stat extends controller
         if(!empty($f['deliveryer_id']) && ctype_digit($f['deliveryer_id'])){
             $where .= ' and o.deliveryer_id='.(int)$f['deliveryer_id'];
         }
-        $agent = $this->db->select_one('agent',['id'=>1],'pickup_timeout,deliver_timeout');
+        $agent = $this->db->select_one('agent',['id'=>$this->agentId()],'pickup_timeout,deliver_timeout');
         $pick = (int)($agent->pickup_timeout ?? 30);
         $deliver = (int)($agent->deliver_timeout ?? 50);
         $cols = "count(*) as total,
@@ -196,7 +201,7 @@ class clr_stat extends controller
         $this->data->total = $this->db->rows("select $cols from qd_order o $where")[0] ?? null;
         $this->data->rank = $this->db->rows("select d.realname,o.deliveryer_id,$cols from qd_order o left join qd_deliveryer d on d.id=o.deliveryer_id
             $where group by o.deliveryer_id,d.realname order by total desc limit 100");
-        $this->data->deliveryers = $this->db->select('deliveryer','where deleted_at is null order by id','id,realname');
+        $this->data->deliveryers = $this->db->select('deliveryer','where deleted_at is null and '.$this->agentWhere().' order by id','id,realname');
         $this->data->pick = $pick;
         $this->data->deliver = $deliver;
         $this->data->f = $f;
@@ -212,7 +217,7 @@ class clr_stat extends controller
         if($pick < 1 || $pick > 600 || $deliver < 1 || $deliver > 600){
             $this->fail('超时时间应在 1-600 分钟之间');
         }
-        $this->db->update('agent',['id'=>1],['pickup_timeout'=>$pick,'deliver_timeout'=>$deliver]);
+        $this->db->update('agent',['id'=>$this->agentId()],['pickup_timeout'=>$pick,'deliver_timeout'=>$deliver]);
         $this->echo_json([],'已保存');
     }
 
@@ -238,7 +243,8 @@ class clr_stat extends controller
         $f['range'] = $range;
         $f['start'] = $start;
         $f['end'] = $end;
-        $where = "where $col >= ".$this->db->quote($start)." and $col < ".$this->db->quote($end).'::date + 1';
+        $where = "where $col >= ".$this->db->quote($start)." and $col < ".$this->db->quote($end).'::date + 1'
+            .' and '.$this->orderScope(str_starts_with($col,'o.') ? 'o' : 'qd_order');
         return [$where,$f];
     }
 }

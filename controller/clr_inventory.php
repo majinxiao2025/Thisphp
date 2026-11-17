@@ -22,7 +22,8 @@ class clr_inventory extends controller
         $this->need('plugin/inventory');
         $this->data->active = 'plugin/inventory';
         $f = $this->filters(['kw','store_id','zero']);
-        $where = 'where 1=1';
+        //多代理（2026-11-17）：只看本代理门店的商品
+        $where = 'where g.store_id in '.$this->shopIds();
         if(!empty($f['store_id']) && ctype_digit($f['store_id'])){
             $where .= ' and g.store_id='.(int)$f['store_id'];
         }
@@ -47,12 +48,12 @@ class clr_inventory extends controller
         $this->need('plugin/inventory');
         $this->data->active = 'plugin/inventory';
         $id = (int)get('id');
-        $row = $id ? $this->db->select_one('goods',['id'=>$id]) : null;
+        $row = $id ? $this->db->select_one('goods','where id='.$id.' and store_id in '.$this->shopIds()) : null;
         if($id && !$row){
             $this->not404();
         }
         $this->data->row = $row;
-        $this->data->stores = $this->db->select('shop','order by id desc','id,name');
+        $this->data->stores = $this->db->select('shop','where school_id in '.$this->schoolIds().' order by id desc','id,name');
         $this->page_view($row ? '编辑商品' : '添加商品');
     }
 
@@ -61,7 +62,7 @@ class clr_inventory extends controller
         $this->need('plugin/inventory');
         $this->mustPost();
         $id = $this->int('id');
-        if($id && !$this->db->select_one('goods',['id'=>$id],'id')){
+        if($id && !$this->db->select_one('goods','where id='.$id.' and store_id in '.$this->shopIds(),'id')){
             $this->fail('商品不存在');
         }
         $data = [
@@ -76,7 +77,7 @@ class clr_inventory extends controller
         if($data['title'] === ''){
             $this->fail('请填写商品名称');
         }
-        if(!$this->db->select_one('shop',['id'=>$data['store_id']],'id')){
+        if(!$this->ownShop($data['store_id'])){
             $this->fail('请选择门店');
         }
         //库存不在这里改，走入库/出库
@@ -92,6 +93,7 @@ class clr_inventory extends controller
         $this->need('plugin/inventory');
         $this->mustPost();
         $id = $this->int('id');
+        $this->mustOwn((bool)$this->db->select_one('goods','where id='.$id.' and store_id in '.$this->shopIds(),'id'),'商品不存在');
         $stock = $this->db->select_one('goods',['id'=>$id],'stock');
         if($stock === null){
             $this->fail('商品不存在');
@@ -112,6 +114,7 @@ class clr_inventory extends controller
         $this->need('plugin/inventory');
         $this->mustPost();
         $id = $this->int('goods_id');
+        $this->mustOwn((bool)$this->db->select_one('goods','where id='.$id.' and store_id in '.$this->shopIds(),'id'),'商品不存在');
         $type = $this->str('type',10);
         $num = $this->int('num');
         $remark = $this->str('remark');
@@ -154,7 +157,7 @@ class clr_inventory extends controller
         $this->need('plugin/stock_log');
         $this->data->active = 'plugin/stock_log';
         $f = $this->filters(['type','goods_id','start','end']);
-        $where = 'where 1=1';
+        $where = 'where g.store_id in '.$this->shopIds();
         if(isset($f['type']) && isset($this->types[$f['type']])){
             $where .= ' and l.type='.$this->db->quote($f['type']);
         }

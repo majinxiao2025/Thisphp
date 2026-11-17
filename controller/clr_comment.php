@@ -18,7 +18,8 @@ class clr_comment extends controller
     public function index()
     {
         $f = $this->filters(['status','score','replied','store_id','start','end']);
-        $where = 'where 1=1';
+        //多代理（2026-11-17）：只看本代理商户的评价
+        $where = 'where c.store_id in '.$this->shopIds();
         if(isset($f['status']) && ctype_digit($f['status']) && isset($this->statusText[(int)$f['status']])){
             $where .= ' and c.status='.(int)$f['status'];
         }
@@ -58,7 +59,7 @@ class clr_comment extends controller
         if($reply === ''){
             $this->fail('请填写回复内容');
         }
-        $n = $this->db->update('comment',['id'=>$this->int('id')],['reply'=>$reply,'replied_at'=>date('c')]);
+        $n = $this->db->update('comment','where id='.$this->int('id').' and store_id in '.$this->shopIds(),['reply'=>$reply,'replied_at'=>date('c')]);
         $n ? $this->echo_json([],'已回复') : $this->fail('评价不存在');
     }
 
@@ -72,7 +73,7 @@ class clr_comment extends controller
         if(!in_array($status,[1,2],true)){
             $this->fail('状态错误');
         }
-        $n = $this->db->update('comment',['id'=>$this->int('id')],['status'=>$status]);
+        $n = $this->db->update('comment','where id='.$this->int('id').' and store_id in '.$this->shopIds(),['status'=>$status]);
         $n ? $this->echo_json([],'已更新') : $this->fail('评价不存在');
     }
 }

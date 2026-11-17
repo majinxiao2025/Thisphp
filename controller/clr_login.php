@@ -45,6 +45,10 @@ class clr_login extends controller
         if((int)$row->status !== 1){
             $this->fail('账号已被禁用');
         }
+        //代理被平台停用后，它的账号都不能登录（多代理 2026-11-17）
+        if((int)$this->db->select_one('agent',['id'=>(int)($this->db->select_one('admin',['id'=>(int)$row->id],'agent_id') ?? 0)],'status') !== 1){
+            $this->fail('所属代理已停用，请联系平台');
+        }
         session_regenerate_id(true);
         $_SESSION['admin_id'] = (int)$row->id;
         $this->db->update('admin',['id'=>(int)$row->id],['last_login_at'=>date('c'),'last_login_ip'=>(string)$this->getIp()]);

@@ -19,7 +19,8 @@ class clr_complaint extends controller
     public function index()
     {
         $f = $this->filters(['status','target']);
-        $where = 'where 1=1';
+        //多代理（2026-11-17）：投诉的店或订单属于本代理
+        $where = 'where (c.shop_id in '.$this->shopIds().' or c.order_id in (select o2.id from qd_order o2 where '.$this->orderScope('o2').'))';
         if(isset($f['status']) && in_array($f['status'],['0','1'],true)){
             $where .= ' and c.status='.(int)$f['status'];
         }
@@ -32,7 +33,7 @@ class clr_complaint extends controller
                 ."to_char(c.handled_at,'YYYY-MM-DD HH24:MI') as handled_text",'order by c.status,c.id desc',20);
         $this->data->f = $f;
         $this->data->query = http_build_query($f);
-        $this->data->pending = (int)$this->db->select_count('complaint','where status=0');
+        $this->data->pending = (int)$this->db->select_count('complaint c','where c.status=0 and (c.shop_id in '.$this->shopIds().' or c.order_id in (select o2.id from qd_order o2 where '.$this->orderScope('o2').'))');
         $this->page_view('顾客投诉');
     }
 
@@ -46,7 +47,7 @@ class clr_complaint extends controller
         if($reply === ''){
             $this->fail('请填写处理结果');
         }
-        $n = $this->db->update('complaint',['id'=>$this->int('id')],
+        $n = $this->db->update('complaint','where id='.$this->int('id').' and id in (select c.id from qd_complaint c where (c.shop_id in '.$this->shopIds().' or c.order_id in (select o2.id from qd_order o2 where '.$this->orderScope('o2').')))',
             ['status'=>1,'reply'=>$reply,'handled_by'=>mb_substr($this->admin()->username,0,50),'handled_at'=>date('c')]);
         $n ? $this->echo_json([],'已处理') : $this->fail('投诉不存在');
     }

@@ -122,3 +122,12 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 退款申请超时自动退款（2026-11-16）：顾客申请退款后商家超过「订单相关设置 → refund_auto_agree」分钟（默认 10，0 关闭）没同意也没拒绝的，`tools/cron_auto_finish.php`（服务器每分钟跑）调 `cls_account::autoRefund()` 按申请金额自动同意并微信原路退款（未分账的锁行后退款改状态，整单退同时取消；已分账的走 `refundSettled()` 由商户承担）。只处理 `refund_reason` 以「顾客申请：」开头的微信支付订单；申请时间取 `qd_order_log` 里「顾客申请退款」日志（`cls_account::REFUND_APPLY_AT`）。商户后台首页、订单列表、订单详情显示倒计时，商户 App 1.0.2 的退款语音和通知也提示 10 分钟。
 - 餐盒费「几份内只收一份」（2026-11-16，`sql/batch33_box_free_count.sql`，`qd_shop.box_free_count`=N，0/1 不启用）：一单收餐盒费的菜按份数数，前 N 份合起来只收一份（最便宜的 N 份为一组，按组里最贵的收一次），超出的每份照收。计算在 api `clr_order::create()` 和小程序 `utils/util.js` 的 `boxFeeOf()`，两边要一致；总后台商户编辑、商户后台店铺设置都能改。api 查商家会读这个列，上线要先跑 SQL 再传 api。一单多餐费的叠加配送费跟着餐盒费走（2026-11-16 起不再按起始叠加费的单价数）：收了几份餐盒费（`cls_qindian::boxCharges()` / 小程序 `boxChargesOf()` 的份数，合并的算一份、0 元餐盒费不算），第 2 份起每份加叠加费；没有餐盒费不叠加。
 - 套餐内容（2026-11-16，`sql/batch34_dish_combo.sql`、`batch35_combo_items.sql`）：`qd_dish.combo` 存 JSON 文本 `[{"name":"可乐","count":1}]`（空串=不是套餐），总后台/商户后台菜品编辑用 `dish-combo.js`（两边各一份相同的）一行一样「名称+数量」；下单时快照到 `qd_order_item.combo`；读写一律经 `cls_order::comboItems()/comboJson()/comboText()`（api 是 `cls_qindian::comboItems()`），也认最早的逗号写法。小票（api `cls_printer::ticket()`）在菜名下面一样一行竖着印「· 名称 x数量」（数量 × 套餐份数），商户后台订单列表/详情、总后台订单详情显示，订单接口 items 返回 `combo` 数组。
+
+## 多代理数据隔离（2026-11-17，平台总后台 ../platform 管代理）
+
+- 本后台现在是「代理后台」：每个账号属于一个代理（`qd_admin.agent_id`），代理被平台停用（`qd_agent.status=0`）后它的账号不能登录（`controller::admin()`、`clr_login`）。
+- 归属：学校 `qd_school.agent_id`（平台总后台「学校归属」里分配）；商户跟学校（`qd_shop.school_id`），订单跟学校（`qd_order.school_id`，没有学校的跑腿单归 1 号代理），评价/投诉/红包/菜品/打印机/库存跟商户；配送员、配送组、角色、商圈直接带 `agent_id`（`platform/sql/batch2_isolation.sql`）。
+- **写新查询必须加范围**：列表拼 `$this->schoolIds()` / `shopIds()` / `orderScope('o')` / `agentWhere('别名')`；按 id 改或看单条前先 `ownShop()/ownOrder()/ownDeliveryer()/ownSchool()/ownCash()`，不是自己的用 `mustOwn()` 当不存在处理（不能只靠列表里看不到）。新建带 `agent_id` 的记录要写 `agent_id=$this->agentId()`。
+- 1 号代理（`isMain()`）是平台自营的，全平台共用的页面只对它开放：设置、小程序管理、监控大屏、按门店配置以外的应用插件（`controller::agentAllows()`、`AGENT_PLUGINS`）；`can()` 已经套了这层，角色授权页也只列开放的权限。
+- 分账：代理收入记到订单所在学校的代理（`cls_account::agentOfOrder()`），已分账订单「平台承担」的退款也扣那个代理。代理提现：1 号代理的超级管理员能在这里处理自己的；其它代理的在平台总后台「代理 → 代理提现」审核。
+- 配送端（../delivery）：配送员只看得到、只抢得到自己代理学校的订单（`clr_order::scope()`），自动接单只分给同一代理的配送员，WebSocket 的「新单可抢」只推给同一代理的配送员。

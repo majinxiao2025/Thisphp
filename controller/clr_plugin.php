@@ -32,7 +32,7 @@ class clr_plugin extends controller
         [$r,$res] = $this->resource(is_string(get('r')) ? get('r') : '');
         $this->data->active = "plugin/$r";
         $f = $this->filters(array_merge(['kw'],$res['filters'] ?? []));
-        $where = 'where 1=1';
+        $where = 'where 1=1'.$this->rowScope($res);
         $fields = array_column($res['fields'],null,'key');
         //ref 字段做筛选时(如打印机按所属商户)，下拉选项和合法值都取关联表
         foreach ($res['filters'] ?? [] as $k){
@@ -68,7 +68,7 @@ class clr_plugin extends controller
         }
         $this->data->active = "plugin/$r";
         $id = (int)get('id');
-        $row = $id ? $this->db->select_one($res['table'],['id'=>$id]) : null;
+        $row = $id ? $this->db->select_one($res['table'],'where id='.$id.$this->rowScope($res)) : null;
         if($id && !$row){
             $this->not404();
         }
@@ -96,7 +96,7 @@ class clr_plugin extends controller
             $this->fail('只读数据不能修改');
         }
         $id = $this->int('id');
-        if($id && !$this->db->select_one($res['table'],['id'=>$id],'id')){
+        if($id && !$this->db->select_one($res['table'],'where id='.$id.$this->rowScope($res),'id')){
             $this->fail('记录不存在');
         }
         [$values,$err] = inClass('setting')->clean($res['fields'],$_POST);
@@ -136,7 +136,7 @@ class clr_plugin extends controller
         if(!empty($res['tree']) && $this->db->select_one($res['table'],['parent_id'=>$id],'id')){
             $this->fail('请先删除下级');
         }
-        $n = $this->db->delete($res['table'],['id'=>$id]);
+        $n = $this->db->delete($res['table'],'where id='.$id.$this->rowScope($res));
         $n ? $this->echo_json([],'已删除') : $this->fail('记录不存在');
     }
 
@@ -179,6 +179,20 @@ class clr_plugin extends controller
     }
 
     /**
+     * 多代理（2026-11-17）：按门店配置的插件（有 store_id 字段关联商户）只看得到、只能改本代理门店的记录；
+     * 其它插件是全平台共用的，只有 1 号代理能进（controller::agentAllows()），不加条件
+     */
+    private function rowScope(array $res): string
+    {
+        foreach ($res['fields'] as $f){
+            if($f['key'] === 'store_id' && ($f['ref'] ?? '') === 'shop'){
+                return ' and store_id in '.$this->shopIds();
+            }
+        }
+        return '';
+    }
+
+    /**
      * ref 字段显示用的列：配送员用 realname，声明了 ref_label 的用它，其余用 name
      */
     private function refLabel(array $f): string
@@ -191,7 +205,12 @@ class clr_plugin extends controller
      */
     private function refWhere(array $f, int $selfId): string
     {
-        $w = $f['ref'] === 'deliveryer' ? 'deleted_at is null' : '1=1';
+        //关联的商户、配送员只能选本代理的（多代理 2026-11-17）
+        $w = match($f['ref']){
+            'deliveryer'=>'deleted_at is null and '.$this->agentWhere(),
+            'shop'=>'school_id in '.$this->schoolIds(),
+            default=>'1=1',
+        };
         if(!empty($f['ref_top'])){
             $w .= " and parent_id=0 and id<>$selfId";
         }

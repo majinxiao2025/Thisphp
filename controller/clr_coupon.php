@@ -25,7 +25,8 @@ class clr_coupon extends controller
     public function index()
     {
         $f = $this->filters(['shop_id','type','status']);
-        $where = 'where 1=1';
+        //多代理（2026-11-17）：只管本代理商户的红包
+        $where = 'where c.shop_id in '.$this->shopIds();
         if(!empty($f['shop_id']) && ctype_digit($f['shop_id'])){
             $where .= ' and c.shop_id='.(int)$f['shop_id'];
         }
@@ -47,7 +48,7 @@ class clr_coupon extends controller
     public function edit()
     {
         $id = (int)get('id');
-        $row = $id ? $this->db->rows("select *,to_char(start_at,'YYYY-MM-DD\"T\"HH24:MI') as start_local,to_char(end_at,'YYYY-MM-DD\"T\"HH24:MI') as end_local from qd_coupon where id=$id")[0] ?? null : null;
+        $row = $id ? $this->db->rows("select *,to_char(start_at,'YYYY-MM-DD\"T\"HH24:MI') as start_local,to_char(end_at,'YYYY-MM-DD\"T\"HH24:MI') as end_local from qd_coupon where id=$id and shop_id in ".$this->shopIds())[0] ?? null : null;
         if($id && !$row){
             $this->not404();
         }
@@ -63,7 +64,7 @@ class clr_coupon extends controller
     {
         $this->mustPost();
         $id = $this->int('id');
-        if($id && !$this->db->select_one('coupon',['id'=>$id],'id')){
+        if($id && !$this->db->select_one('coupon','where id='.$id.' and shop_id in '.$this->shopIds(),'id')){
             $this->fail('红包不存在');
         }
         $data = [
@@ -82,7 +83,7 @@ class clr_coupon extends controller
         if(!isset(self::TYPES[$data['type']])){
             $this->fail('请选择发放方式');
         }
-        if(!$this->db->rows('select s.id from qd_shop s left join qd_store x on x.id=s.id where s.id='.$data['shop_id'].' and x.deleted_at is null')){
+        if(!$this->db->rows('select s.id from qd_shop s left join qd_store x on x.id=s.id where s.id='.$data['shop_id'].' and x.deleted_at is null and s.school_id in '.$this->schoolIds())){
             $this->fail('请选择店铺');
         }
         if($data['name'] === ''){
@@ -111,7 +112,7 @@ class clr_coupon extends controller
     public function toggle()
     {
         $this->mustPost();
-        $n = $this->db->update('coupon',['id'=>$this->int('id')],['status'=>$this->int('value') ? 1 : 0]);
+        $n = $this->db->update('coupon','where id='.$this->int('id').' and shop_id in '.$this->shopIds(),['status'=>$this->int('value') ? 1 : 0]);
         $n ? $this->echo_json([],'已保存') : $this->fail('红包不存在');
     }
 
@@ -123,7 +124,7 @@ class clr_coupon extends controller
     {
         $this->mustPost();
         $id = $this->int('id');
-        $coupon = $this->db->select_one('coupon',['id'=>$id],'id,name');
+        $coupon = $this->db->select_one('coupon','where id='.$id.' and shop_id in '.$this->shopIds(),'id,name');
         if(!$coupon){
             $this->fail('红包不存在');
         }
@@ -158,7 +159,7 @@ class clr_coupon extends controller
     public function records()
     {
         $id = (int)get('id');
-        $coupon = $this->db->rows("select c.*,s.name as shop_name from qd_coupon c left join qd_shop s on s.id=c.shop_id where c.id=$id")[0] ?? null;
+        $coupon = $this->db->rows("select c.*,s.name as shop_name from qd_coupon c left join qd_shop s on s.id=c.shop_id where c.id=$id and c.shop_id in ".$this->shopIds())[0] ?? null;
         if(!$coupon){
             $this->not404();
         }
@@ -215,6 +216,6 @@ class clr_coupon extends controller
      */
     private function shops(): array
     {
-        return $this->db->rows('select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null order by s.sort,s.id');
+        return $this->db->rows('select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null and s.school_id in '.$this->schoolIds().' order by s.sort,s.id');
     }
 }
