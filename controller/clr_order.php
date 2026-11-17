@@ -71,6 +71,10 @@ class clr_order extends controller
             $this->echo_error('请求方式错误',405);
         }
         $uid = $this->requireUid();
+        //平台总后台封禁的顾客不能下单（qd_user.status=0，见 platform/sql/batch1_platform.sql）2026-11-17
+        if((string)$this->db->select_one('user',['id'=>$uid],'status') === '0'){
+            $this->echo_error('账号已被限制下单，如有疑问请联系客服',403);
+        }
         $input = json();
         if(!is_object($input)){
             $this->echo_error('参数错误');
