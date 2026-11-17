@@ -76,11 +76,7 @@ class cls_menu
             ]],
             //应用插件的菜单在 cls_plugin::menu() 里维护
             ['title'=>'应用','items'=>inClass('plugin')->menu()],
-            ['title'=>'小程序管理','items'=>[
-                ['key'=>'wxapp/start1','title'=>'启动页1','url'=>'/wxapp'],
-                ['key'=>'wxapp/start2','title'=>'启动页2','url'=>'/wxapp/start2'],
-                ['key'=>'wxapp/service','title'=>'客服设置','url'=>'/wxapp/service'],
-            ]],
+            //小程序管理（启动页、客服设置）和监控大屏 2026-11-17 迁到平台总后台 admin.qindian.link
             ['title'=>'设置','items'=>[
                 //public：登录即可访问，不参与角色授权
                 ['key'=>'setting/account','title'=>'账号设置','url'=>'/setting','public'=>true],

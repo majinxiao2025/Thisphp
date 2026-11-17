@@ -131,3 +131,5 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 1 号代理（`isMain()`）是平台自营的，全平台共用的页面只对它开放：设置、小程序管理、监控大屏、按门店配置以外的应用插件（`controller::agentAllows()`、`AGENT_PLUGINS`）；`can()` 已经套了这层，角色授权页也只列开放的权限。
 - 分账：代理收入记到订单所在学校的代理（`cls_account::agentOfOrder()`），已分账订单「平台承担」的退款也扣那个代理。代理提现：1 号代理的超级管理员能在这里处理自己的；其它代理的在平台总后台「代理 → 代理提现」审核。
 - 配送端（../delivery）：配送员只看得到、只抢得到自己代理学校的订单（`clr_order::scope()`），自动接单只分给同一代理的配送员，WebSocket 的「新单可抢」只推给同一代理的配送员。
+- 2026-11-17：「小程序管理」（启动页 1/2、客服设置）和监控大屏迁到平台总后台（`../platform`），本后台已删除 `clr_wxapp`、`clr_monitor`。设置字段声明仍在本项目 `cls_setting::pages()`，平台总后台直接 require 它。
+- 平台骑手：`qd_deliveryer.agent_id=0` 的是平台总后台加的骑手，不属于任何代理，本后台看不到（`agentWhere()` 自然排除），配送范围按住址距离（见 `platform/CLAUDE.md`）。
