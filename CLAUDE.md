@@ -96,3 +96,4 @@ php -l path/to/file.php
 - 商户 App 推送凭证 `u账号id.过期.签名`（`signPush()`，签名带密码指纹），配送端 `tools/ws_server.php` 按账号状态和密码核对；密钥 `pushSecret()` 读配送端 config。
 - 登录页在商户 App 里显示 App 版本号（`QindianApp.version()`）。
 - 已出餐（2026-11-18，`global_admin/sql/batch37_meal_ready.sql` 的 `qd_order.meal_ready_at`）：已接单、配送员没取餐的外卖单，订单列表/详情有「已出餐」按钮（`clr_order::ready()`，每单一次）；已派配送员的 `pg_notify('qd_order_event', {"type":"ready"...})`，配送端 ws_server 只推给这单的配送员（App 1.0.11 语音），配送端待取餐/待抢单卡片标「已出餐 时:分」。
+- 营业统计、账户明细（2026-11-18）：「我的 → 营业统计」（`clr_account::stat()`，按付款时间：订单数、营业额＝实付-配送费-已退款、已到账＝已分账订单的 store_income、退款、每日明细）和「我的 → 账户明细」（`clr_account::log()`，`qd_account_log` 本店余额变动），时间选今天/昨天/近7天/本月/上月/自定义（`view/1.0/common/range.php`）。
