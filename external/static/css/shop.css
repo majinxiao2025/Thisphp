@@ -155,3 +155,8 @@ a.card.order:not(:has(+ .order-actions)){margin-bottom:12px;border-radius:12px}
 .dish-option-items{margin:6px 0 6px 8px}
 .dish-option-group input{max-width:100%}
 .dish-option-group .filter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px}
+
+/* 登录页：记住账号、App 版本号 2026-11-18 */
+.login-box .remember{display:flex;align-items:center;gap:6px;margin:4px 0 14px;font-size:14px;color:#666}
+.login-box .remember input{width:auto;margin:0}
+.login-box .app-version{margin:14px 0 0;text-align:center;font-size:12px;color:#999}

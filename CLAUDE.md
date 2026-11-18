@@ -89,3 +89,9 @@ php -l path/to/file.php
 - 店铺资料：满减（本店出钱，「20-3, 40-8」）；代理后台允许后可以打开「到店自取」（`pickup_on`）。
 - 本店红包（`clr_coupon`，首页入口）：建新人红包、领券中心红包，开启/停止；后台发放的只能看和停用。
 - 订单：显示规格、满减/红包；到店自取的单显示取餐号，已接单后点「顾客已取餐」（`clr_order::picked_up`）用代理后台的 `cls_account::settleOrder()` 完成并分账（`config->admin_dir`）。
+
+## 记住账号与推送凭证（2026-11-18，同配送端）
+- 登录页「记住账号」：30 天 cookie `SADMIN_R`，会话没了时 `controller::user()`/登录页用 `restoreRemember()` 恢复；退出登录清掉；手机号记在 localStorage `shop_phone`。
+- 「我的 → 修改密码」改完：本机换新指纹和记住账号 cookie，其他设备的登录、记住账号、商户 App 提醒都失效。
+- 商户 App 推送凭证 `u账号id.过期.签名`（`signPush()`，签名带密码指纹），配送端 `tools/ws_server.php` 按账号状态和密码核对；密钥 `pushSecret()` 读配送端 config。
+- 登录页在商户 App 里显示 App 版本号（`QindianApp.version()`）。

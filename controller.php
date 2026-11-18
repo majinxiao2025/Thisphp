@@ -418,6 +418,10 @@ class controller extends core
             return $user;
         }
         $this->startSession();
+        //会话没了（App 重启、会话过期）但勾了「记住账号」：用记住的 cookie 恢复登录（2026-11-18）
+        if(empty($_SESSION['shop_user_id'])){
+            $this->restoreRemember();
+        }
         $id = (int)($_SESSION['shop_user_id'] ?? 0);
         $row = $id ? $this->db->rows("select u.id,u.shop_id,u.phone,u.name,u.status,u.password,s.name as shop_name,s.logo,s.is_open::int as is_open
             from qd_shop_user u join qd_shop s on s.id=u.shop_id left join qd_store x on x.id=s.id
@@ -439,6 +443,90 @@ class controller extends core
         $row->shop = (object)['id'=>(int)$row->shop_id,'name'=>$row->shop_name,'logo'=>$row->logo,'is_open'=>(int)$row->is_open];
         $this->data->user = $user = $row;
         return $user;
+    }
+
+    /* ---------- 记住账号、推送凭证（2026-11-18，做法同配送端 ../delivery/controller.php） ----------
+       记住账号：登录时勾选发 30 天 cookie SADMIN_R = 账号id.过期.HMAC(id.过期.密码指纹)，会话没了时 user()/登录页用它恢复；
+       改密码、停用、店铺进回收站后失效；退出登录清掉。
+       推送凭证（商户 App 的新订单提醒）：u账号id.过期.HMAC(id.过期.密码指纹)，配送端 ws_server 按库里的密码和状态核对，
+       所以没登录的、改了密码的、停用的账号都收不到提醒。密钥都用配送端 config 里的 push->secret（pushSecret()）。 */
+    private const REMEMBER_COOKIE = 'SADMIN_R';
+    private const REMEMBER_DAYS = 30;
+
+    /**
+     * 推送密钥：读配送端的配置（服务器上两个站点是 /www/qindian/ 下的兄弟目录），读不到返回空串
+     */
+    protected static function pushSecret(): string
+    {
+        static $secret = null;
+        if($secret !== null){
+            return $secret;
+        }
+        $file = __DIR__.'/../delivery/config.php';
+        if(!is_file($file)){
+            return $secret = '';
+        }
+        //配送端的 config.php 用 $_SERVER['HTTP_HOST'] 推导站点地址，这里只要 push->secret
+        $cfg = (static fn() => require $file)();
+        return $secret = (string)($cfg->push->secret ?? '');
+    }
+
+    private function rememberSig(int $id, int $exp, string $mark): string
+    {
+        return substr(hash_hmac('sha256',"shop-remember|$id|$exp|$mark",self::pushSecret()),0,32);
+    }
+
+    protected function setRemember(int $id, string $hash): void
+    {
+        if(self::pushSecret() === ''){
+            return;
+        }
+        $exp = time() + self::REMEMBER_DAYS * 86400;
+        setcookie(self::REMEMBER_COOKIE,$id.'.'.$exp.'.'.$this->rememberSig($id,$exp,$this->pwdMark($hash)),[
+            'expires'=>$exp,'path'=>'/','secure'=>!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off','httponly'=>true,'samesite'=>'Lax',
+        ]);
+    }
+
+    protected function clearRemember(): void
+    {
+        setcookie(self::REMEMBER_COOKIE,'',['expires'=>time() - 3600,'path'=>'/','secure'=>!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off','httponly'=>true,'samesite'=>'Lax']);
+    }
+
+    /**
+     * 用记住账号的 cookie 恢复登录：签名、过期、密码指纹、账号启用、店铺没进回收站都对才恢复，否则清掉 cookie
+     */
+    protected function restoreRemember(): bool
+    {
+        $raw = $_COOKIE[self::REMEMBER_COOKIE] ?? '';
+        if(!is_string($raw) || !preg_match('/^(\d{1,10})\.(\d{10})\.([0-9a-f]{32})$/',$raw,$m) || self::pushSecret() === ''){
+            return false;
+        }
+        [$id,$exp] = [(int)$m[1],(int)$m[2]];
+        $row = $exp > time() ? ($this->db->rows("select u.password from qd_shop_user u join qd_shop s on s.id=u.shop_id left join qd_store x on x.id=s.id
+            where u.id=$id and u.status=1 and x.deleted_at is null")[0] ?? null) : null;
+        if(!$row || !hash_equals($this->rememberSig($id,$exp,$this->pwdMark($row->password)),$m[3])){
+            $this->clearRemember();
+            return false;
+        }
+        $this->startSession();
+        session_regenerate_id(true);
+        $_SESSION['shop_user_id'] = $id;
+        $_SESSION['pwd_mark'] = $this->pwdMark($row->password);
+        return true;
+    }
+
+    /**
+     * 商户 App 推送凭证：u账号id.过期时间戳.签名（签名带密码指纹）；账号不可用时返回空串
+     */
+    protected function signPush(int $userId, int $expires): string
+    {
+        $secret = self::pushSecret();
+        $hash = $secret !== '' && $userId > 0 ? ($this->db->rows("select password from qd_shop_user where id=$userId and status=1")[0]->password ?? '') : '';
+        if($hash === ''){
+            return '';
+        }
+        $body = 'u'.$userId.'.'.$expires;
+        return $body.'.'.substr(hash_hmac('sha256',$body.'.'.$this->pwdMark($hash),$secret),0,32);
     }
 
     /**

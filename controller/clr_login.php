@@ -18,7 +18,7 @@ class clr_login extends controller
     public function index()
     {
         $this->startSession();
-        if(!empty($_SESSION['shop_user_id'])){
+        if(!empty($_SESSION['shop_user_id']) || $this->restoreRemember()){
             $this->location('/');
         }
         $this->data->csrf = $this->csrf();
@@ -53,6 +53,12 @@ class clr_login extends controller
         session_regenerate_id(true);
         $_SESSION['shop_user_id'] = (int)$row->id;
         $_SESSION['pwd_mark'] = $this->pwdMark($row->password);
+        //记住账号（2026-11-18）：30 天内免登录，App 重启也不用再登
+        if($this->int('remember')){
+            $this->setRemember((int)$row->id,$row->password);
+        }else{
+            $this->clearRemember();
+        }
         $this->db->update('shop_user',['id'=>(int)$row->id],['last_login_at'=>date('c'),'last_login_ip'=>(string)$this->getIp()]);
         $back = (string)($_SESSION['login_back'] ?? '');
         unset($_SESSION['login_back']);
@@ -64,6 +70,7 @@ class clr_login extends controller
         $this->mustPost();
         $_SESSION = [];
         session_destroy();
+        $this->clearRemember();
         $this->echo_json(['url'=>'/login'],'已退出');
     }
 

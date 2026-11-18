@@ -23,7 +23,7 @@ class clr_account extends controller
     }
 
     /**
-     * 修改密码：要输入原密码；改完后其他设备上的登录失效，当前会话更新指纹继续登录
+     * 修改密码：要输入原密码；改完后其他设备上的登录、记住账号、商户 App 提醒都失效，当前会话更新指纹继续登录
      */
     public function password()
     {
@@ -47,7 +47,11 @@ class clr_account extends controller
         $hash = password_hash($new,PASSWORD_DEFAULT);
         $this->db->update('shop_user',['id'=>$id],['password'=>$hash,'updated_at'=>date('c')]);
         $_SESSION['pwd_mark'] = $this->pwdMark($hash);
-        $this->echo_json(['url'=>'/account'],'密码已修改');
+        //本机勾过记住账号的换发新 cookie；其他设备的登录、记住账号、商户 App 的新订单提醒都随旧密码失效（2026-11-18）
+        if(!empty($_COOKIE['SADMIN_R'])){
+            $this->setRemember($id,$hash);
+        }
+        $this->echo_json(['url'=>'/account'],'密码已修改，其他手机上的登录和新订单提醒已失效');
     }
 
     /**
