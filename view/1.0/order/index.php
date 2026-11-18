@@ -3,13 +3,16 @@
  * 订单列表：页签切换状态；待接单页每 30 秒自动刷新，有新订单时提示
  * 2026-10-25
  */
-$t = $this->data->t; $c = $this->data->counts;
+$t = $this->data->t; $c = $this->data->counts; $dt = $this->data->dates; $dq = $dt['q'] ?? '';
 ?>
 <nav class="cats">
     <?php foreach ($this->data->tabs as $k=>[$label]): ?>
-        <a class="<?=$t===$k?'on':''?>" href="/order?t=<?=h($k)?>"><?=h($label)?><?php if($k==='new' && (int)$c->new>0): ?> <b><?=h($c->new)?></b><?php elseif($k==='doing' && (int)$c->doing>0): ?> <?=h($c->doing)?><?php elseif($k==='refund' && (int)$c->refund>0): ?> <b><?=h($c->refund)?></b><?php endif; ?></a>
+        <a class="<?=$t===$k?'on':''?>" href="/order?t=<?=h($k)?><?=h($dq)?>"><?=h($label)?><?php if($k==='new' && (int)$c->new>0): ?> <b><?=h($c->new)?></b><?php elseif($k==='doing' && (int)$c->doing>0): ?> <?=h($c->doing)?><?php elseif($k==='refund' && (int)$c->refund>0): ?> <b><?=h($c->refund)?></b><?php endif; ?></a>
     <?php endforeach; ?>
 </nav>
+<?php if($dt): //从营业统计进来：只看这几天付款的订单 ?>
+    <div class="notice date-filter"><?=h($dt['start'] === $dt['end'] ? $dt['start'] : $dt['start'].' 至 '.$dt['end'])?> 付款的订单：有效 <?=(int)$dt['sum']->valid?> 单<?=(int)$dt['sum']->canceled ? '，取消 '.(int)$dt['sum']->canceled.' 单' : ''?> <a href="/order?t=<?=h($t)?>">看全部日期 ›</a></div>
+<?php endif; ?>
 <?php foreach ($this->data->list as $o): ?>
     <a class="card order" href="/order/detail?id=<?=h($o->id)?>">
         <div class="order-head">
@@ -43,8 +46,8 @@ $t = $this->data->t; $c = $this->data->counts;
     <?php endif; ?>
 <?php endforeach; ?>
 <?php if(!$this->data->list): ?><div class="cells"><div class="empty"><?=$t==='new'?'暂无待接单的订单，页面会自动刷新':'暂无订单'?></div></div><?php endif; ?>
-<ul class="pager"><?=$this->page('t='.$t)?></ul>
-<?php if($t==='new' || ($t==='all' && !get('page'))): //「全部」是默认页（2026-11-18），第一页也自动刷新，新订单能看到 ?>
+<ul class="pager"><?=$this->page('t='.$t.$dq)?></ul>
+<?php if(!$dt && ($t==='new' || ($t==='all' && !get('page')))): //「全部」是默认页（2026-11-18），第一页也自动刷新，新订单能看到 ?>
 <script>
 //待接单页、全部的第一页：30 秒刷新一次(正在输入拒单原因等弹窗时不会打断，因为 prompt 会阻塞)；标题显示待接单数
 (function(){

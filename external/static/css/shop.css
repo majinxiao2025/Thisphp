@@ -176,3 +176,9 @@ a.card.order:not(:has(+ .order-actions)){margin-bottom:12px;border-radius:12px}
 .day-head{color:var(--muted);font-size:12px}
 .money-in{color:#1f9d55;font-variant-numeric:tabular-nums}
 .money-out{color:var(--text);font-variant-numeric:tabular-nums}
+
+/* 营业统计的链接、订单页日期筛选 2026-11-18 */
+.stat-grid a{color:inherit;text-decoration:none}
+a.day-row{color:inherit;text-decoration:none}
+.date-filter{display:block;margin-bottom:10px}
+.date-filter a{float:right}

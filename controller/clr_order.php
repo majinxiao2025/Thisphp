@@ -45,6 +45,20 @@ class clr_order extends controller
     {
         $t = is_string(get('t')) && isset($this->tabs[get('t')]) ? get('t') : 'all';
         $where = "where o.shop_id=$this->sid and o.paid_at is not null and ".$this->tabs[$t][1];
+        //按付款日期筛（营业统计点订单数、每日明细进来，2026-11-18）：start、end 都是 Y-m-d，含当天
+        [$start,$end] = [is_string(get('start')) ? get('start') : '',is_string(get('end')) ? get('end') : ''];
+        $isDate = fn($d) => ($x = DateTime::createFromFormat('!Y-m-d',$d)) && $x->format('Y-m-d') === $d;
+        $this->data->dates = null;
+        if($isDate($start) && $isDate($end)){
+            if($start > $end){
+                [$start,$end] = [$end,$start];
+            }
+            $dw = "o.paid_at >= ".$this->db->quote($start)." and o.paid_at < ".$this->db->quote($end).'::date + 1';
+            $where .= " and $dw";
+            $this->data->dates = ['start'=>$start,'end'=>$end,'q'=>'&start='.$start.'&end='.$end,
+                'sum'=>$this->db->rows("select count(*) filter (where status<>9) as valid,count(*) filter (where status=9) as canceled
+                    from qd_order o where o.shop_id=$this->sid and o.paid_at is not null and $dw")[0]];
+        }
         $this->data->list = $this->db->select_page('qd_order o left join qd_deliveryer d on d.id=o.deliveryer_id',$where,
             'o.id,o.order_no,o.serial_no,o.status,o.pay_total,o.building_name,o.floor,o.room,o.delivery_time,o.delivery_at,o.remark,o.paid_at,o.deliveryer_id,o.refund_status,o.is_remind,d.realname as deliveryer_name,'
             .'o.take_type,o.meal_ready_at,'
