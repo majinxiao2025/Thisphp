@@ -44,9 +44,9 @@ $t = $this->data->t; $c = $this->data->counts;
 <?php endforeach; ?>
 <?php if(!$this->data->list): ?><div class="cells"><div class="empty"><?=$t==='new'?'暂无待接单的订单，页面会自动刷新':'暂无订单'?></div></div><?php endif; ?>
 <ul class="pager"><?=$this->page('t='.$t)?></ul>
-<?php if($t==='new'): ?>
+<?php if($t==='new' || ($t==='all' && !get('page'))): //「全部」是默认页（2026-11-18），第一页也自动刷新，新订单能看到 ?>
 <script>
-//待接单页：30 秒刷新一次(正在输入拒单原因等弹窗时不会打断，因为 prompt 会阻塞)；标题显示待接单数
+//待接单页、全部的第一页：30 秒刷新一次(正在输入拒单原因等弹窗时不会打断，因为 prompt 会阻塞)；标题显示待接单数
 (function(){
     var n = <?=(int)$c->new?>;
     if (n > 0) document.title = '(' + n + ') ' + document.title;

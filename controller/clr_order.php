@@ -15,13 +15,14 @@ class clr_order extends controller
 {
     private int $sid;
     //列表页签 => [标题, 条件]
+    //「全部」放最左、默认打开（2026-11-18 商户要求）；顺序就是订单页上标签的顺序
     private array $tabs = [
+        'all'=>['全部','o.status<>0'],
         'new'=>['待接单','o.status=1'],
         'doing'=>['进行中','o.status in (2,3)'],
         'refund'=>['退款申请','o.refund_status=1'],
         'done'=>['已完成','o.status=4'],
         'cancel'=>['已取消','o.status=9'],
-        'all'=>['全部','o.status<>0'],
     ];
     private array $status = [1=>'待接单',2=>'已接单',3=>'配送中',4=>'已完成',9=>'已取消'];
     private array $refund = [0=>'',1=>'退款申请中',2=>'已退款',3=>'退款已拒绝'];
@@ -42,7 +43,7 @@ class clr_order extends controller
      */
     public function index()
     {
-        $t = is_string(get('t')) && isset($this->tabs[get('t')]) ? get('t') : 'new';
+        $t = is_string(get('t')) && isset($this->tabs[get('t')]) ? get('t') : 'all';
         $where = "where o.shop_id=$this->sid and o.paid_at is not null and ".$this->tabs[$t][1];
         $this->data->list = $this->db->select_page('qd_order o left join qd_deliveryer d on d.id=o.deliveryer_id',$where,
             'o.id,o.order_no,o.serial_no,o.status,o.pay_total,o.building_name,o.floor,o.room,o.delivery_time,o.delivery_at,o.remark,o.paid_at,o.deliveryer_id,o.refund_status,o.is_remind,d.realname as deliveryer_name,'
