@@ -212,6 +212,22 @@ class clr_merchant extends controller
     }
 
     /**
+     * 一键开启 / 关闭所有商户的到店自取（POST on=1 开启、0 关闭；2026-11-18）
+     * 范围同一键上架：本代理审核通过、不在回收站的商户；平台允许（pickup_allowed）和商户开关（pickup_on）一起改，
+     * 开启后小程序马上能选「到店自取」；之后商户还可以在商户后台自己关掉
+     */
+    public function pickup_all()
+    {
+        $this->need('merchant/list');
+        $this->mustPost();
+        $on = $this->int('on') ? 1 : 0;
+        $n = $this->db->update('shop',"where (pickup_allowed<>$on or pickup_on<>$on) and school_id in ".$this->schoolIds()
+            ." and id in (select x.id from qd_store x where x.status=1 and x.deleted_at is null)",['pickup_allowed'=>$on,'pickup_on'=>$on]);
+        $total = (int)($this->db->rows('select count(*) as n from qd_shop s join qd_store x on x.id=s.id where x.status=1 and x.deleted_at is null and s.pickup_allowed=1 and s.pickup_on=1 and s.school_id in '.$this->schoolIds())[0]->n ?? 0);
+        $this->echo_json([],($on ? '已开启 ' : '已关闭 ').(int)$n." 个商户的到店自取，现在支持自取的商户共 $total 个");
+    }
+
+    /**
      * 批量设置营业时间的表单默认值：现在最多商户用的营业时间（刚批量设置过的就是那次设的），以及和它不一样的有几家
      * @return object open、close（时:分）、others
      */

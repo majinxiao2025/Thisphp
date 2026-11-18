@@ -36,6 +36,9 @@
         <!-- 一键上架/下架：所有审核通过、不在回收站的商户，不受上面筛选条件影响 -->
         <button class="btn" type="button" data-post="/merchant/status_all" data-on="1" data-confirm="确定把所有商户都上架？上架后顾客端都能看到、能下单">一键上架所有商户</button>
         <button class="btn danger" type="button" data-post="/merchant/status_all" data-on="0" data-confirm="确定把所有商户都下架？下架后顾客端看不到任何店铺、不能下单">一键下架所有商户</button>
+        <!-- 到店自取（2026-11-18）：平台允许和商户开关一起改，开启后小程序马上能选自取，商户还能在商户后台自己关 -->
+        <button class="btn" type="button" data-post="/merchant/pickup_all" data-on="1" data-confirm="确定所有商户都支持到店自取？顾客下单时可以选「到店自取」，免配送费、凭取餐号取餐">一键开启到店自取</button>
+        <button class="btn" type="button" data-post="/merchant/pickup_all" data-on="0" data-confirm="确定关闭所有商户的到店自取？已经下了的自取单不受影响">一键关闭到店自取</button>
     </div>
     <!-- 批量设置营业时间：所有审核通过、不在回收站的商户，过了结束时间顾客端显示「已打烊」不能下单（打开了「预约明天」的可以约明天） -->
     <form class="toolbar" method="post" action="/merchant/hours_all" data-ajax data-confirm="确定把所有商户的营业时间都改成这个时间？每家店原来的营业时间会被覆盖">
