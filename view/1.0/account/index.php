@@ -10,6 +10,11 @@ $u = $this->data->user; $store = $this->data->store;
     <div class="cell"><span class="grow">登录手机号</span><span class="muted"><?=h($u->phone)?></span></div>
     <?php if($u->name !== ''): ?><div class="cell"><span class="grow">称呼</span><span class="muted"><?=h($u->name)?></span></div><?php endif; ?>
 </div>
+<!-- 营业统计、账户明细（2026-11-18） -->
+<div class="cells">
+    <a class="cell" href="/account/stat"><span class="grow">营业统计<br><span class="muted small">按天、按月查订单数、营业额、到账和退款</span></span><span class="arrow">›</span></a>
+    <a class="cell" href="/account/log"><span class="grow">账户明细<br><span class="muted small">余额的每一笔进出：订单入账、退款、提现</span></span><span class="arrow">›</span></a>
+</div>
 <div class="card">
     <h2>提现到支付宝 <span class="muted small">余额 <?=h(number_format((float)($store->balance ?? 0),2,'.',''))?> 元</span></h2>
     <form class="form" method="post" action="/account/alipay_save" data-ajax>

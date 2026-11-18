@@ -160,3 +160,19 @@ a.card.order:not(:has(+ .order-actions)){margin-bottom:12px;border-radius:12px}
 .login-box .remember{display:flex;align-items:center;gap:6px;margin:4px 0 14px;font-size:14px;color:#666}
 .login-box .remember input{width:auto;margin:0}
 .login-box .app-version{margin:14px 0 0;text-align:center;font-size:12px;color:#999}
+
+/* 营业统计、账户明细 2026-11-18 */
+.range-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.range-tabs a{padding:4px 12px;border-radius:14px;background:var(--bg);color:var(--text);font-size:13px;text-decoration:none}
+.range-tabs a.on{background:var(--primary);color:#fff}
+.range-custom{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.range-custom input[type=date]{flex:1;min-width:120px}
+.stat-grid{grid-template-columns:repeat(3,1fr);row-gap:14px;margin:6px 0 10px}
+.stat-grid b{font-size:20px}
+.day-table{font-size:13px;font-variant-numeric:tabular-nums}
+.day-row{display:grid;grid-template-columns:1.1fr .7fr 1fr 1fr .9fr;gap:4px;padding:8px 0;border-bottom:1px solid var(--line);text-align:right}
+.day-row span:first-child{text-align:left}
+.day-row:last-child{border-bottom:0}
+.day-head{color:var(--muted);font-size:12px}
+.money-in{color:#1f9d55;font-variant-numeric:tabular-nums}
+.money-out{color:var(--text);font-variant-numeric:tabular-nums}
