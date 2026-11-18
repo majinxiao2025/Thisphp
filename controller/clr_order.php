@@ -46,6 +46,7 @@ class clr_order extends controller
         $where = "where o.shop_id=$this->sid and o.paid_at is not null and ".$this->tabs[$t][1];
         $this->data->list = $this->db->select_page('qd_order o left join qd_deliveryer d on d.id=o.deliveryer_id',$where,
             'o.id,o.order_no,o.serial_no,o.status,o.pay_total,o.building_name,o.floor,o.room,o.delivery_time,o.delivery_at,o.remark,o.paid_at,o.deliveryer_id,o.refund_status,o.is_remind,d.realname as deliveryer_name,'
+            .'o.take_type,o.meal_ready_at,'
             .'o.refund_reason,o.pay_type,o.transaction_id,'.self::APPLY_TS,
             $t === 'new' ? 'order by o.id' : 'order by o.id desc',20);
         $items = $this->items(array_map(fn($o)=>(int)$o->id,$this->data->list));
@@ -88,6 +89,29 @@ class clr_order extends controller
         }
         $this->log($id,'商家已接单');
         $this->echo_json([],'已接单');
+    }
+
+    /**
+     * 已出餐（2026-11-18，sql/batch37）：已接单、配送员还没取餐的外卖单，记下出餐时间；
+     * 已派了配送员的推给他（配送端 ws_server 转发 {"type":"ready"}，App 语音「商家已出餐，请尽快取餐」），
+     * 还没人抢的不推，配送端待抢单卡片上标「已出餐」；每单只能点一次
+     */
+    public function ready()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        $rows = $this->db->rows("update qd_order set meal_ready_at=now() where id=$id and shop_id=$this->sid and status=2 and take_type<>2
+            and paid_at is not null and meal_ready_at is null returning id,deliveryer_id,serial_no");
+        if(!$rows){
+            $this->fail('订单状态已变化，请刷新');
+        }
+        $o = $rows[0];
+        $this->log($id,'商家已出餐');
+        if((int)$o->deliveryer_id > 0){
+            $payload = json_encode(['type'=>'ready','id'=>$id,'d'=>(int)$o->deliveryer_id,'sn'=>(int)$o->serial_no,'shop'=>(string)$this->data->user->shop_name],JSON_UNESCAPED_UNICODE);
+            $this->db->query('select pg_notify(\'qd_order_event\','.$this->db->quote($payload).')');
+        }
+        $this->echo_json([],(int)$o->deliveryer_id > 0 ? '已通知配送员取餐' : '已标记出餐，配送员抢单时能看到');
     }
 
     /**

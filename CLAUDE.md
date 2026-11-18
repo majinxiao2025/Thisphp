@@ -95,3 +95,4 @@ php -l path/to/file.php
 - 「我的 → 修改密码」改完：本机换新指纹和记住账号 cookie，其他设备的登录、记住账号、商户 App 提醒都失效。
 - 商户 App 推送凭证 `u账号id.过期.签名`（`signPush()`，签名带密码指纹），配送端 `tools/ws_server.php` 按账号状态和密码核对；密钥 `pushSecret()` 读配送端 config。
 - 登录页在商户 App 里显示 App 版本号（`QindianApp.version()`）。
+- 已出餐（2026-11-18，`global_admin/sql/batch37_meal_ready.sql` 的 `qd_order.meal_ready_at`）：已接单、配送员没取餐的外卖单，订单列表/详情有「已出餐」按钮（`clr_order::ready()`，每单一次）；已派配送员的 `pg_notify('qd_order_event', {"type":"ready"...})`，配送端 ws_server 只推给这单的配送员（App 1.0.11 语音），配送端待取餐/待抢单卡片标「已出餐 时:分」。

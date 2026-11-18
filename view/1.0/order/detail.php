@@ -92,4 +92,12 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
     <div class="actions">
         <button class="btn primary" type="button" data-post="/order/picked_up" data-id="<?=h($o->id)?>" data-confirm="确认取餐号 #<?=h($o->serial_no)?> 的顾客已取餐？">顾客已取餐</button>
     </div>
+<?php elseif($s===2 && (int)($o->take_type ?? 1)!==2): //已出餐（2026-11-18）：通知配送员来取，点过后显示出餐时间 ?>
+    <div class="actions">
+        <?php if(empty($o->meal_ready_at)): ?>
+        <button class="btn primary" type="button" data-post="/order/ready" data-id="<?=h($o->id)?>">已出餐，通知配送员取餐</button>
+        <?php else: ?>
+        <span class="muted">已出餐 <?=h(substr((string)$o->meal_ready_at,11,5))?><?=(int)$o->deliveryer_id>0?'，已通知配送员':'，等配送员接单'?></span>
+        <?php endif; ?>
+    </div>
 <?php endif; ?>
