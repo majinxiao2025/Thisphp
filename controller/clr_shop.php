@@ -19,7 +19,7 @@ class clr_shop extends controller
         $sid = $this->data->user->shop->id;
         $this->syncExt($sid);
         $this->data->row = $this->db->rows("select s.id,s.name,s.logo,s.tags,s.canteen,s.floor,
-                to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,
+                to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,to_char(s.close_limit,'HH24:MI') as close_limit,
                 s.delivery_fee,s.min_order,s.is_open::int as is_open,s.status as shop_status,sc.name as school_name,
                 s.description,s.notice,s.notice_on,s.delivery_minutes,s.full_reduce,s.pickup_allowed,s.pickup_on,s.box_fee,s.box_free_count,s.book_tomorrow,
                 x.phone,x.address,x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
@@ -65,6 +65,16 @@ class clr_shop extends controller
         foreach (['open_time'=>'营业开始时间','close_time'=>'营业结束时间'] as $k=>$label){
             if(!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$shop[$k])){
                 $this->fail("{$label}应为 时:分，如 10:00");
+            }
+        }
+        //营业结束时间不能晚于代理后台设的（batch39 close_limit，空为不限制）
+        $limit = $this->db->rows("select to_char(close_limit,'HH24:MI') as l from qd_shop where id=".(int)$sid)[0]->l ?? null;
+        if($limit !== null && $limit !== ''){
+            if(self::dayMinutes($shop['close_time']) > self::dayMinutes($limit)){
+                $this->fail("营业结束时间不能晚于 $limit（平台设置），可以改得更早");
+            }
+            if(self::dayMinutes($shop['open_time']) >= self::dayMinutes($shop['close_time'])){
+                $this->fail('营业开始时间要早于结束时间');
             }
         }
         foreach (['logo'=>$shop['logo'],'license_img'=>$ext['license_img'],'food_license_img'=>$ext['food_license_img'],'health_cert_img'=>$ext['health_cert_img']] as $v){
@@ -134,6 +144,18 @@ class clr_shop extends controller
      * @param mixed $tiers qd_shop.full_reduce 解析出来的数组
      * @return string
      */
+    /**
+     * 时:分 → 一天里的第几分钟，比较营业时间早晚用；凌晨 5 点前算前一天营业到第二天（加 24 小时），如 01:00 晚于 23:00
+     * @param string $t 已校验过的 时:分
+     * @return int
+     */
+    private static function dayMinutes(string $t): int
+    {
+        [$h,$m] = array_map('intval',explode(':',$t));
+        $n = $h * 60 + $m;
+        return $n < 300 ? $n + 1440 : $n;
+    }
+
     public static function fullReduceText(mixed $tiers): string
     {
         return implode(', ',array_map(fn($t)=>self::yuan(((array)$t)['full'] ?? 0).'-'.self::yuan(((array)$t)['reduce'] ?? 0),is_array($tiers) ? $tiers : []));

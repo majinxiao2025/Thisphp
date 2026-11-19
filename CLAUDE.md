@@ -75,6 +75,7 @@ php -l path/to/file.php
 
 - 登录账号是 `qd_shop_user`（手机号 + 密码），由代理后台「商户 → 商户后台账号」开通；一家店可有多个账号。登录态用 PHP session（cookie `SADMIN`），会话里存账号 id 和密码指纹（`pwdMark()`），每次请求由 `controller::user()` 回库核对，账号停用、店铺进回收站、密码被改都会立即失效。登录失败按 IP 和手机号分别限流（临时目录计数文件）。
 - 每个控制器在构造函数里调 `$this->user()`，所有查询和修改都要带 `shop_id = $this->user()->shop->id` 条件，只能操作自己店铺的数据。
+- 营业结束时间上限（2026-11-19，`global_admin/sql/batch39_close_limit.sql` 的 `qd_shop.close_limit`）：代理后台设的结束时间同时写 `close_limit`，商户只能改得更早（`clr_shop::save()` 校验，凌晨 5 点前算第二天）。
 - 商户能改：店名、logo、标签、门店描述、店铺公告(及是否显示)、营业时间/营业状态、电话、地址、资质（营业执照名/图、餐饮许可证及到期日、健康证及到期日）、分类和菜品（含打折促销价 `promo_price`，留空不促销、必须低于原价；不含免配送费和首页推荐 `is_recommend`，这两个只有代理后台能设置）。学校、食堂楼层、配送费、起送价、预计送达时间、上下架、免配送费由平台在代理后台设置，这里只显示。
 - 金额单位**分**，页面用 `$this->yuan()` 显示、`self::cents()` 存库。
 - 图片上传 `/upload/image?dir=dish|shop` 和代理后台存同一个目录（`config->upload->dir` 指向 `../global_admin/external/static/uploads/`，地址用 super.qindian.link），保存菜品/logo 时用 `cls_thumb` 生成小程序缩略图（`qd_dish.thumb`、`qd_shop.logo_thumb`）。

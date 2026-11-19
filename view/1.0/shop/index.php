@@ -27,7 +27,7 @@ $img = function(string $key, string $label, string $dir) use ($r){
         <?php endif; ?>
         <div class="row"><span>预约明天</span><div class="checks"><label><input type="checkbox" name="book_tomorrow" value="1" <?=(int)($r->book_tomorrow ?? 0)===1?'checked':''?>> 今天打烊后顾客可以预约明天送达（不勾只能预约当天，打烊后不能下单）</label></div></div>
         <label class="row"><span>标签 <span class="muted">逗号分隔，最多 10 个</span></span><input name="tags" value="<?=h(implode(',',(array)$r->tags))?>" maxlength="200" placeholder="如 招牌炒饭,量大"></label>
-        <div class="row"><span>营业时间</span><div class="two">
+        <div class="row"><span>营业时间<?php if(!empty($r->close_limit)): ?> <span class="muted">最晚 <?=h($r->close_limit)?> 结束（平台设置）</span><?php endif; ?></span><div class="two">
             <input type="time" name="open_time" value="<?=h($r->open_time)?>" required aria-label="开始">
             <input type="time" name="close_time" value="<?=h($r->close_time)?>" required aria-label="结束">
         </div></div>
