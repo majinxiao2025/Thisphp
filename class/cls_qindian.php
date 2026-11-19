@@ -692,8 +692,8 @@ class cls_qindian
         $deliveryLater = $isOpen && $from !== '' && date('H:i') < $from;
         //商户自己设的自取时段（配送时段以外，如 06:00-07:30、19:40-22:00）：现在在里面、营业开关打开、打印机在线，并且现在不能外卖时，只能到店自取
         //不在自取时段时和原来一样（没开通到店自取的只能外卖）
-        //自取开关（pickup_period_on）关着时自取时段不生效
-        $pickupPeriods = (int)($shop->pickup_period_on ?? 0) === 1 ? self::pickupPeriods($shop->pickup_periods ?? null) : [];
+        //代理后台没允许自取功能（pickup_allowed），或商户的自取开关（pickup_period_on）关着时，自取时段不生效
+        $pickupPeriods = (int)($shop->pickup_allowed ?? 0) === 1 && (int)($shop->pickup_period_on ?? 0) === 1 ? self::pickupPeriods($shop->pickup_periods ?? null) : [];
         $now = date('H:i');
         $current = null;
         foreach ($pickupPeriods as $p){
