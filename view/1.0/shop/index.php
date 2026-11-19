@@ -31,6 +31,9 @@ $img = function(string $key, string $label, string $dir) use ($r){
             <input type="time" name="open_time" value="<?=h($r->open_time)?>" required aria-label="开始">
             <input type="time" name="close_time" value="<?=h($r->close_time)?>" required aria-label="结束">
         </div></div>
+        <?php $w = $this->data->window; ?>
+        <div class="row"><span>自取开关</span><div class="checks"><label><input type="checkbox" name="pickup_period_on" value="1" <?=(int)($r->pickup_period_on ?? 0)===1?'checked':''?>> 在下面的自取时段里接到店自取的单</label></div></div>
+        <label class="row"><span>自取时段 <span class="muted">外卖配送时间<?=$w['start'] !== '' && $w['end'] !== '' ? ' '.h($w['start'].'-'.$w['end']) : ''?>以外，打开自取开关后这些时段里顾客只能下到店自取的单（营业中、打印机在线时）</span></span><input name="pickup_periods" value="<?=h(clr_shop::pickupPeriodsText($r->pickup_periods ?? []))?>" maxlength="100" placeholder="如 06:00-07:30, 19:40-22:00"></label>
         <div class="row"><span>营业状态</span><div class="checks">
             <label><input type="checkbox" name="is_open" value="1" <?=(int)$r->is_open===1?'checked':''?>> 营业中</label>
         </div></div>

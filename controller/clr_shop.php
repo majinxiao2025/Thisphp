@@ -21,9 +21,10 @@ class clr_shop extends controller
         $this->data->row = $this->db->rows("select s.id,s.name,s.logo,s.tags,s.canteen,s.floor,
                 to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,to_char(s.close_limit,'HH24:MI') as close_limit,
                 s.delivery_fee,s.min_order,s.is_open::int as is_open,s.status as shop_status,sc.name as school_name,
-                s.description,s.notice,s.notice_on,s.delivery_minutes,s.full_reduce,s.pickup_allowed,s.pickup_on,s.box_fee,s.box_free_count,s.book_tomorrow,
+                s.description,s.notice,s.notice_on,s.delivery_minutes,s.full_reduce,s.pickup_allowed,s.pickup_on,s.box_fee,s.box_free_count,s.book_tomorrow,s.pickup_periods,s.pickup_period_on,
                 x.phone,x.address,x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
             from qd_shop s left join qd_store x on x.id=s.id left join qd_school sc on sc.id=s.school_id where s.id=$sid")[0];
+        $this->data->window = self::deliveryWindow($this->db);
         $this->page_view('店铺资料');
     }
 
@@ -50,6 +51,9 @@ class clr_shop extends controller
             'box_free_count'=>min(99,max(0,$this->int('box_free_count'))),
             //可以预约明天（默认关闭只能约当天；代理后台也能改）
             'book_tomorrow'=>$this->int('book_tomorrow') ? 1 : 0,
+            //自取时段（batch40）：外卖配送时段以外，这些时段里小程序只能下自取单
+            'pickup_periods'=>json_encode($this->pickupPeriods($this->str('pickup_periods',100))),
+            'pickup_period_on'=>$this->int('pickup_period_on') ? 1 : 0,
         ];
         $ext = [
             'phone'=>$this->str('phone',20),
@@ -154,6 +158,71 @@ class clr_shop extends controller
         [$h,$m] = array_map('intval',explode(':',$t));
         $n = $h * 60 + $m;
         return $n < 300 ? $n + 1440 : $n;
+    }
+
+    /**
+     * 外卖每天的配送时段（代理后台「系统设置 → 订单相关设置」，qd_setting key=order 的 delivery_start / delivery_end），
+     * 没保存过是 07:30 / 19:40，留空为不限制；与顾客端 api cls_qindian::deliveryWindow() 一致
+     * @param cls_postgresql $db
+     * @return array ['start'=>HH:MM 或 '', 'end'=>HH:MM 或 '']
+     */
+    public static function deliveryWindow($db): array
+    {
+        $raw = $db->rows("select value from qd_setting where key='order'")[0]->value ?? null;
+        $saved = is_string($raw) ? json_decode($raw,true) : (is_array($raw) ? $raw : null);
+        $out = [];
+        foreach (['start'=>'07:30','end'=>'19:40'] as $k=>$default){
+            $v = is_array($saved) && array_key_exists("delivery_$k",$saved) ? (string)$saved["delivery_$k"] : $default;
+            $out[$k] = preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$v) ? $v : '';
+        }
+        return $out;
+    }
+
+    /**
+     * 自取时段文字「06:00-07:30, 19:40-22:00」→ [{"start":"06:00","end":"07:30"}, ...]，按开始时间排好，最多 4 段
+     * 每段开始早于结束（不跨 0 点）、互不重叠，并且在外卖配送时段以外；不对的直接报错
+     * @param string $text
+     * @return array
+     */
+    private function pickupPeriods(string $text): array
+    {
+        $parts = array_values(array_filter(array_map('trim',preg_split('/[,，、;；\s]+/u',$text)),fn($p)=>$p!==''));
+        if(count($parts) > 4){
+            $this->fail('自取时段最多 4 段');
+        }
+        $w = self::deliveryWindow($this->db);
+        $list = [];
+        foreach ($parts as $p){
+            if(!preg_match('/^([01]?\d|2[0-3]):([0-5]\d)[-~—－至到]+([01]?\d|2[0-3]):([0-5]\d)$/u',$p,$m)){
+                $this->fail("自取时段「{$p}」格式不对，应为 06:00-07:30");
+            }
+            [$start,$end] = [sprintf('%02d:%s',$m[1],$m[2]),sprintf('%02d:%s',$m[3],$m[4])];
+            if($start >= $end){
+                $this->fail("自取时段「{$p}」开始要早于结束（不能跨过 0 点）");
+            }
+            if($w['start'] !== '' && $w['end'] !== '' && $start < $w['end'] && $end > $w['start']){
+                $this->fail("自取时段「{$p}」和外卖配送时间 {$w['start']}-{$w['end']} 重叠了，只能设在这之前或之后");
+            }
+            $list[] = ['start'=>$start,'end'=>$end];
+        }
+        usort($list,fn($a,$b)=>strcmp($a['start'],$b['start']));
+        for($i = 1; $i < count($list); $i++){
+            if($list[$i]['start'] < $list[$i-1]['end']){
+                $this->fail('自取时段之间不能重叠');
+            }
+        }
+        return $list;
+    }
+
+    /**
+     * 自取时段 jsonb → 文字「06:00-07:30, 19:40-22:00」，页面回显用
+     * @param mixed $raw
+     * @return string
+     */
+    public static function pickupPeriodsText(mixed $raw): string
+    {
+        $list = is_string($raw) ? json_decode($raw,true) : $raw;
+        return implode(', ',array_map(fn($p)=>((array)$p)['start'].'-'.((array)$p)['end'],is_array($list) ? $list : []));
     }
 
     public static function fullReduceText(mixed $tiers): string
