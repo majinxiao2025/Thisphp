@@ -103,6 +103,9 @@ class clr_merchant extends controller
             //满减（商户承担）和是否允许到店自取（允许后商户在商户后台自己打开）
             'full_reduce'=>json_encode($this->fullReduce($this->str('full_reduce',200))),
             'pickup_allowed'=>$this->int('pickup_allowed') ? 1 : 0,
+            //自取开关和自取时段（batch40，商户后台也能改）：配送时段以外，这些时段里小程序只能下自取单
+            'pickup_period_on'=>$this->int('pickup_period_on') ? 1 : 0,
+            'pickup_periods'=>json_encode($this->pickupPeriods($this->str('pickup_periods',100))),
             //可以预约明天（默认关闭只能约当天，商户后台也能改）
             'book_tomorrow'=>$this->int('book_tomorrow') ? 1 : 0,
         ];
@@ -701,7 +704,7 @@ class clr_merchant extends controller
                 to_char(s.open_time,\'HH24:MI\') as open_time,to_char(s.close_time,\'HH24:MI\') as close_time,to_char(s.close_limit,\'HH24:MI\') as close_limit,
                 round(s.delivery_fee/100.0,2) as delivery_fee,round(s.min_order/100.0,2) as min_order,round(s.avg_price/100.0,2) as avg_price,
                 round(s.box_fee/100.0,2) as box_fee,s.box_free_count,s.is_open::int as is_open,s.sort,s.status as shop_status,s.description,s.notice,s.notice_on,s.delivery_minutes,
-                s.full_reduce,s.pickup_allowed,s.pickup_on,s.book_tomorrow,
+                s.full_reduce,s.pickup_allowed,s.pickup_on,s.pickup_periods,s.pickup_period_on,s.book_tomorrow,
                 x.address,x.phone,x.circle_id,x.salesman,x.cate_main,x.cate_sub,x.tag,x.is_show,x.show_sales,x.is_recommend,x.is_top,x.is_brand,x.is_dinein,x.hot,
                 x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
             from '.self::FROM." where s.id=$id and x.deleted_at is null and s.school_id in ".$this->schoolIds())[0] ?? null;
@@ -736,6 +739,44 @@ class clr_merchant extends controller
      * @param mixed $tiers qd_shop.full_reduce 解析出来的数组
      * @return string
      */
+    /**
+     * 自取时段文字「06:00-07:30, 19:40-22:00」→ [{"start":"06:00","end":"07:30"}, ...]，按开始时间排好，最多 4 段
+     * 每段开始早于结束（不跨 0 点）、互不重叠，并且在外卖配送时段（系统设置 delivery_start / delivery_end）以外；不对的直接报错
+     * 与商户后台 clr_shop::pickupPeriods() 规则一致
+     * @param string $text
+     * @return array
+     */
+    private function pickupPeriods(string $text): array
+    {
+        $parts = array_values(array_filter(array_map('trim',preg_split('/[,，、;；\s]+/u',$text)),fn($p)=>$p!==''));
+        if(count($parts) > 4){
+            $this->fail('自取时段最多 4 段');
+        }
+        $order = inClass('setting')->get($this->db,'order');
+        $w = ['start'=>(string)($order['delivery_start'] ?? ''),'end'=>(string)($order['delivery_end'] ?? '')];
+        $list = [];
+        foreach ($parts as $p){
+            if(!preg_match('/^([01]?\d|2[0-3]):([0-5]\d)[-~—－至到]+([01]?\d|2[0-3]):([0-5]\d)$/u',$p,$m)){
+                $this->fail("自取时段「{$p}」格式不对，应为 06:00-07:30");
+            }
+            [$start,$end] = [sprintf('%02d:%s',$m[1],$m[2]),sprintf('%02d:%s',$m[3],$m[4])];
+            if($start >= $end){
+                $this->fail("自取时段「{$p}」开始要早于结束（不能跨过 0 点）");
+            }
+            if($w['start'] !== '' && $w['end'] !== '' && $start < $w['end'] && $end > $w['start']){
+                $this->fail("自取时段「{$p}」和外卖配送时间 {$w['start']}-{$w['end']} 重叠了，只能设在这之前或之后");
+            }
+            $list[] = ['start'=>$start,'end'=>$end];
+        }
+        usort($list,fn($a,$b)=>strcmp($a['start'],$b['start']));
+        for($i = 1; $i < count($list); $i++){
+            if($list[$i]['start'] < $list[$i-1]['end']){
+                $this->fail('自取时段之间不能重叠');
+            }
+        }
+        return $list;
+    }
+
     public static function fullReduceText(mixed $tiers): string
     {
         return implode(', ',array_map(fn($t)=>cls_order::yuan(((array)$t)['full'] ?? 0).'-'.cls_order::yuan(((array)$t)['reduce'] ?? 0),is_array($tiers) ? $tiers : []));

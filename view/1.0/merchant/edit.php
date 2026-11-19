@@ -32,8 +32,13 @@ $extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=
         <label class="row"><span>餐盒费(元/份)</span><input name="box_fee" type="number" step="0.01" min="0" value="<?=h($r->box_fee ?? '1.00')?>"> <span class="muted">每点一份收一次（两杯奶茶收两份）；菜品单独设了的按菜品的；0 元的菜和到店自取不收；不算进起送价和满减；商户后台也能改</span></label>
         <label class="row"><span>几份内只收一份餐盒费</span><input name="box_free_count" type="number" step="1" min="0" max="99" value="<?=h((int)($r->box_free_count ?? 0))?>"> <span class="muted">如填 3：一单 1～3 份只收一份餐盒费，第 4 份起每份照收（餐盒费不同时，最便宜的 3 份按其中最贵的收一次）；一单多餐费的叠加配送费按收了几份餐盒费算，第 2 份餐盒费起每份加；0 为每份都收；商户后台也能改</span></label>
         <label class="row"><span>满减</span><input name="full_reduce" value="<?=h(clr_merchant::fullReduceText($r->full_reduce ?? []))?>" maxlength="200" placeholder="如 20-3, 40-8 表示满20减3、满40减8，不设留空"> <span class="muted">按菜品金额（不含配送费），商户承担</span></label>
-        <div class="row"><span>到店自取</span><div class="checks"><label><input type="checkbox" name="pickup_allowed" value="1" <?=(int)($r->pickup_allowed ?? 0)===1?'checked':''?>> 允许这家店开通到店自取</label>
-            <span class="muted">允许后商户在商户后台自己打开<?php if(isset($r->pickup_on)): ?>（商户<?=(int)$r->pickup_on===1?'已打开':'未打开'?>）<?php endif; ?></span></div></div>
+        <div class="row"><span>到店自取</span><div class="checks"><label><input type="checkbox" name="pickup_allowed" value="1" <?=(int)($r->pickup_allowed ?? 1)===1?'checked':''?>> 允许这家店开通到店自取</label>
+            <span class="muted">默认允许，商户在商户后台自己决定是否打开（默认关闭）<?php if(isset($r->pickup_on)): ?>（商户<?=(int)$r->pickup_on===1?'已打开':'未打开'?>）<?php endif; ?></span></div></div>
+        <?php $pp = is_string($r->pickup_periods ?? null) ? json_decode($r->pickup_periods,true) : ($r->pickup_periods ?? []);
+              $ppText = implode(', ',array_map(fn($p)=>((array)$p)['start'].'-'.((array)$p)['end'],is_array($pp) ? $pp : [])); ?>
+        <div class="row"><span>自取开关</span><div class="checks"><label><input type="checkbox" name="pickup_period_on" value="1" <?=(int)($r->pickup_period_on ?? 0)===1?'checked':''?>> 在自取时段里接到店自取的单</label>
+            <span class="muted">商户在商户后台也能改</span></div></div>
+        <label class="row"><span>自取时段</span><input name="pickup_periods" value="<?=h($ppText)?>" maxlength="100" placeholder="如 06:00-07:30, 19:40-22:00"> <span class="muted">只能在外卖配送时段（系统设置 → 订单相关设置，默认 07:30-19:40）以外；打开自取开关后这些时段里小程序只能下自取单</span></label>
         <div class="row"><span>预约明天</span><div class="checks"><label><input type="checkbox" name="book_tomorrow" value="1" <?=(int)($r->book_tomorrow ?? 0)===1?'checked':''?>> 今天打烊后顾客可以预约明天送达</label>
             <span class="muted">不勾只能预约当天，打烊后不能下单；商户后台也能改</span></div></div>
         <label class="row"><span>人均价(元)</span><input name="avg_price" type="number" step="0.01" min="0" value="<?=h($r->avg_price ?? '0')?>"></label>

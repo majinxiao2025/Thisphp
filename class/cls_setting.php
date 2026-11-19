@@ -65,6 +65,9 @@ class cls_setting
             ]],
             'order'=>['订单相关设置',[
                 '配送模式'=>[
+                    //2026-11-19 顾客端 api cls_qindian::deliveryStart() 读取；商户的「配送前可自取」(qd_shop.early_pickup) 在编辑商户里打开
+                    ['key'=>'delivery_start','label'=>'外卖每天开始配送时间','type'=>'time','default'=>'07:30','help'=>'这之前外卖不能立即送出，只能预约这个时间以后送达。留空为不限制'],
+                    ['key'=>'delivery_end','label'=>'外卖每天结束配送时间','type'=>'time','default'=>'19:40','help'=>'商户在商户后台设的自取时段只能在开始到结束这段配送时间以外（如 06:00-07:30、19:40-22:00），自取时段里小程序只能下自取单'],
                     ['key'=>'show_unpaid','label'=>'未支付的订单是否在待接单列表中显示','type'=>'radio','options'=>['1'=>'显示','0'=>'隐藏'],'default'=>'0','help'=>'仅对微信端以及APP端有效'],
                     ['key'=>'rider_auto_refresh','label'=>'配送员外卖订单是否开启自动刷新','type'=>'radio','options'=>self::YES_NO,'default'=>'1'],
                     ['key'=>'preorder_notify','label'=>'预订单是否自动通知配送员','type'=>'radio','options'=>self::YES_NO,'default'=>'0'],
