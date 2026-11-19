@@ -261,17 +261,39 @@ class clr_order extends controller
         if(!is_string($deliveryTime) || !preg_match('/^(now|([01]\d|2[0-3]):[0-5]\d)$/',$deliveryTime)){
             $this->echo_error('送达时间错误');
         }
-        //只能预约当天：休息中并且今天已打烊的，businessPeriods 为空（cls_qindian::todayPeriods()）
+        //只能预约当天：休息中并且今天已打烊的，businessPeriods 为空（cls_qindian::todayPeriods()）；早上 6 点前休息中的也为空
         if(!$shop['isOpen'] && !$shop['businessPeriods']){
-            $this->echo_error('商家今天已打烊，只能预约当天送达，明天再来下单吧');
+            $this->echo_error(date('H:i') < cls_qindian::BOOK_FROM ? '早上 '.cls_qindian::BOOK_FROM.' 开始预约，请稍后再来' : '商家今天已打烊，只能预约当天送达，明天再来下单吧');
         }
         if($deliveryTime === 'now' && !$shop['isOpen']){
             $this->echo_error('商家休息中，请选择预约时间');
         }
-        if($deliveryTime !== 'now' && !$qindian->inDeliveryPeriods($shop['businessPeriods'],$deliveryTime)){
-            $this->echo_error('请选择营业时间内的时间');
+        $from = $shop['deliveryFrom'];
+        if($shop['pickupOnly']){
+            //商户设的自取时段（配送时段以外，2026-11-19）：只能到店自取，取餐时间在这个时段里
+            if(!$pickup){
+                $this->echo_error($shop['pickupOnlyText']);
+            }
+            if($deliveryTime !== 'now' && ($deliveryTime <= date('H:i') || $deliveryTime > $shop['pickupUntil'])){
+                $this->echo_error("取餐时间最晚到 {$shop['pickupUntil']}，请重新选择");
+            }
+            $deliveryAt = $deliveryTime === 'now' ? null : $this->deliveryAt($deliveryTime,$input->deliveryDate ?? null,$shop['pickupPeriods'],false);
+        }else{
+            //外卖每天 deliveryFrom（默认 07:30）开始配送，送达（取餐）时间不能早于它（2026-11-19）
+            if($from !== ''){
+                if($deliveryTime === 'now' && $shop['deliveryLater']){
+                    $this->echo_error($pickup ? "这家店 $from 以后才能自取，请选择取餐时间" : "外卖 $from 开始配送，请选择预约送达时间");
+                }
+                if($deliveryTime !== 'now' && $deliveryTime < $from){
+                    $this->echo_error($pickup ? "取餐时间不能早于 $from，请重新选择" : "外卖 $from 开始配送，请选择 $from 以后的送达时间");
+                }
+            }
+            //预约时间最早是营业开始后 30 分钟（2026-11-19）
+            if($deliveryTime !== 'now' && !$qindian->inBookingPeriods($shop['businessPeriods'],$deliveryTime)){
+                $this->echo_error('预约时间最早是营业开始后 '.cls_qindian::BOOK_AFTER_OPEN.' 分钟，请重新选择');
+            }
+            $deliveryAt = $deliveryTime === 'now' ? null : $this->deliveryAt($deliveryTime,$input->deliveryDate ?? null,$shop['businessPeriods'],$shop['bookTomorrow']);
         }
-        $deliveryAt = $deliveryTime === 'now' ? null : $this->deliveryAt($deliveryTime,$input->deliveryDate ?? null,$shop['businessPeriods'],$shop['bookTomorrow']);
         $remark = cls_qindian::text($input->remark ?? '',50);
         if($remark === null){
             $this->echo_error('备注最多 50 个字');

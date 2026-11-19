@@ -12,7 +12,7 @@ class cls_qindian
     public const SHOP_FIELDS = "s.id,s.school_id,s.name,coalesce(nullif(s.logo_thumb,''),s.logo) as logo,s.rating,s.monthly_sales,s.avg_price,s.canteen,s.floor,to_json(s.tags) as tags,"
         ."to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,s.delivery_fee,s.min_order,s.is_open,"
         ."s.description,s.notice,s.notice_on,s.delivery_minutes,coalesce(x.show_sales,1) as show_sales,"
-        ."s.full_reduce,s.pickup_allowed,s.pickup_on,s.box_fee,s.box_free_count,s.book_tomorrow,"
+        ."s.full_reduce,s.pickup_allowed,s.pickup_on,s.pickup_periods,s.pickup_period_on,s.box_fee,s.box_free_count,s.book_tomorrow,"
         //一单多餐费（代理后台营销插件，表别名 m=qd_multi_fee，只连启用的）：基础配送费、叠加费、起始叠加费，单位元
         ."m.base_fee as multi_base,m.extra_fee as multi_extra,m.start_price as multi_start";
 
@@ -55,6 +55,7 @@ class cls_qindian
     public function shops(cls_postgresql $db, string $where = ''): array
     {
         $rows = $db->select(self::shopFrom($db),'where '.self::SHOP_VISIBLE." $where ".self::SHOP_ORDER,self::SHOP_FIELDS);
+        $this->deliveryFrom = self::deliveryWindow($db)['start'];
         $ids = array_map(fn($row)=>(int)$row->id,$rows);
         $periods = $this->periodsByShop($db,$ids);
         $offline = $this->printerOfflineShops($db,$ids);
@@ -75,6 +76,52 @@ class cls_qindian
     public function shop(cls_postgresql $db, int $id): ?array
     {
         return $this->shops($db,"and s.id=$id")[0] ?? null;
+    }
+
+    //外卖每天开始配送的时间（shops() 里读一次，formatShop() 用）
+    private string $deliveryFrom = '';
+
+    /**
+     * 外卖每天的配送时段：代理后台「系统设置 → 订单相关设置」的 delivery_start / delivery_end（qd_setting key=order），
+     * 没保存过是 07:30 / 19:40，留空为不限制（2026-11-19）
+     * 开始前外卖只能预约那以后送达；商户自己设的自取时段（qd_shop.pickup_periods）在这个时段以外，商户后台保存时校验
+     * @param cls_postgresql $db
+     * @return array ['start'=>HH:MM 或 '', 'end'=>HH:MM 或 '']
+     */
+    public static function deliveryWindow(cls_postgresql $db): array
+    {
+        static $cached = null;
+        if($cached === null){
+            $q = $db->query("select value from {$db->tablePre}setting where key='order'");
+            $row = $q ? pg_fetch_object($q) : false;
+            $saved = $row ? json_decode((string)$row->value,true) : null;
+            $cached = [];
+            foreach (['start'=>'07:30','end'=>'19:40'] as $k=>$default){
+                $v = is_array($saved) && array_key_exists("delivery_$k",$saved) ? (string)$saved["delivery_$k"] : $default;
+                $cached[$k] = preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$v) ? $v : '';
+            }
+        }
+        return $cached;
+    }
+
+    /**
+     * 商户设的自取时段 qd_shop.pickup_periods（jsonb，[{"start":"06:00","end":"07:30"}, ...]）→ 时段数组，格式不对的去掉
+     * @param mixed $raw
+     * @return array [['start'=>'06:00','end'=>'07:30'], ...]
+     */
+    public static function pickupPeriods(mixed $raw): array
+    {
+        $list = is_string($raw) ? json_decode($raw,true) : (is_array($raw) ? $raw : null);
+        $out = [];
+        foreach (is_array($list) ? $list : [] as $p){
+            $p = (array)$p;
+            $start = self::clock($p['start'] ?? null);
+            $end = self::clock($p['end'] ?? null);
+            if($start !== null && $end !== null && $start < $end){
+                $out[] = ['start'=>$start,'end'=>$end];
+            }
+        }
+        return $out;
     }
 
     /**
@@ -564,6 +611,61 @@ class cls_qindian
     }
 
     /**
+     * 每天几点起小程序可以预约（之前休息中的商家都不能下单，2026-11-19）
+     */
+    public const BOOK_FROM = '06:00';
+
+    /**
+     * 预约的送达（取餐）时间最早是营业开始后多少分钟（2026-11-19）
+     */
+    public const BOOK_AFTER_OPEN = 30;
+
+    /**
+     * 预约时间是否可选：在某个营业时段的「开始 + BOOK_AFTER_OPEN 分钟」到结束之间（含结束）
+     * 营业到次日的时段按跨过 0 点算；全天营业（开始等于结束）的不限
+     * @param array $periods [['start'=>'10:00','end'=>'22:00'], ...]
+     * @param string $time HH:MM
+     * @return bool
+     */
+    public function inBookingPeriods(array $periods, string $time): bool
+    {
+        $min = fn(string $t) => (int)substr($t,0,2) * 60 + (int)substr($t,3,2);
+        $t = $min($time);
+        foreach ($periods as ['start'=>$start,'end'=>$end]){
+            if($start === $end){
+                return true;
+            }
+            $len = ($min($end) - $min($start) + 1440) % 1440;
+            $offset = ($t - $min($start) + 1440) % 1440;
+            if($offset >= self::BOOK_AFTER_OPEN && $offset <= $len){
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 外卖配送的营业时间文字：开始时间早于开始配送时间的从开始配送时间算，整段都在那之前的不显示（2026-11-19）
+     * @param array $periods [['start'=>'06:00','end'=>'19:40'], ...]
+     * @param string $from 开始配送时间 HH:MM，空为不限
+     * @return string 如「07:30-19:40」
+     */
+    private static function deliveryHours(array $periods, string $from): string
+    {
+        $out = [];
+        foreach ($periods as ['start'=>$start,'end'=>$end]){
+            if($from !== '' && $start < $end && $start < $from){
+                if($end <= $from){
+                    continue;
+                }
+                $start = $from;
+            }
+            $out[] = "$start-$end";
+        }
+        return implode(' ',$out ?: array_map(fn($p)=>$p['start'].'-'.$p['end'],$periods));
+    }
+
+    /**
      * 商家输出格式，对应小程序 services/api.js 的 getShops
      * - monthlySales 为 null 表示总后台关闭了「销量显示」
      * - businessPeriods 为营业时段，businessHours 为展示用的文字
@@ -579,6 +681,29 @@ class cls_qindian
         $periods ??= [['start'=>$shop->open_time,'end'=>$shop->close_time]];
         $isOpen = $shop->is_open === 't' && $this->inPeriods($periods) && !$printerOffline;
         $bookable = $isOpen || (int)($shop->book_tomorrow ?? 0) === 1 ? $periods : self::todayPeriods($periods);
+        //早上 BOOK_FROM（6 点）以前休息中的商家都不能预约（2026-11-19）
+        $early = !$isOpen && date('H:i') < self::BOOK_FROM;
+        if($early){
+            $bookable = [];
+        }
+        $pickup = (int)($shop->pickup_allowed ?? 0) === 1 && (int)($shop->pickup_on ?? 0) === 1;
+        //营业了但还没到外卖开始配送的时间（2026-11-19）：外卖只能预约那以后送达
+        $from = $this->deliveryFrom;
+        $deliveryLater = $isOpen && $from !== '' && date('H:i') < $from;
+        //商户自己设的自取时段（配送时段以外，如 06:00-07:30、19:40-22:00）：现在在里面、营业开关打开、打印机在线，并且现在不能外卖时，只能到店自取
+        //不在自取时段时和原来一样（没开通到店自取的只能外卖）
+        //自取开关（pickup_period_on）关着时自取时段不生效
+        $pickupPeriods = (int)($shop->pickup_period_on ?? 0) === 1 ? self::pickupPeriods($shop->pickup_periods ?? null) : [];
+        $now = date('H:i');
+        $current = null;
+        foreach ($pickupPeriods as $p){
+            if($now >= $p['start'] && $now < $p['end']){
+                $current = $p;
+                break;
+            }
+        }
+        $pickupOnly = $current !== null && $shop->is_open === 't' && !$printerOffline && !($isOpen && !$deliveryLater);
+        $accepting = $isOpen || $pickupOnly;
         return [
             'id'=>(int)$shop->id,
             'schoolId'=>(int)$shop->school_id,
@@ -592,13 +717,28 @@ class cls_qindian
             'canteen'=>$shop->canteen ?? '',
             'floor'=>$shop->floor ?? '',
             'tags'=>is_array($shop->tags) ? $shop->tags : [],
-            'businessHours'=>implode(' ',array_map(fn($p)=>$p['start'].'-'.$p['end'],$periods)),
+            //只能自取的时候显示现在这个自取时段「自取 06:00-07:30」，其他时候显示外卖配送的时间（开始时间不早于开始配送时间）
+            'businessHours'=>$pickupOnly ? "自取 {$current['start']}-{$current['end']}" : self::deliveryHours($periods,$from),
             //只能预约当天（2026-11-15）：休息中并且今天后面没有营业时段了（已打烊）返回空数组，小程序就算不出明天的预约时间、提交不了；见 todayPeriods()
             //商家打开了「可以预约明天」（book_tomorrow）的照常返回，今天打烊后小程序给出明天的预约时间
             'businessPeriods'=>$bookable,
             'bookTomorrow'=>(int)($shop->book_tomorrow ?? 0) === 1,
             //今天已打烊、不能下单（休息中，今天后面也没有能预约的时段）：小程序显示灰色「今日已打烊」，不能加购结算（2026-11-15）
-            'closedToday'=>!$isOpen && !$bookable,
+            'closedToday'=>!$accepting && !$bookable,
+            //不能下单时给顾客看的话：6 点前「早上 6:00 开始预约」，其他「商家今日已打烊，明天再来吧」（2026-11-19）
+            'closedText'=>!$accepting && !$bookable ? ($early ? '早上 '.self::BOOK_FROM.' 开始预约' : '商家今日已打烊，明天再来吧') : '',
+            //短的，商家卡片标签和结算按钮用
+            'closedLabel'=>!$accepting && !$bookable ? ($early ? self::BOOK_FROM.' 开始预约' : '今日已打烊') : '',
+            //外卖每天开始配送的时间 HH:MM（空为不限制），送达时间不能早于它
+            'deliveryFrom'=>$this->deliveryFrom,
+            //营业中但还没到 deliveryFrom：外卖不能「立即送出」
+            'deliveryLater'=>$deliveryLater,
+            //现在只能到店自取（在商户设的自取时段里）：不能下外卖单，取餐时间最晚到 pickupUntil（这个时段结束）
+            'pickupOnly'=>$pickupOnly,
+            'pickupUntil'=>$pickupOnly ? $current['end'] : '',
+            'pickupOnlyText'=>$pickupOnly ? "现在只能到店自取（自取到 {$current['end']}）".($from !== '' && $now < $from ? "，外卖 $from 开始配送" : '') : '',
+            //商户设的自取时段，小程序只能自取时按它算可选的取餐时间
+            'pickupPeriods'=>$pickupPeriods,
             //启用了一单多餐费的按它的基础配送费，否则按商户资料的配送费
             'deliveryFee'=>isset($shop->multi_base) ? (int)round($shop->multi_base * 100) : (int)$shop->delivery_fee,
             //一单多餐费：extra 叠加费、startPrice 起始叠加费（分），没启用时为 null，见 extraDeliveryFee()
@@ -608,7 +748,8 @@ class cls_qindian
             'boxFee'=>(int)($shop->box_fee ?? 0),
             //前几份只收一份餐盒费：一单按份数数，前 N 份合起来只收一份，超出的每份照收；0 为不启用（batch33）
             'boxFreeCount'=>(int)($shop->box_free_count ?? 0),
-            'isOpen'=>$isOpen,
+            //现在能下单（外卖营业中，或者在自取时段里只能自取）
+            'isOpen'=>$accepting,
             'description'=>$shop->description ?? '',
             //公告只有后台开了「在顾客端显示」才输出，否则为空字符串
             'notice'=>(int)($shop->notice_on ?? 0) === 1 ? ($shop->notice ?? '') : '',
@@ -616,7 +757,7 @@ class cls_qindian
             //满减档位 [{full, reduce}]，商户承担
             'fullReduce'=>self::fullReduceTiers($shop->full_reduce ?? []),
             //能否到店自取：代理后台允许并且商户打开
-            'pickup'=>(int)($shop->pickup_allowed ?? 0) === 1 && (int)($shop->pickup_on ?? 0) === 1,
+            'pickup'=>$pickup || $pickupOnly,
         ];
     }
 }
