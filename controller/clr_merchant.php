@@ -71,7 +71,8 @@ class clr_merchant extends controller
         $this->need('merchant/list');
         $this->mustPost();
         $id = $this->int('id');
-        if($id && !$this->row($id)){
+        $old = $id ? $this->row($id) : null;
+        if($id && !$old){
             $this->fail('商户不存在');
         }
         //qd_shop：顾客端看得到的信息
@@ -136,6 +137,12 @@ class clr_merchant extends controller
             if(!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$shop[$k])){
                 $this->fail("{$label}应为 时:分，如 10:00");
             }
+        }
+        //这里设的结束时间也是商户后台能设的最晚结束时间（batch39 close_limit）；
+        //表单显示的是上限，没改上限时保留商户自己改早了的结束时间
+        $shop['close_limit'] = $shop['close_time'];
+        if($old && $old->close_limit === $shop['close_time']){
+            $shop['close_time'] = $old->close_time;
         }
         if($shop['logo'] !== '' && !preg_match('#^(https?://|/)#',$shop['logo'])){
             $this->fail('logo 地址需以 http(s):// 或 / 开头');
@@ -262,7 +269,8 @@ class clr_merchant extends controller
         }
         $ids = 'select x.id from qd_store x where x.status=1 and x.deleted_at is null and x.id in '.$this->shopIds();
         $this->db->query('BEGIN');
-        $n = $this->db->update('shop',"where id in ($ids)",['open_time'=>$open,'close_time'=>$close]);
+        //结束时间同时作为商户后台能设的最晚结束时间（batch39 close_limit）
+        $n = $this->db->update('shop',"where id in ($ids)",['open_time'=>$open,'close_time'=>$close,'close_limit'=>$close]);
         $this->db->delete('business_time',"where store_id in ($ids)");
         $this->db->query('COMMIT');
         $this->echo_json([],"已把 $n 个商户的营业时间设为 $open-$close");
@@ -690,7 +698,7 @@ class clr_merchant extends controller
     {
         $this->syncExt($id);
         return $this->db->rows('select s.id,s.school_id,s.name,s.logo,s.monthly_sales,s.canteen,s.floor,s.tags,
-                to_char(s.open_time,\'HH24:MI\') as open_time,to_char(s.close_time,\'HH24:MI\') as close_time,
+                to_char(s.open_time,\'HH24:MI\') as open_time,to_char(s.close_time,\'HH24:MI\') as close_time,to_char(s.close_limit,\'HH24:MI\') as close_limit,
                 round(s.delivery_fee/100.0,2) as delivery_fee,round(s.min_order/100.0,2) as min_order,round(s.avg_price/100.0,2) as avg_price,
                 round(s.box_fee/100.0,2) as box_fee,s.box_free_count,s.is_open::int as is_open,s.sort,s.status as shop_status,s.description,s.notice,s.notice_on,s.delivery_minutes,
                 s.full_reduce,s.pickup_allowed,s.pickup_on,s.book_tomorrow,

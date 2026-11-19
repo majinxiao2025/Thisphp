@@ -23,7 +23,8 @@ $extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=
         <label class="row"><span>标签</span><input name="tags" value="<?=h(implode(',',(array)($r->tags ?? [])))?>" maxlength="200" placeholder="逗号分隔，最多 10 个"></label>
         <div class="row"><span>营业时间</span><div class="checks">
             <input type="time" name="open_time" value="<?=h($r->open_time ?? '10:00')?>" required aria-label="开始"> 至
-            <input type="time" name="close_time" value="<?=h($r->close_time ?? '22:00')?>" required aria-label="结束">
+            <input type="time" name="close_time" value="<?=h($r->close_limit ?? $r->close_time ?? '22:00')?>" required aria-label="结束">
+            <span class="muted">商户后台只能把结束时间改得比这个早<?php if($r && $r->close_limit !== null && $r->close_time !== $r->close_limit): ?>，商户现在设的是 <?=h($r->close_time)?> 结束<?php endif; ?></span>
         </div></div>
         <div class="row"><span>配送费</span><div class="checks"><?php if($r): ?><b><?=h($r->delivery_fee ?? '0')?> 元</b><?php endif; ?>
             <span class="muted">在「应用 → 骑手 → <a href="/plugin/items?r=multi_fee">一单多餐费</a>」按商户设置（基础配送费、叠加费、起始叠加费），新商户默认 2.3 元</span></div></div>
