@@ -22,6 +22,11 @@ class clr_order extends controller
     //到店自取的订单状态文字和说明（没有骑手，商户确认顾客取餐后完成）
     private const PICKUP_STATUS_TEXT = [2=>'备餐中',4=>'已取餐'];
     private const PICKUP_HINT = [1=>'等待商家接单，接单后凭取餐号到店取餐',2=>'商家正在备餐，请凭取餐号到店取餐',4=>'已取餐，祝您用餐愉快'];
+    //扫桌码点的堂食单（type=dinein，2026-11-20）：没有骑手，商家上齐菜后在商户后台点「已上餐」完成
+    private const DINEIN_STATUS_TEXT = [2=>'备餐中',4=>'已上餐'];
+    private const DINEIN_HINT = [1=>'等待商家接单，接单后马上备餐',2=>'商家正在备餐，请在座位上稍候',4=>'菜已上齐，祝您用餐愉快'];
+    //顾客端能看到的订单种类：外卖（含到店自取）和堂食
+    private const USER_TYPES = "('takeout','dinein')";
     //退款状态：0无 1申请中 2已退款 3已拒绝
     private const REFUND_TEXT = [1=>'退款申请中',2=>'已退款',3=>'退款被拒绝'];
     //顾客在商家接单前取消已付款的订单，直接全额退款时记的退款原因
@@ -55,7 +60,8 @@ class clr_order extends controller
      * {
      *   "shopId": 1,
      *   "items": [{"id": 101, "count": 2, "specs": [{"group": "份量", "items": ["大份"]}, {"group": "加料", "items": ["加蛋", "加肠"]}]}],
-     *   "takeType": "delivery",  // 或 "pickup" 到店自取（商家开通了才行，不收配送费、不要求起送价）
+     *   "takeType": "delivery",  // 或 "pickup" 到店自取（商家开通了才行，不收配送费、不要求起送价）；或 "dinein" 扫桌码堂食（2026-11-20）
+     *   "tableId": 12,           // 堂食时：桌码里的桌台 id（cls_qindian::dineinTable()），不收配送费和餐盒费、不要求起送价、不要收货信息、只能立即下单
      *   "address": {"buildingId": 1, "floor": 3, "room": "302", "name": "张同学", "phone": "13800000000"},  // 外卖配送时
      *   "contact": {"name": "张同学", "phone": "13800000000"},  // 到店自取时
      *   "deliveryTime": "now",   // 或 "18:30"：预约下单后最近的这个时间（自取时为取餐时间），商家休息中时只能预约
@@ -91,6 +97,20 @@ class clr_order extends controller
         if($pickup && !$shop['pickup']){
             $this->echo_error('这家店暂不支持到店自取');
         }
+        //扫桌码堂食：桌台要属于这家店，并且平台、代理、商户都开通了（2026-11-20）
+        $dine = ($input->takeType ?? '') === 'dinein';
+        $table = null;
+        if($dine){
+            $table = cls_qindian::dineinTable($this->db,$input->tableId ?? null);
+            if(!$table['ok'] || $table['shopId'] !== $shopId){
+                $this->echo_error($table['ok'] ? '桌码和商家不一致，请重新扫码' : $table['msg']);
+            }
+            if(!$shop['isOpen']){
+                $this->echo_error('商家休息中，暂时不能扫码点餐');
+            }
+        }
+        //不用配送的单：到店自取、堂食
+        $noDelivery = $pickup || $dine;
 
         //菜品：每行 1~99 份，同一菜品选了同样规格的合并
         $items = $input->items ?? null;
@@ -190,14 +210,14 @@ class clr_order extends controller
         foreach ($lines as $line){
             $itemsTotal += $line['price'] * $line['count'];
         }
-        if(!$pickup && $itemsTotal < $shop['minOrder']){
+        if(!$noDelivery && $itemsTotal < $shop['minOrder']){
             $this->echo_error('未达到起送价');
         }
         //餐盒费按份收：菜品设了餐盒费的按菜品的，没设（null）的按商家的；菜品设 0、0 元的菜（单价含规格加价）不收；
         //到店自取不收；不算进起送价、满减和红包门槛（batch27）
         //商家设了 boxFreeCount=N 的：前 N 份合起来只收一份，超出的每份照收（batch33，见 cls_qindian::boxCharges()）
         $boxCharges = [];
-        if(!$pickup){
+        if(!$noDelivery){
             $fees = [];
             foreach ($lines as $line){
                 if($line['price'] > 0){
@@ -212,7 +232,11 @@ class clr_order extends controller
         //收货信息：外卖配送要宿舍楼（必须属于商家所在学校）或手动填写的地点（address.place），到店自取只要联系人
         //手动填写的地点：building_id=0、building_name=地点、floor=0、room 为空
         $schoolId = $shop['schoolId'];
-        if($pickup){
+        if($dine){
+            //堂食不要收货信息，地点记为「堂食 桌号」（后台旧页面显示地址的地方能看到桌号）
+            $contact = null;
+            $place = ['building_id'=>0,'building_name'=>mb_substr('堂食 '.$table['name'],0,50),'floor'=>0,'room'=>''];
+        }elseif($pickup){
             $contact = $input->contact ?? null;
             if(!is_object($contact)){
                 $this->echo_error('请填写取餐人');
@@ -248,28 +272,36 @@ class clr_order extends controller
                 $place = ['building_id'=>(int)$building->id,'building_name'=>$building->name,'floor'=>$floor,'room'=>$room];
             }
         }
-        $name = cls_qindian::text($contact->name ?? null,20);
-        if(!$name){
-            $this->echo_error($pickup ? '请填写取餐人' : '请填写联系人');
+        [$name,$phone] = ['',''];
+        if(!$dine){
+            $name = cls_qindian::text($contact->name ?? null,20);
+            if(!$name){
+                $this->echo_error($pickup ? '请填写取餐人' : '请填写联系人');
+            }
+            $phone = $contact->phone ?? null;
+            if(!is_string($phone) || !preg_match('/^1\d{10}$/',$phone)){
+                $this->echo_error('请填写正确的手机号');
+            }
         }
-        $phone = $contact->phone ?? null;
-        if(!is_string($phone) || !preg_match('/^1\d{10}$/',$phone)){
-            $this->echo_error('请填写正确的手机号');
-        }
-        //商家休息中也可以下单，但只能预约营业时段内的送达（取餐）时间
-        $deliveryTime = $input->deliveryTime ?? 'now';
+        //商家休息中也可以下单，但只能预约营业时段内的送达（取餐）时间；堂食只能立即下单（上面已要求商家营业中）
+        $deliveryTime = $dine ? 'now' : ($input->deliveryTime ?? 'now');
         if(!is_string($deliveryTime) || !preg_match('/^(now|([01]\d|2[0-3]):[0-5]\d)$/',$deliveryTime)){
             $this->echo_error('送达时间错误');
         }
+        $deliveryAt = null;
         //只能预约当天：休息中并且今天已打烊的，businessPeriods 为空（cls_qindian::todayPeriods()）；早上 6 点前休息中的也为空
-        if(!$shop['isOpen'] && !$shop['businessPeriods']){
+        if($dine){
+            //堂食：不受预约、配送时段、自取时段的限制
+        }elseif(!$shop['isOpen'] && !$shop['businessPeriods']){
             $this->echo_error(date('H:i') < cls_qindian::BOOK_FROM ? '早上 '.cls_qindian::BOOK_FROM.' 开始预约，请稍后再来' : '商家今天已打烊，只能预约当天送达，明天再来下单吧');
         }
-        if($deliveryTime === 'now' && !$shop['isOpen']){
+        if(!$dine && $deliveryTime === 'now' && !$shop['isOpen']){
             $this->echo_error('商家休息中，请选择预约时间');
         }
         $from = $shop['deliveryFrom'];
-        if($shop['pickupOnly']){
+        if($dine){
+            //堂食不受下面的时段限制
+        }elseif($shop['pickupOnly']){
             //商户设的自取时段（配送时段以外，2026-11-19）：只能到店自取，取餐时间在这个时段里
             if(!$pickup){
                 $this->echo_error($shop['pickupOnlyText']);
@@ -300,7 +332,7 @@ class clr_order extends controller
         }
 
         //优惠：满减（按菜品金额取最高一档）和本店红包，都由商户承担；实付至少 1 分钱（微信支付的下限）
-        $deliveryFee = ($pickup || $allFreeDelivery) ? 0 : $shop['deliveryFee'];
+        $deliveryFee = ($noDelivery || $allFreeDelivery) ? 0 : $shop['deliveryFee'];
         //一单多餐费：按收了几份餐盒费算，第 2 份餐盒费起每份加叠加费；免配送费的不加（2026-11-16）
         if($deliveryFee > 0){
             $deliveryFee += cls_qindian::extraDeliveryFee($boxCharges,$shop['multiFee']);
@@ -341,6 +373,9 @@ class clr_order extends controller
             'school_id'=>$schoolId,
             'shop_id'=>$shopId,
             'take_type'=>$pickup ? 2 : 1,
+            //堂食单（2026-11-20）：配送端只看 type='takeout'，堂食单不会出现在抢单、派单里
+            'type'=>$dine ? 'dinein' : 'takeout',
+            'table_no'=>$dine ? mb_substr($table['name'],0,20) : '',
             'items_total'=>$itemsTotal,
             'box_fee'=>$boxFee,
             'delivery_fee'=>$deliveryFee,
@@ -452,7 +487,7 @@ class clr_order extends controller
         //多取一条判断是否还有下一页
         $limit = self::PAGE_SIZE + 1;
         $rows = $this->db->fetch_object($this->db->query('select '.self::ORDER_FIELDS.' from '.$this->orderFrom()
-            ." where o.user_id=$uid and o.type='takeout' and o.user_deleted=0 $filter order by o.created_at desc,o.id desc limit $limit offset $offset"));
+            ." where o.user_id=$uid and o.type in ".self::USER_TYPES." and o.user_deleted=0 $filter order by o.created_at desc,o.id desc limit $limit offset $offset"));
         $hasMore = count($rows) > self::PAGE_SIZE;
         $rows = array_slice($rows,0,self::PAGE_SIZE);
         $items = $this->itemsByOrder(array_map(fn($row)=>(int)$row->id,$rows));
@@ -520,7 +555,7 @@ class clr_order extends controller
     {
         $uid = $this->requireUid();
         $row = $this->db->fetch_object($this->db->query('select count(*) filter (where status=0) as unpaid,count(*) filter (where status in (1,2,3)) as doing from '
-            .$this->db->tablePre."order where user_id=$uid and type='takeout'"))[0] ?? null;
+            .$this->db->tablePre."order where user_id=$uid and type in ".self::USER_TYPES))[0] ?? null;
         $this->echo_json([
             'unpaid'=>(int)($row->unpaid ?? 0),
             'doing'=>(int)($row->doing ?? 0),
@@ -536,7 +571,7 @@ class clr_order extends controller
     public function active(): void
     {
         $uid = $this->requireUid();
-        $where = "o.user_id=$uid and o.type='takeout' and o.status in (0,1,2,3) and o.created_at > now() - interval '24 hours'";
+        $where = "o.user_id=$uid and o.type in ".self::USER_TYPES." and o.status in (0,1,2,3) and o.created_at > now() - interval '24 hours'";
         $rows = $this->db->fetch_object($this->db->query('select '.self::ORDER_FIELDS.' from '.$this->orderFrom()
             ." where $where order by o.created_at desc,o.id desc limit 3"));
         $count = (int)$this->db->fetch_object($this->db->query('select count(*) as n from '.$this->orderFrom()." where $where"))[0]->n;
@@ -565,7 +600,7 @@ class clr_order extends controller
         }
         $pre = $this->db->tablePre;
         $rows = $this->db->fetch_object($this->db->query("select i.dish_id,count(distinct o.id) as times from {$pre}order_item i "
-            ."join {$pre}order o on o.id=i.order_id where o.user_id=$uid and o.type='takeout' and o.paid_at is not null and o.status<>9 "
+            ."join {$pre}order o on o.id=i.order_id where o.user_id=$uid and o.type in ".self::USER_TYPES." and o.paid_at is not null and o.status<>9 "
             ."group by i.dish_id order by times desc,max(o.created_at) desc limit 50"));
         $times = array_column(array_map(fn($row)=>['id'=>(int)$row->dish_id,'times'=>(int)$row->times],$rows),'times','id');
         $cards = [];
@@ -891,7 +926,7 @@ class clr_order extends controller
         ."to_char(o.accepted_at,'YYYY-MM-DD HH24:MI') as accepted_at,to_char(o.picked_at,'YYYY-MM-DD HH24:MI') as picked_at,"
         ."to_char(o.finished_at,'YYYY-MM-DD HH24:MI') as finished_at,to_char(o.canceled_at,'YYYY-MM-DD HH24:MI') as canceled_at,"
         ."o.pay_type,o.transaction_id,extract(epoch from o.finished_at)::bigint as finished_ts,extract(epoch from o.paid_at)::bigint as paid_ts,"
-        ."o.take_type,o.serial_no,o.reduce_amount,o.coupon_amount,o.user_coupon_id,o.refund_items,o.refund_images,o.refund_reply,"
+        ."o.take_type,o.type,o.table_no,o.serial_no,o.reduce_amount,o.coupon_amount,o.user_coupon_id,o.refund_items,o.refund_images,o.refund_reply,"
         ."cm.score as cm_score,cm.goods_score as cm_goods_score,cm.delivery_score as cm_delivery_score,cm.content as cm_content,cm.reply as cm_reply,cm.images as cm_images";
 
     private function orderFrom(): string
@@ -973,7 +1008,8 @@ class clr_order extends controller
     {
         $status = (int)$order->status;
         $paid = $order->paid === 't';
-        $pickup = (int)($order->take_type ?? 1) === 2;
+        $dine = ($order->type ?? '') === 'dinein';
+        $pickup = !$dine && (int)($order->take_type ?? 1) === 2;
         //小票打印失败被自动拒单的（见 cls_printer::reject()）
         $rejected = $status === 9 && $order->refund_reason === cls_printer::REJECT_REASON;
         $data = [
@@ -987,11 +1023,13 @@ class clr_order extends controller
             'status'=>$status,
             'paid'=>$paid,
             //delivery 外卖配送 / pickup 到店自取；自取的取餐号就是当日流水号，付款后才有
-            'takeType'=>$pickup ? 'pickup' : 'delivery',
+            //dinein 扫桌码堂食（2026-11-20），tableNo 是桌号
+            'takeType'=>$dine ? 'dinein' : ($pickup ? 'pickup' : 'delivery'),
+            'tableNo'=>$dine ? (string)($order->table_no ?? '') : '',
             'pickupCode'=>$pickup && $paid && (int)($order->serial_no ?? 0) > 0 ? (string)(int)$order->serial_no : '',
             //已接单并且骑手已接到单（指派或抢单）时显示「骑手取餐中」，与配送端联动
-            'statusText'=>$rejected ? '商家已拒单' : ($pickup ? (self::PICKUP_STATUS_TEXT[$status] ?? self::STATUS_TEXT[$status] ?? '处理中')
-                : ($status === 2 && (int)$order->deliveryer_id > 0 ? '骑手取餐中' : (self::STATUS_TEXT[$status] ?? '处理中'))),
+            'statusText'=>$rejected ? '商家已拒单' : ($dine ? (self::DINEIN_STATUS_TEXT[$status] ?? self::STATUS_TEXT[$status] ?? '处理中') : ($pickup ? (self::PICKUP_STATUS_TEXT[$status] ?? self::STATUS_TEXT[$status] ?? '处理中')
+                : ($status === 2 && (int)$order->deliveryer_id > 0 ? '骑手取餐中' : (self::STATUS_TEXT[$status] ?? '处理中')))),
             'refundText'=>self::REFUND_TEXT[(int)$order->refund_status] ?? '',
             'createdAt'=>$order->created_at,
             'deliveryTime'=>$order->delivery_time,
@@ -1010,7 +1048,7 @@ class clr_order extends controller
         if($detail){
             $data += [
                 'statusHint'=>$rejected ? '商家暂时无法接单，订单已取消，支付金额将原路退回'
-                    : ($pickup && in_array($status,[1,2,4],true) ? self::PICKUP_HINT[$status] : $this->statusHint($status,(int)$order->deliveryer_id > 0,(int)$order->created_ts)),
+                    : ($dine && in_array($status,[1,2,4],true) ? self::DINEIN_HINT[$status] : ($pickup && in_array($status,[1,2,4],true) ? self::PICKUP_HINT[$status] : $this->statusHint($status,(int)$order->deliveryer_id > 0,(int)$order->created_ts))),
                 'itemsTotal'=>(int)$order->items_total,
                 'deliveryFee'=>(int)$order->delivery_fee,
                 'boxFee'=>(int)($order->box_fee ?? 0), //餐盒费

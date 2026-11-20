@@ -73,6 +73,33 @@ class cls_qindian
      * @param int $id
      * @return array|null
      */
+    /**
+     * 扫桌码点餐（堂食，2026-11-20）：桌码 scene「t=桌台id」对应的桌台（商户后台 clr_table，qd_shop_table）
+     * 能用 = 桌台存在且启用、商户没删除、商户开了「堂食店」（qd_store.is_dinein，代理后台）、商户所在学校的代理开通了扫码点餐（qd_agent.dinein_on，平台总后台）
+     * @param cls_postgresql $db
+     * @param mixed $id 桌台 id
+     * @return array ['ok'=>bool,'msg'=>不能用时给顾客看的原因,'id','name'=>桌号,'shopId']
+     */
+    public static function dineinTable(cls_postgresql $db, mixed $id): array
+    {
+        $id = self::toId($id);
+        $pre = $db->tablePre;
+        $t = $id ? ($db->fetch_object($db->query("select t.id,t.name,t.status,t.shop_id,x.is_dinein,x.deleted_at is null as alive,a.dinein_on "
+            ."from {$pre}shop_table t join {$pre}shop s on s.id=t.shop_id left join {$pre}store x on x.id=s.id "
+            ."left join {$pre}school sc on sc.id=s.school_id left join {$pre}agent a on a.id=sc.agent_id where t.id=$id"))[0] ?? null) : null;
+        if(!$t || ($t->alive ?? 'f') !== 't'){
+            return ['ok'=>false,'msg'=>'这个桌码已失效，请找店员点餐'];
+        }
+        $row = ['id'=>(int)$t->id,'name'=>(string)$t->name,'shopId'=>(int)$t->shop_id];
+        if((int)($t->dinein_on ?? 0) !== 1 || (int)($t->is_dinein ?? 0) !== 1){
+            return ['ok'=>false,'msg'=>'这家店暂未开通扫码点餐，请找店员点餐'] + $row;
+        }
+        if((int)$t->status !== 1){
+            return ['ok'=>false,'msg'=>"{$t->name} 暂停扫码点餐，请找店员点餐"] + $row;
+        }
+        return ['ok'=>true,'msg'=>''] + $row;
+    }
+
     public function shop(cls_postgresql $db, int $id): ?array
     {
         return $this->shops($db,"and s.id=$id")[0] ?? null;
