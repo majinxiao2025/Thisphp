@@ -27,7 +27,7 @@ class clr_coupon extends controller
         if(!$schoolId){
             $this->echo_error('参数错误');
         }
-        $this->echo_json($this->claimable($this->qindian->shops($this->db,"and s.school_id=$schoolId")));
+        $this->echo_json($this->claimable($this->qindian->shops($this->db,"and s.school_id=$schoolId and ".cls_qindian::NOT_DIRECT)));
     }
 
     /**
@@ -125,7 +125,7 @@ class clr_coupon extends controller
             $this->echo_json([]);
             return;
         }
-        $shops = $this->qindian->shops($this->db,"and s.school_id=$schoolId");
+        $shops = $this->qindian->shops($this->db,"and s.school_id=$schoolId and ".cls_qindian::NOT_DIRECT);
         if(!$shops){
             $this->echo_json([]);
             return;

@@ -74,7 +74,7 @@ class clr_school extends controller
      */
     private function recommendsBySchool(int $schoolId = 0): array
     {
-        $shops = $this->qindian->shops($this->db,$schoolId ? "and s.school_id=$schoolId" : '');
+        $shops = $this->qindian->shops($this->db,($schoolId ? "and s.school_id=$schoolId " : '').'and '.cls_qindian::NOT_DIRECT);
         $schoolOf = array_column($shops,'schoolId','id');
         $group = [];
         foreach ($this->qindian->dishCards($this->db,$shops,'and d.is_recommend=1') as $card){

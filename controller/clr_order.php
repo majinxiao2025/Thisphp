@@ -109,6 +109,10 @@ class clr_order extends controller
                 $this->echo_error('商家休息中，暂时不能扫码点餐');
             }
         }
+        //平台直签商户（2026-11-21）只做扫桌码堂食
+        if(!$dine && $shop['direct']){
+            $this->echo_error('这家店只支持到店扫桌码点餐');
+        }
         //不用配送的单：到店自取、堂食
         $noDelivery = $pickup || $dine;
 
@@ -606,7 +610,7 @@ class clr_order extends controller
         $cards = [];
         if($times){
             $qindian = inClass('qindian');
-            $cards = $qindian->dishCards($this->db,$qindian->shops($this->db,"and s.school_id=$schoolId"),'and d.id in ('.implode(',',array_keys($times)).')');
+            $cards = $qindian->dishCards($this->db,$qindian->shops($this->db,"and s.school_id=$schoolId and ".cls_qindian::NOT_DIRECT),'and d.id in ('.implode(',',array_keys($times)).')');
         }
         $rank = array_flip(array_keys($times));
         usort($cards,fn($a,$b)=>$rank[$a['dishId']] <=> $rank[$b['dishId']]);

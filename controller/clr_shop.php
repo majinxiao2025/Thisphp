@@ -24,7 +24,7 @@ class clr_shop extends controller
         if(!$schoolId){
             $this->echo_error('参数错误');
         }
-        $shops = $this->qindian->shops($this->db,"and s.school_id=$schoolId");
+        $shops = $this->qindian->shops($this->db,"and s.school_id=$schoolId and ".cls_qindian::NOT_DIRECT);
         $hot = $this->qindian->hotDishes($this->db,array_column($shops,'id'));
         foreach ($shops as &$shop){
             $shop['hotDishes'] = $hot[$shop['id']] ?? [];
@@ -129,7 +129,7 @@ class clr_shop extends controller
             $this->echo_json([]);
             return;
         }
-        $shops = $this->qindian->shops($this->db,"and s.school_id=$schoolId");
+        $shops = $this->qindian->shops($this->db,"and s.school_id=$schoolId and ".cls_qindian::NOT_DIRECT);
         //关键词里的 % _ \ 按普通字符匹配
         $like = pg_escape_literal('%'.addcslashes($kw,'%_\\').'%');
         $group = [];
@@ -228,7 +228,7 @@ class clr_shop extends controller
         if(!$schoolId){
             $this->echo_error('参数错误');
         }
-        $shops = $this->qindian->shops($this->db,"and s.school_id=$schoolId");
+        $shops = $this->qindian->shops($this->db,"and s.school_id=$schoolId and ".cls_qindian::NOT_DIRECT);
         $cards = $this->qindian->dishCards($this->db,$shops,'and '.cls_qindian::DISH_PROMO);
         $this->echo_json(array_slice($cards,0,self::MAX_PROMOS));
     }

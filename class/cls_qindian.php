@@ -9,7 +9,7 @@ class cls_qindian
 {
     //商家查询字段（表别名 s=qd_shop、x=qd_store）：tags 转成 JSON 才能被 fetch_object 正确解析成数组
     //logo 优先用总后台生成的缩略图(logo_thumb)，没有时用原图
-    public const SHOP_FIELDS = "s.id,s.school_id,s.name,coalesce(nullif(s.logo_thumb,''),s.logo) as logo,s.rating,s.monthly_sales,s.avg_price,s.canteen,s.floor,to_json(s.tags) as tags,"
+    public const SHOP_FIELDS = "s.id,s.school_id,s.direct,s.name,coalesce(nullif(s.logo_thumb,''),s.logo) as logo,s.rating,s.monthly_sales,s.avg_price,s.canteen,s.floor,to_json(s.tags) as tags,"
         ."to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,s.delivery_fee,s.min_order,s.is_open,"
         ."s.description,s.notice,s.notice_on,s.delivery_minutes,coalesce(x.show_sales,1) as show_sales,"
         ."s.full_reduce,s.pickup_allowed,s.pickup_on,s.pickup_periods,s.pickup_period_on,s.box_fee,s.box_free_count,s.book_tomorrow,"
@@ -19,6 +19,8 @@ class cls_qindian
     //顾客端可见的商家：上架（总后台审核不通过、隐藏、注销、删除时会同步下架），并且没有被总后台审核拦下或删除
     //总后台的「显示」开关(x.is_show)暂不使用：导入的数据大多是关闭状态，等后台核对后再启用 2026-10-23
     public const SHOP_VISIBLE = 's.status=1 and (x.id is null or (x.status=1 and x.deleted_at is null))';
+    //按学校列商户（首页、搜索、推荐、领券、你常吃的）时排除平台直签商户：直签的只做扫桌码堂食，不出现在任何学校下（platform/sql/batch5_direct_shop.sql，2026-11-21）
+    public const NOT_DIRECT = 's.direct=0';
 
     //菜品实际售价（表别名 d=qd_dish）：商户设了促销价并且低于原价时按促销价卖，下单、菜单、首页都用它
     public const DISH_PRICE = 'case when d.promo_price < d.price then d.promo_price else d.price end';
@@ -75,7 +77,8 @@ class cls_qindian
      */
     /**
      * 扫桌码点餐（堂食，2026-11-20）：桌码 scene「t=桌台id」对应的桌台（商户后台 clr_table，qd_shop_table）
-     * 能用 = 桌台存在且启用、商户没删除、商户开了「堂食店」（qd_store.is_dinein，代理后台）、商户所在学校的代理开通了扫码点餐（qd_agent.dinein_on，平台总后台）
+     * 能用 = 桌台存在且启用、商户没删除、商户开了「堂食店」（qd_store.is_dinein，代理后台）、商户所在学校的代理开通了扫码点餐（qd_agent.dinein_on，平台总后台）；
+     * 平台直签商户（qd_shop.direct=1）不看代理开关
      * @param cls_postgresql $db
      * @param mixed $id 桌台 id
      * @return array ['ok'=>bool,'msg'=>不能用时给顾客看的原因,'id','name'=>桌号,'shopId']
@@ -84,14 +87,15 @@ class cls_qindian
     {
         $id = self::toId($id);
         $pre = $db->tablePre;
-        $t = $id ? ($db->fetch_object($db->query("select t.id,t.name,t.status,t.shop_id,x.is_dinein,x.deleted_at is null as alive,a.dinein_on "
+        $t = $id ? ($db->fetch_object($db->query("select t.id,t.name,t.status,t.shop_id,x.is_dinein,x.deleted_at is null as alive,a.dinein_on,s.direct "
             ."from {$pre}shop_table t join {$pre}shop s on s.id=t.shop_id left join {$pre}store x on x.id=s.id "
             ."left join {$pre}school sc on sc.id=s.school_id left join {$pre}agent a on a.id=sc.agent_id where t.id=$id"))[0] ?? null) : null;
         if(!$t || ($t->alive ?? 'f') !== 't'){
             return ['ok'=>false,'msg'=>'这个桌码已失效，请找店员点餐'];
         }
         $row = ['id'=>(int)$t->id,'name'=>(string)$t->name,'shopId'=>(int)$t->shop_id];
-        if((int)($t->dinein_on ?? 0) !== 1 || (int)($t->is_dinein ?? 0) !== 1){
+        //平台直签商户不属于代理，只看商户的「堂食店」开关（总后台设置）
+        if(((int)($t->direct ?? 0) !== 1 && (int)($t->dinein_on ?? 0) !== 1) || (int)($t->is_dinein ?? 0) !== 1){
             return ['ok'=>false,'msg'=>'这家店暂未开通扫码点餐，请找店员点餐'] + $row;
         }
         if((int)$t->status !== 1){
@@ -729,6 +733,7 @@ class cls_qindian
                 break;
             }
         }
+        $direct = (int)($shop->direct ?? 0) === 1;
         $pickupOnly = $current !== null && $shop->is_open === 't' && !$printerOffline && !($isOpen && !$deliveryLater);
         $accepting = $isOpen || $pickupOnly;
         return [
@@ -784,7 +789,9 @@ class cls_qindian
             //满减档位 [{full, reduce}]，商户承担
             'fullReduce'=>self::fullReduceTiers($shop->full_reduce ?? []),
             //能否到店自取：代理后台允许并且商户打开
-            'pickup'=>$pickup || $pickupOnly,
+            'pickup'=>!$direct && ($pickup || $pickupOnly),
+            //平台直签商户（2026-11-21）：只能扫桌码堂食，不送外卖、不自取
+            'direct'=>$direct,
         ];
     }
 }
