@@ -19,6 +19,7 @@
 </div>
 <?php if($this->data->list): ?>
     <a class="btn block" href="/table/codes" target="_blank">打印全部桌码（启用中的）</a>
+    <?php if((string)($this->config->wechat->table_link ?? '') !== ''): ?><a class="btn block" href="/table/codes?type=link" target="_blank" style="margin-top:8px">打印全部普通二维码</a><?php endif; ?>
     <p class="muted small">桌码只跟桌台有关，改桌号不用重新打印；删掉再添加的桌台要重新打印。停用的桌台顾客扫码不能点餐。</p>
 <?php endif; ?>
 <form class="form card" method="post" action="/table/batch" data-ajax style="margin-top:12px">

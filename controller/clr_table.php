@@ -142,7 +142,8 @@ class clr_table extends controller
     }
 
     /**
-     * 打印桌码：启用中的桌台（?id=只打一张），每张一个卡片，店名 + 桌号 + 小程序码，浏览器打印或存 PDF 后剪开贴桌上
+     * 打印桌码：启用中的桌台（?id=只打一张），每张一个卡片，店名 + 桌号 + 码，浏览器打印或存 PDF 后剪开贴桌上
+     * ?type=link 打印普通二维码（内容 config->wechat->table_link + 桌台 id，页面上用 qrcodejs 画），默认小程序码（2026-11-21）
      */
     public function codes()
     {
@@ -153,6 +154,9 @@ class clr_table extends controller
         }
         $this->data->list = $list;
         $this->data->wechat = inClass('wechat')->enabled();
+        $this->data->link = (string)($this->config->wechat->table_link ?? '');
+        $this->data->type = get('type') === 'link' && $this->data->link !== '' ? 'link' : 'wxa';
+        $this->data->id = $id;
         $this->data->title = '打印桌码';
         $this->view();
     }

@@ -455,12 +455,13 @@ class controller extends core
 
     /**
      * 本店所在学校的代理开通了扫码点餐（qd_agent.dinein_on，平台总后台设置，2026-11-20）：没开通的看不到「桌台与桌码」
+     * 平台直签商户（qd_shop.direct=1，2026-11-21）不属于代理，只做堂食，一律可以
      */
     protected function dineinAgent(): bool
     {
         static $on = null;
-        return $on ??= $this->db->rows('select 1 as ok from qd_shop s join qd_school sc on sc.id=s.school_id join qd_agent a on a.id=sc.agent_id
-            where s.id='.(int)$this->user()->shop->id.' and a.dinein_on=1') !== [];
+        return $on ??= $this->db->rows('select 1 as ok from qd_shop s left join qd_school sc on sc.id=s.school_id left join qd_agent a on a.id=sc.agent_id
+            where s.id='.(int)$this->user()->shop->id.' and (s.direct=1 or a.dinein_on=1)') !== [];
     }
 
     /**

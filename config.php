@@ -94,6 +94,8 @@ $config = (object)[
         'table_page'=>'pages/dinein/index',
         //release 正式版、trial 体验版、develop 开发版
         'env_version'=>'release',
+        //普通二维码的内容前缀，后面接桌台 id（2026-11-21）；要在小程序后台配「扫普通链接二维码打开小程序」规则（前缀 https://qindian.link/t），留空不提供普通二维码
+        'table_link'=>'https://qindian.link/t?id=',
     ],
     //芯烨云打印开放平台(与 ../api 同一个开发者账号)：商户保存打印机时自动添加到这个账号下，才能打印订单小票
     'xpyun'=>(object)[
