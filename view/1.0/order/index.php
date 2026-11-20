@@ -13,12 +13,12 @@ $t = $this->data->t; $c = $this->data->counts; $dt = $this->data->dates; $dq = $
 <?php if($dt): //从营业统计进来：只看这几天付款的订单 ?>
     <div class="notice date-filter"><?=h($dt['start'] === $dt['end'] ? $dt['start'] : $dt['start'].' 至 '.$dt['end'])?> 付款的订单：有效 <?=(int)$dt['sum']->valid?> 单<?=(int)$dt['sum']->canceled ? '，取消 '.(int)$dt['sum']->canceled.' 单' : ''?> <a href="/order?t=<?=h($t)?>">看全部日期 ›</a></div>
 <?php endif; ?>
-<?php foreach ($this->data->list as $o): ?>
+<?php foreach ($this->data->list as $o): $dine = ($o->type ?? '') === 'dinein'; //堂食单（2026-11-20）：显示桌号，没有配送 ?>
     <a class="card order" href="/order/detail?id=<?=h($o->id)?>">
         <div class="order-head">
             <b class="serial">#<?=h($o->serial_no ?: $o->id)?></b>
             <span class="muted small"><?=h(substr((string)$o->paid_at,5,11))?> 付款</span>
-            <?php if((int)($o->take_type ?? 1)===2): ?><span class="tag">到店自取</span><?php endif; ?>
+            <?php if($dine): ?><span class="tag">堂食 <?=h($o->table_no)?></span><?php elseif((int)($o->take_type ?? 1)===2): ?><span class="tag">到店自取</span><?php endif; ?>
             <span class="status s<?=h($o->status)?>"><?=h((int)$o->status===2 && (int)$o->deliveryer_id>0 ? '待取货' : ($this->data->statusText[(int)$o->status] ?? $o->status))?><?=(int)$o->refund_status>0?' · '.h($this->data->refundText[(int)$o->refund_status]):''?></span>
         </div>
         <div class="order-items">
@@ -26,7 +26,7 @@ $t = $this->data->t; $c = $this->data->counts; $dt = $this->data->dates; $dq = $
         </div>
         <?php if($o->remark !== ''): ?><div class="order-remark">备注：<?=h($o->remark)?></div><?php endif; ?>
         <div class="order-foot">
-            <span class="muted small"><?php if((int)($o->take_type ?? 1)===2): ?>到店自取 · <?=h($o->contact_name)?> · <?=$o->delivery_time==='now'?'尽快备餐':'预约 '.h($this->deliveryText($o)).' 取餐'?><?php else: ?><?=h($o->building_name)?><?=(int)$o->floor > 0 ? ' '.h($o->floor).'楼 '.h($o->room) : ''?> · <?=$o->delivery_time==='now'?'尽快送达':'预约 '.h($this->deliveryText($o))?><?php endif; ?><?=(int)$o->is_remind===1?' · <span class="danger">顾客催单</span>':''?><?=!empty($o->meal_ready_at)?' · 已出餐 '.h(substr((string)$o->meal_ready_at,11,5)):''?><?php if($o->auto_refund_left !== null): $left = (int)$o->auto_refund_left; ?> · <span class="danger"><?php if($left > 0): ?><span data-countdown="<?=$left?>" data-done="0分00秒"><?=h(intdiv($left,60).'分'.str_pad((string)($left % 60),2,'0',STR_PAD_LEFT).'秒')?></span>后自动退款<?php else: ?>马上自动退款<?php endif; ?></span><?php endif; ?></span>
+            <span class="muted small"><?php if($dine): ?>堂食 · 桌号 <b><?=h($o->table_no)?></b><?php elseif((int)($o->take_type ?? 1)===2): ?>到店自取 · <?=h($o->contact_name)?> · <?=$o->delivery_time==='now'?'尽快备餐':'预约 '.h($this->deliveryText($o)).' 取餐'?><?php else: ?><?=h($o->building_name)?><?=(int)$o->floor > 0 ? ' '.h($o->floor).'楼 '.h($o->room) : ''?> · <?=$o->delivery_time==='now'?'尽快送达':'预约 '.h($this->deliveryText($o))?><?php endif; ?><?=(int)$o->is_remind===1?' · <span class="danger">顾客催单</span>':''?><?=!empty($o->meal_ready_at)?' · 已出餐 '.h(substr((string)$o->meal_ready_at,11,5)):''?><?php if($o->auto_refund_left !== null): $left = (int)$o->auto_refund_left; ?> · <span class="danger"><?php if($left > 0): ?><span data-countdown="<?=$left?>" data-done="0分00秒"><?=h(intdiv($left,60).'分'.str_pad((string)($left % 60),2,'0',STR_PAD_LEFT).'秒')?></span>后自动退款<?php else: ?>马上自动退款<?php endif; ?></span><?php endif; ?></span>
             <b class="price">¥<?=h($this->yuan($o->pay_total))?></b>
         </div>
     </a>
@@ -34,6 +34,10 @@ $t = $this->data->t; $c = $this->data->counts; $dt = $this->data->dates; $dq = $
         <div class="order-actions">
             <button class="btn sm danger" type="button" data-post="/order/reject" data-id="<?=h($o->id)?>" data-prompt="拒单原因（会全额退款给顾客）：">拒单</button>
             <button class="btn sm primary" type="button" data-post="/order/accept" data-id="<?=h($o->id)?>">接单</button>
+        </div>
+    <?php elseif((int)$o->status===2 && $dine): ?>
+        <div class="order-actions">
+            <button class="btn sm primary" type="button" data-post="/order/served" data-id="<?=h($o->id)?>" data-confirm="确认桌号 <?=h($o->table_no)?> 的菜已经上齐？">已上餐</button>
         </div>
     <?php elseif((int)$o->status===2 && (int)($o->take_type ?? 1)===2): ?>
         <div class="order-actions">

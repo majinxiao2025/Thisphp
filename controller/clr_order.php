@@ -5,6 +5,7 @@ require_once $GLOBALS['config']->admin_dir.'/class/cls_account.php';
  * 订单管理：本店已付款的外卖订单(qd_order，shop_id = 店铺 id)，查看、接单、拒单
  * 状态与顾客端一致：1待接单 2已接单(已指派配送员显示待取货) 3配送中 4已完成 9已取消；0待支付的商户看不到
  * 骑手联小票打出来会自动接单(../api 的 cls_printer)，所有状态变更都带当前状态条件，和自动接单、平台操作同时发生也不会冲突
+ * 堂食单（type='dinein'，桌台见 clr_table，2026-11-20）：显示桌号，没有配送；接单后上完菜点「已上餐」(served) 完成并分账
  * 拒单 = 取消 + 全额原路退款(微信支付)，退款没受理的保持「退款申请中」由平台处理
  * 顾客付款 1 分钟后申请的退款（api 的 clr_order::refund()，同时给打印机打一张提醒小票）由商家在这里同意或拒绝，平台在代理后台退款单里也能处理
  * 商家超过 autoRefundMinutes() 分钟（默认 10）没处理的，代理后台定时任务自动同意并原路退款（cls_account::autoRefund()），列表和详情显示倒计时 2026-11-16
@@ -61,7 +62,7 @@ class clr_order extends controller
         }
         $this->data->list = $this->db->select_page('qd_order o left join qd_deliveryer d on d.id=o.deliveryer_id',$where,
             'o.id,o.order_no,o.serial_no,o.status,o.pay_total,o.building_name,o.floor,o.room,o.delivery_time,o.delivery_at,o.remark,o.paid_at,o.deliveryer_id,o.refund_status,o.is_remind,d.realname as deliveryer_name,'
-            .'o.take_type,o.meal_ready_at,'
+            .'o.take_type,o.meal_ready_at,o.type,o.table_no,o.contact_name,'
             .'o.refund_reason,o.pay_type,o.transaction_id,'.self::APPLY_TS,
             $t === 'new' ? 'order by o.id' : 'order by o.id desc',20);
         $items = $this->items(array_map(fn($o)=>(int)$o->id,$this->data->list));
@@ -115,7 +116,7 @@ class clr_order extends controller
     {
         $this->mustPost();
         $id = $this->int('id');
-        $rows = $this->db->rows("update qd_order set meal_ready_at=now() where id=$id and shop_id=$this->sid and status=2 and take_type<>2
+        $rows = $this->db->rows("update qd_order set meal_ready_at=now() where id=$id and shop_id=$this->sid and status=2 and take_type<>2 and type='takeout'
             and paid_at is not null and meal_ready_at is null returning id,deliveryer_id,serial_no");
         if(!$rows){
             $this->fail('订单状态已变化，请刷新');
@@ -137,6 +138,25 @@ class clr_order extends controller
         $this->mustPost();
         $id = $this->int('id');
         if(!$this->db->select_one('order',"where id=$id and shop_id=$this->sid and status=2 and take_type=2 and paid_at is not null",'id')){
+            $this->fail('订单状态已变化，请刷新');
+        }
+        require_once $this->config->admin_dir.'/class/cls_account.php';
+        $u = $this->data->user;
+        $err = (new cls_account())->settleOrder($this->db,$id,mb_substr('商户 '.($u->name !== '' ? $u->name : $u->phone),0,50));
+        if($err !== ''){
+            $this->fail($err);
+        }
+        $this->echo_json([],'已完成');
+    }
+
+    /**
+     * 堂食单上完菜：已接单 → 已完成，并按代理后台的规则分账（没有配送员）
+     */
+    public function served()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        if(!$this->db->select_one('order',"where id=$id and shop_id=$this->sid and status=2 and type='dinein' and paid_at is not null",'id')){
             $this->fail('订单状态已变化，请刷新');
         }
         require_once $this->config->admin_dir.'/class/cls_account.php';

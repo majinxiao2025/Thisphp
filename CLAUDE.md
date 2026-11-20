@@ -99,3 +99,8 @@ php -l path/to/file.php
 - 登录页在商户 App 里显示 App 版本号（`QindianApp.version()`）。
 - 已出餐（2026-11-18，`global_admin/sql/batch37_meal_ready.sql` 的 `qd_order.meal_ready_at`）：已接单、配送员没取餐的外卖单，订单列表/详情有「已出餐」按钮（`clr_order::ready()`，每单一次）；已派配送员的 `pg_notify('qd_order_event', {"type":"ready"...})`，配送端 ws_server 只推给这单的配送员（App 1.0.11 语音），配送端待取餐/待抢单卡片标「已出餐 时:分」。
 - 营业统计、账户明细（2026-11-18）：「我的 → 营业统计」（`clr_account::stat()`，按付款时间：订单数、营业额＝实付-配送费-已退款、已到账＝已分账订单的 store_income、退款、每日明细）和「我的 → 账户明细」（`clr_account::log()`，`qd_account_log` 本店余额变动），时间选今天/昨天/近7天/本月/上月/自定义（`view/1.0/common/range.php`）。
+
+## 堂食扫码点餐（2026-11-20）
+- 桌台与桌码（`clr_table`，`global_admin/sql/batch42_shop_table.sql` 的 `qd_shop_table`，首页入口）：增删改、启停、批量添加（前缀+编号）；每张桌一个小程序码（`cls_wechat::wxaCode()`，scene `t=桌台id`，页面 `config->wechat->table_page`，缓存在临时目录），`/table/codes` 是 A4 一页 6 张的打印页。小程序 secret 在 `config.local.php`（`$config->wechat->secret`，与 api 相同）。
+- 是否开通堂食由代理后台「堂食店」开关（`qd_store.is_dinein`）决定，没开通时桌台页顶部提示。
+- 堂食单 `qd_order.type='dinein'`、`table_no`=桌号（由 api 下单时写入）：订单列表/详情显示「堂食 桌号」，没有配送和已出餐；接单后「已上餐」（`clr_order::served()`）用 `cls_account::settleOrder()` 完成分账（堂食不抽佣：`splitDinein()` 把实付减已退款全部记为 `store_income`）。api 的 `cls_printer::ticket()` 堂食单印「堂食 桌号」、不印配送费和地址。

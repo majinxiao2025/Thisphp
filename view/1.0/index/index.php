@@ -49,5 +49,6 @@ $expired = array_keys(array_filter(['餐饮许可证'=>$s->food_license_end,'健
     <a class="cell" href="/dish/category"><span class="grow">分类管理</span><span class="arrow">›</span></a>
     <a class="cell" href="/shop"><span class="grow">店铺资料</span><span class="arrow">›</span></a>
     <a class="cell" href="/printer"><span class="grow">打印机</span><span class="arrow">›</span></a>
+    <a class="cell" href="/table"><span class="grow">桌台与桌码 <span class="muted small">堂食扫码点餐</span></span><span class="arrow">›</span></a>
     <a class="cell" href="/coupon"><span class="grow">本店红包</span><span class="arrow">›</span></a>
 </div>

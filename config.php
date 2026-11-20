@@ -86,6 +86,15 @@ $config = (object)[
         'pub_key_path'=>'/etc/qindian/wxpay/pub_key.pem',
         'pub_key_id'=>'PUB_KEY_ID_0117519331692026102500381666001203',
     ],
+    //微信小程序(与 ../api 同一个小程序)：桌台的桌码（小程序码，cls_wechat::wxaCode()）；secret 在 config.local.php 中设置
+    'wechat'=>(object)[
+        'appid'=>'wxce0b2ea36a6e6efd',
+        'secret'=>'',
+        //扫桌码打开的小程序页面，onLoad 的 options.scene 为「t=桌台id」
+        'table_page'=>'pages/dinein/index',
+        //release 正式版、trial 体验版、develop 开发版
+        'env_version'=>'release',
+    ],
     //芯烨云打印开放平台(与 ../api 同一个开发者账号)：商户保存打印机时自动添加到这个账号下，才能打印订单小票
     'xpyun'=>(object)[
         'user'=>'790709592@qq.com',
