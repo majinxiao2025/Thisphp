@@ -53,7 +53,7 @@ class clr_inventory extends controller
             $this->not404();
         }
         $this->data->row = $row;
-        $this->data->stores = $this->db->select('shop','where school_id in '.$this->schoolIds().' order by id desc','id,name');
+        $this->data->stores = $this->db->select('shop','where id in '.$this->shopIds().' order by id desc','id,name');
         $this->page_view($row ? '编辑商品' : '添加商品');
     }
 

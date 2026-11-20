@@ -208,7 +208,7 @@ class clr_plugin extends controller
         //关联的商户、配送员只能选本代理的（多代理 2026-11-17）
         $w = match($f['ref']){
             'deliveryer'=>'deleted_at is null and '.$this->agentWhere(),
-            'shop'=>'school_id in '.$this->schoolIds(),
+            'shop'=>'id in '.$this->shopIds(),
             default=>'1=1',
         };
         if(!empty($f['ref_top'])){

@@ -138,3 +138,4 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 ## 堂食（2026-11-20）
 - 商户「堂食店」开关（`qd_store.is_dinein`）只有平台总后台给本代理开通了扫码点餐（`qd_agent.dinein_on`，`controller::dineinOn()`）才显示和可改；没开通时 `clr_merchant` 构造函数把它从 `extSwitches` 去掉。
 - 堂食单结算不抽佣：`cls_account::splitDinein()`，实付减已退款全部归商户。
+- 平台直签商户（`qd_shop.direct=1`，2026-11-21，`../platform/sql/batch5_direct_shop.sql`）不属于任何代理：`shopIds()`、`ownShop()` 排除它们，`orderScope()` 排除它们的订单；控制器里筛商户一律用 `s.id in shopIds()`，不要再写 `s.school_id in schoolIds()`（那样会把直签商户带进来）。

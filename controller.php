@@ -514,7 +514,8 @@ class controller extends core
      */
     protected function shopIds(): string
     {
-        return '(select id from qd_shop where school_id in '.$this->schoolIds().')';
+        //平台直签商户（qd_shop.direct=1，2026-11-21）不属于任何代理，由平台总后台管理
+        return '(select id from qd_shop where direct=0 and school_id in '.$this->schoolIds().')';
     }
 
     /**
@@ -527,16 +528,18 @@ class controller extends core
 
     protected function ownShop(int $id): bool
     {
-        return $id > 0 && $this->db->rows("select 1 as ok from qd_shop s join qd_school sc on sc.id=s.school_id where s.id=$id and sc.agent_id=".$this->agentId()) !== [];
+        return $id > 0 && $this->db->rows("select 1 as ok from qd_shop s join qd_school sc on sc.id=s.school_id where s.id=$id and s.direct=0 and sc.agent_id=".$this->agentId()) !== [];
     }
 
     /**
      * 订单（别名 $alias）属于本代理的条件：按订单所在学校；没有学校的单（如跑腿）归 1 号代理
+     * 平台直签商户的订单不属于任何代理（2026-11-21）
      */
     protected function orderScope(string $alias = 'o'): string
     {
         $c = "$alias.school_id in ".$this->schoolIds();
-        return $this->isMain() ? "($c or $alias.school_id is null)" : $c;
+        $notDirect = "coalesce($alias.shop_id,0) not in (select id from qd_shop where direct=1)";
+        return '('.($this->isMain() ? "($c or $alias.school_id is null)" : $c)." and $notDirect)";
     }
 
     protected function ownOrder(int $id): bool

@@ -83,7 +83,7 @@ class clr_coupon extends controller
         if(!isset(self::TYPES[$data['type']])){
             $this->fail('请选择发放方式');
         }
-        if(!$this->db->rows('select s.id from qd_shop s left join qd_store x on x.id=s.id where s.id='.$data['shop_id'].' and x.deleted_at is null and s.school_id in '.$this->schoolIds())){
+        if(!$this->db->rows('select s.id from qd_shop s left join qd_store x on x.id=s.id where s.id='.$data['shop_id'].' and x.deleted_at is null and s.id in '.$this->shopIds())){
             $this->fail('请选择店铺');
         }
         if($data['name'] === ''){
@@ -216,6 +216,6 @@ class clr_coupon extends controller
      */
     private function shops(): array
     {
-        return $this->db->rows('select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null and s.school_id in '.$this->schoolIds().' order by s.sort,s.id');
+        return $this->db->rows('select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null and s.id in '.$this->shopIds().' order by s.sort,s.id');
     }
 }

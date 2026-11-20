@@ -4,7 +4,7 @@
  * 数据：qd_shop(别名 s，顾客端看得到的店铺信息，金额单位分) + qd_store(别名 x，后台扩展表，id 与 qd_shop.id 相同)
  * 2026-10-22
  * update 2026-10-23 改为 qd_shop + qd_store 扩展表
- * 多代理（2026-11-17）：只管本代理学校的商户——列表都走 storeWhere()、单条都走 row()，两处都限定 s.school_id in schoolIds()；
+ * 多代理（2026-11-17）：只管本代理学校的商户——列表都走 storeWhere()、单条都走 row()，两处都限定 s.id in shopIds()（排除平台直签商户，2026-11-21）；
  *   批量操作、商圈（qd_circle.agent_id）、商户后台账号、提现和账户明细另外限定
  */
 class clr_merchant extends controller
@@ -221,7 +221,7 @@ class clr_merchant extends controller
         $this->need('merchant/list');
         $this->mustPost();
         $on = $this->int('on') ? 1 : 0;
-        $n = $this->db->update('shop',"where status<>$on and school_id in ".$this->schoolIds()." and id in (select x.id from qd_store x where x.status=1 and x.deleted_at is null)",['status'=>$on]);
+        $n = $this->db->update('shop',"where status<>$on and id in ".$this->shopIds()." and id in (select x.id from qd_store x where x.status=1 and x.deleted_at is null)",['status'=>$on]);
         $this->echo_json([],($on ? '已上架 ' : '已下架 ').(int)$n.' 个商户');
     }
 
@@ -235,9 +235,9 @@ class clr_merchant extends controller
         $this->need('merchant/list');
         $this->mustPost();
         $on = $this->int('on') ? 1 : 0;
-        $n = $this->db->update('shop',"where pickup_allowed<>$on and school_id in ".$this->schoolIds()
+        $n = $this->db->update('shop',"where pickup_allowed<>$on and id in ".$this->shopIds()
             ." and id in (select x.id from qd_store x where x.status=1 and x.deleted_at is null)",['pickup_allowed'=>$on]);
-        $total = (int)($this->db->rows('select count(*) as n from qd_shop s join qd_store x on x.id=s.id where x.status=1 and x.deleted_at is null and s.pickup_allowed=1 and (s.pickup_on=1 or s.pickup_period_on=1) and s.school_id in '.$this->schoolIds())[0]->n ?? 0);
+        $total = (int)($this->db->rows('select count(*) as n from qd_shop s join qd_store x on x.id=s.id where x.status=1 and x.deleted_at is null and s.pickup_allowed=1 and (s.pickup_on=1 or s.pickup_period_on=1) and s.id in '.$this->shopIds())[0]->n ?? 0);
         $this->echo_json([],($on ? '已允许 ' : '已关闭 ').(int)$n." 个商户的自取功能，现在商户自己打开了自取的共 $total 个");
     }
 
@@ -248,7 +248,7 @@ class clr_merchant extends controller
     private function currentHours(): object
     {
         $rows = $this->db->rows("select to_char(s.open_time,'HH24:MI') as open,to_char(s.close_time,'HH24:MI') as close,count(*) as n
-            from qd_shop s join qd_store x on x.id=s.id where x.status=1 and x.deleted_at is null and s.school_id in ".$this->schoolIds()."
+            from qd_shop s join qd_store x on x.id=s.id where x.status=1 and x.deleted_at is null and s.id in ".$this->shopIds()."
             group by 1,2 order by n desc,1,2");
         $top = $rows[0] ?? null;
         $total = array_sum(array_map(fn($r)=>(int)$r->n,$rows));
@@ -384,7 +384,7 @@ class clr_merchant extends controller
         $id = (int)get('id');
         $this->syncExt();
         $row = $this->db->rows('select s.id,s.name,round(s.delivery_fee/100.0,2) as delivery_fee,x.balance,x.delivery_mode,x.cash_fee_rate,x.cash_cycle_days,x.cash_min,x.deposit,x.is_split,x.split_account
-            from '.self::FROM." where s.id=$id and x.deleted_at is null and s.school_id in ".$this->schoolIds())[0] ?? null;
+            from '.self::FROM." where s.id=$id and x.deleted_at is null and s.id in ".$this->shopIds())[0] ?? null;
         if(!$row){
             $this->not404();
         }
@@ -601,7 +601,7 @@ class clr_merchant extends controller
         $this->need('merchant/user');
         $this->data->active = 'merchant/user';
         $f = $this->filters(['shop_id','kw']);
-        $where = 'where x.deleted_at is null and s.school_id in '.$this->schoolIds();
+        $where = 'where x.deleted_at is null and s.id in '.$this->shopIds();
         if(!empty($f['shop_id']) && ctype_digit($f['shop_id'])){
             $where .= ' and u.shop_id='.(int)$f['shop_id'];
         }
@@ -695,7 +695,7 @@ class clr_merchant extends controller
      */
     private function shopOptions(): array
     {
-        return $this->db->rows('select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null and s.school_id in '.$this->schoolIds().' order by s.sort,s.id');
+        return $this->db->rows('select s.id,s.name from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null and s.id in '.$this->shopIds().' order by s.sort,s.id');
     }
 
     /**
@@ -711,7 +711,7 @@ class clr_merchant extends controller
                 s.full_reduce,s.pickup_allowed,s.pickup_on,s.pickup_periods,s.pickup_period_on,s.book_tomorrow,
                 x.address,x.phone,x.circle_id,x.salesman,x.cate_main,x.cate_sub,x.tag,x.is_show,x.show_sales,x.is_recommend,x.is_top,x.is_brand,x.is_dinein,x.hot,
                 x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end
-            from '.self::FROM." where s.id=$id and x.deleted_at is null and s.school_id in ".$this->schoolIds())[0] ?? null;
+            from '.self::FROM." where s.id=$id and x.deleted_at is null and s.id in ".$this->shopIds())[0] ?? null;
     }
 
     /**
@@ -841,7 +841,7 @@ class clr_merchant extends controller
      */
     private function storeWhere(array $f): string
     {
-        $w = ' and s.school_id in '.$this->schoolIds();
+        $w = ' and s.id in '.$this->shopIds();
         if(isset($f['tag']) && in_array($f['tag'],$this->tags,true)){
             $w .= ' and x.tag='.$this->db->quote($f['tag']);
         }

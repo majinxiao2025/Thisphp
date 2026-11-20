@@ -23,7 +23,7 @@ class clr_dish extends controller
         $shop = $this->shop((int)($f['shop_id'] ?? 0));
         $this->data->shops = $this->db->rows('select s.id,s.name,(select count(*) from qd_dish d where d.shop_id=s.id) as dish_num,
             (select count(*) from qd_dish d where d.shop_id=s.id and d.is_recommend=1) as recommend_num
-            from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null and s.school_id in '.$this->schoolIds().' order by s.sort,s.id');
+            from qd_shop s left join qd_store x on x.id=s.id where x.deleted_at is null and s.id in '.$this->shopIds().' order by s.sort,s.id');
         $this->data->shop = $shop;
         $this->data->f = $f;
         $this->data->list = [];
@@ -249,7 +249,7 @@ class clr_dish extends controller
             return null;
         }
         //多代理（2026-11-17）：只认本代理学校的店
-        return $this->db->rows("select s.id,s.name,s.box_fee from qd_shop s left join qd_store x on x.id=s.id where s.id=$id and x.deleted_at is null and s.school_id in ".$this->schoolIds())[0] ?? null;
+        return $this->db->rows("select s.id,s.name,s.box_fee from qd_shop s left join qd_store x on x.id=s.id where s.id=$id and x.deleted_at is null and s.id in ".$this->shopIds())[0] ?? null;
     }
 
     /**

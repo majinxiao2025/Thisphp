@@ -19,7 +19,7 @@ class clr_index extends controller
         $db = $this->db;
         //多代理（2026-11-17）：全部数字只算本代理的学校/商户/配送员
         $os = $this->orderScope('o');
-        $ss = 's.school_id in '.$this->schoolIds();
+        $ss = 's.id in '.$this->shopIds();
         $dw = $this->agentWhere();
         //qd_order 金额单位分，这里直接换算成元；状态 4 已完成，9 已取消
         //分两组：「今日已下单」是今天下单、已付款没取消的（顾客一付款就算），「今日已完成」只算已完成的，和点进去的各商户报表、配送费明细一致
@@ -104,7 +104,7 @@ class clr_index extends controller
             from qd_shop s left join qd_store x on x.id=s.id
             left join qd_printer p on p.store_id=s.id and p.status=1 and p.brand='xinye'
             left join qd_printer_status t on t.printer_id=p.id and t.checked_at > now() - interval '5 minutes'
-            where coalesce(x.status,1)=1 and x.deleted_at is null and s.school_id in ".$this->schoolIds()."
+            where coalesce(x.status,1)=1 and x.deleted_at is null and s.id in ".$this->shopIds()."
             group by s.id,s.name,s.is_open order by s.id");
         $text = ['online'=>'在线','abnormal'=>'在线但异常（缺纸或开盖）','offline'=>'离线（没开机或没联网）','unknown'=>'状态未知（超过 5 分钟没查到）','none'=>'没有绑定打印机'];
         $order = ['offline'=>0,'none'=>1,'abnormal'=>2,'unknown'=>3,'online'=>4];
