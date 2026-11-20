@@ -352,7 +352,7 @@ class cls_printer
     {
         $pre = $db->tablePre;
         $order = $db->fetch_object($db->query("select o.order_no,o.serial_no,o.items_total,o.box_fee,o.delivery_fee,o.pay_total,o.building_name,o.floor,o.room,"
-            ."o.take_type,o.reduce_amount,o.coupon_amount,"
+            ."o.take_type,o.type,o.table_no,o.reduce_amount,o.coupon_amount,"
             ."o.contact_name,o.contact_phone,o.delivery_time,o.delivery_at,o.remark,to_char(o.paid_at,'MM-DD HH24:MI') as paid_at,"
             ."extract(epoch from ".self::DEADLINE.")::bigint as deadline_ts,s.name as shop_name "
             ."from {$pre}order o join {$pre}shop s on s.id=o.shop_id where o.id=$orderId"))[0] ?? null;
@@ -376,6 +376,7 @@ class cls_printer
      *   亲点 LOGO、#流水号 + 送达方式（放大）、店名、下单时间 → 备注（放大，商家最要看）→ 菜品（含规格）→ 费用和优惠、实付
      *   → 收餐地址（放大）、收餐人和打码电话 → 订单号二维码（居中）、订单号 → 「#流水号 完」
      * 到店自取的单：不印宿舍楼，放大印「到店自取 取餐号」，取餐号就是流水号
+     * 堂食单（type='dinein'，顾客扫桌码下单，2026-11-20）：顶部和底部放大印「堂食 桌号」，不印配送费和收餐地址
      * 芯烨云排版：<C>…</C> 居中时 <BR> 要写在闭合标签前；<B> 放大一倍，<BOLD> 加粗；
      *   LOGO 用 <IMG></IMG>，图片要先在芯烨云开放平台【打印管理 ➜ 设备管理】里给每台打印机上传（没上传的打印机不印）；
      *   二维码用 <QRCODE l=center>，标签前不能有空格
@@ -387,9 +388,11 @@ class cls_printer
     {
         $line = str_repeat('-',self::WIDTH).'<BR>';
         $serial = (int)$o->serial_no ? '#'.(int)$o->serial_no : '';
-        $pickup = (int)($o->take_type ?? 1) === 2;
-        $delivery = $pickup ? ($o->delivery_time === 'now' ? '尽快备餐' : '预约'.self::deliveryText($o).'取餐')
-            : ($o->delivery_time === 'now' ? '立即送出' : '预约'.self::deliveryText($o).'送达');
+        $dine = ($o->type ?? '') === 'dinein';
+        $table = $dine ? '堂食 '.self::text($o->table_no ?? '') : '';
+        $pickup = !$dine && (int)($o->take_type ?? 1) === 2;
+        $delivery = $dine ? $table : ($pickup ? ($o->delivery_time === 'now' ? '尽快备餐' : '预约'.self::deliveryText($o).'取餐')
+            : ($o->delivery_time === 'now' ? '立即送出' : '预约'.self::deliveryText($o).'送达'));
         $remark = trim((string)$o->remark);
 
         $t = '<C><IMG></IMG><BR></C>';
@@ -398,7 +401,7 @@ class cls_printer
             $t .= '<C><B>'.$serial.'</B><BR></C>';
         }
         $t .= '<C><B>'.$delivery.'</B><BR></C>';
-        $t .= '<C>'.self::text($o->shop_name).' · '.self::KINDS[$kind].'<BR></C>';
+        $t .= '<C>'.self::text($o->shop_name).' · '.($dine ? '堂食联' : self::KINDS[$kind]).'<BR></C>';
         $t .= '<C>下单时间 '.$o->paid_at.'<BR></C>';
         $t .= $line;
         if($remark !== ''){
@@ -424,7 +427,7 @@ class cls_printer
         if((int)($o->box_fee ?? 0) > 0){
             $t .= self::row('餐盒费',self::yuan((int)$o->box_fee)).'<BR>';
         }
-        if(!$pickup){
+        if(!$pickup && !$dine){
             $t .= self::row('配送费',self::yuan((int)$o->delivery_fee)).'<BR>';
         }
         if((int)($o->reduce_amount ?? 0) > 0){
@@ -435,7 +438,9 @@ class cls_printer
         }
         $t .= '<BOLD>'.self::row('实付',self::yuan((int)$o->pay_total)).'</BOLD><BR>';
         $t .= $line;
-        if($pickup){
+        if($dine){
+            $t .= '<B>'.$table.'</B><BR>';
+        }elseif($pickup){
             $t .= '<B>到店自取 取餐号'.$serial.'</B><BR>';
             $t .= '取餐人：'.self::text($o->contact_name).' '.self::maskPhone($o->contact_phone).'<BR>';
         }else{
