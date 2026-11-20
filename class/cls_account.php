@@ -239,8 +239,8 @@ class cls_account
             $db->query('ROLLBACK');
             return '订单有未处理的退款申请，请先处理';
         }
-        if((int)$o->is_settled !== 1 && $o->type === 'takeout'){
-            $o = $this->split($db,$o);
+        if((int)$o->is_settled !== 1 && in_array($o->type,['takeout','dinein'],true)){
+            $o = $o->type === 'dinein' ? $this->splitDinein($db,$o) : $this->split($db,$o);
             if(!$o){
                 $db->query('ROLLBACK');
                 return '计算分账金额失败';
@@ -270,6 +270,25 @@ class cls_account
         $db->query("insert into qd_order_log (order_id,content,operator) values ($orderId,'订单完成，已分账入账',".$db->quote($operator).')');
         $db->query('COMMIT');
         return '';
+    }
+
+    /**
+     * 堂食单的分账金额（单位分）：不抽佣、没有配送费和配送员，见 splitDinein() 里的说明
+     */
+    private function splitDinein(cls_postgresql $db, object $o): ?object
+    {
+        //堂食单（商户后台桌码扫码点餐，2026-11-20）：平台不抽佣、没有配送，实付（减去完成前已退的）全部归商户
+        $refunded = (int)$o->refund_status === 2 ? min((int)$o->pay_total,(int)($o->refund_amount ?? 0)) : 0;
+        $storeIncome = max(0,(int)$o->pay_total - $refunded);
+        $ok = $db->query("update qd_order set agent_fee=0,agent_delivery_income=0,deliveryer_fee=0,"
+            ."store_income=$storeIncome,agent_subsidy=0,platform_fee=0 where id=".(int)$o->id);
+        if(!$ok){
+            return null;
+        }
+        $o->store_income = $storeIncome;
+        $o->deliveryer_fee = 0;
+        $o->agent_income = 0;
+        return $o;
     }
 
     /**
