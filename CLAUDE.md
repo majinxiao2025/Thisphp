@@ -102,5 +102,5 @@ php -l path/to/file.php
 
 ## 堂食扫码点餐（2026-11-20）
 - 桌台与桌码（`clr_table`，`global_admin/sql/batch42_shop_table.sql` 的 `qd_shop_table`，首页入口）：增删改、启停、批量添加（前缀+编号）；每张桌一个小程序码（`cls_wechat::wxaCode()`，scene `t=桌台id`，页面 `config->wechat->table_page`，缓存在临时目录），`/table/codes` 是 A4 一页 6 张的打印页。小程序 secret 在 `config.local.php`（`$config->wechat->secret`，与 api 相同）。
-- 是否开通堂食由代理后台「堂食店」开关（`qd_store.is_dinein`）决定，没开通时桌台页顶部提示。
+- 两层开关：平台总后台按代理开通（`qd_agent.dinein_on`，`platform/sql/batch4_agent_dinein.sql`），没开通的代理下的商户首页没有入口、`/table` 直接 404（`controller::dineinAgent()`）；代理开通后再由代理后台给商户开「堂食店」（`qd_store.is_dinein`），没开时桌台页顶部提示。顾客端 api 做堂食下单时两个都要校验。
 - 堂食单 `qd_order.type='dinein'`、`table_no`=桌号（由 api 下单时写入）：订单列表/详情显示「堂食 桌号」，没有配送和已出餐；接单后「已上餐」（`clr_order::served()`）用 `cls_account::settleOrder()` 完成分账（堂食不抽佣：`splitDinein()` 把实付减已退款全部记为 `store_income`）。api 的 `cls_printer::ticket()` 堂食单印「堂食 桌号」、不印配送费和地址。

@@ -4,6 +4,7 @@
  * 本店的桌台(qd_shop_table，shop_id = 店铺 id)增删改、启停，批量添加；每张桌一个小程序码（scene「t=桌台id」，打开 config->wechat->table_page）
  * 桌码只和桌台 id 有关，改桌号不用重新打印；删掉再加的桌台 id 变了，要重新打印
  * 顾客扫码下的单 qd_order.type='dinein'、table_no=桌号（由顾客端 api 写入），订单页和小票上显示桌号
+ * 平台总后台按代理开通（qd_agent.dinein_on），没开通的店打不开这些页面、首页也没有入口
  * 堂食功能由平台在代理后台「堂食店」开关（qd_store.is_dinein）开通，没开通时这里也能先建桌台、打印桌码
  * 2026-11-20
  */
@@ -16,6 +17,10 @@ class clr_table extends controller
         parent::__construct();
         $this->sid = $this->user()->shop->id;
         $this->data->tab = 'index';
+        //平台没给本店的代理开通扫码点餐：整个功能不可见
+        if(!$this->dineinAgent()){
+            $this->not404();
+        }
     }
 
     public function index()

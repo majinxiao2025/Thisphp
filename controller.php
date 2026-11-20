@@ -454,6 +454,16 @@ class controller extends core
     private const REMEMBER_DAYS = 30;
 
     /**
+     * 本店所在学校的代理开通了扫码点餐（qd_agent.dinein_on，平台总后台设置，2026-11-20）：没开通的看不到「桌台与桌码」
+     */
+    protected function dineinAgent(): bool
+    {
+        static $on = null;
+        return $on ??= $this->db->rows('select 1 as ok from qd_shop s join qd_school sc on sc.id=s.school_id join qd_agent a on a.id=sc.agent_id
+            where s.id='.(int)$this->user()->shop->id.' and a.dinein_on=1') !== [];
+    }
+
+    /**
      * 推送密钥：读配送端的配置（服务器上两个站点是 /www/qindian/ 下的兄弟目录），读不到返回空串
      */
     protected static function pushSecret(): string

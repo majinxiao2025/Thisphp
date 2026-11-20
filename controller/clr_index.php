@@ -15,6 +15,8 @@ class clr_index extends controller
     public function index()
     {
         $sid = $this->data->user->shop->id;
+        //扫码点餐（堂食）入口：平台给本店的代理开通了才显示（2026-11-20）
+        $this->data->dinein = $this->dineinAgent();
         $this->data->stat = $this->db->rows("select
                 (select count(*) from qd_dish where shop_id=$sid and status=1) as dish_on,
                 (select count(*) from qd_dish where shop_id=$sid and status<>1) as dish_off,
