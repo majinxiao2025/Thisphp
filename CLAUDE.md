@@ -134,3 +134,7 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 2026-11-17：「小程序管理」（启动页 1/2、客服设置）和监控大屏迁到平台总后台（`../platform`），本后台已删除 `clr_wxapp`、`clr_monitor`。设置字段声明仍在本项目 `cls_setting::pages()`，平台总后台直接 require 它。
 - 平台骑手：`qd_deliveryer.agent_id=0` 的是平台总后台加的骑手，不属于任何代理，本后台看不到（`agentWhere()` 自然排除），配送范围按住址距离（见 `platform/CLAUDE.md`）。
 - 2026-11-18 清空旧数据（`sql/batch38_clear_old_data.sql`）：删了 11 月前从原站导入的 345 条评价，商户评分按剩下的评价重算（没有评价的 5.0）。月售改为按真实订单统计：`tools/calc_monthly_sales.php`（daemon crontab 每小时第 5 分钟）——商户 = 近 30 天已完成订单数，菜品 = 近 30 天已完成订单里卖出的份数，只算 2026-11-01 之后的订单。以后不要再手工改 `monthly_sales`，会被下次统计覆盖。
+
+## 堂食（2026-11-20）
+- 商户「堂食店」开关（`qd_store.is_dinein`）只有平台总后台给本代理开通了扫码点餐（`qd_agent.dinein_on`，`controller::dineinOn()`）才显示和可改；没开通时 `clr_merchant` 构造函数把它从 `extSwitches` 去掉。
+- 堂食单结算不抽佣：`cls_account::splitDinein()`，实付减已退款全部归商户。

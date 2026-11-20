@@ -420,7 +420,7 @@ class controller extends core
         $this->startSession();
         $id = $_SESSION['admin_id'] ?? 0;
         //多代理（2026-11-17）：账号属于哪个代理（qd_admin.agent_id），代理被平台停用后它的账号都不能用
-        $row = $id ? ($this->db->rows('select m.id,m.role_id,m.realname,m.username,m.is_super,m.status,m.agent_id,a.status as agent_status,a.name as agent_name
+        $row = $id ? ($this->db->rows('select m.id,m.role_id,m.realname,m.username,m.is_super,m.status,m.agent_id,a.status as agent_status,a.name as agent_name,a.dinein_on as agent_dinein
             from qd_admin m left join qd_agent a on a.id=m.agent_id where m.id='.(int)$id)[0] ?? null) : null;
         if(!$row || (int)$row->status !== 1 || (int)$row->agent_status !== 1){
             unset($_SESSION['admin_id']);
@@ -468,6 +468,12 @@ class controller extends core
     /**
      * 当前账号所属代理
      */
+    protected function dineinOn(): bool
+    {
+        //扫码点餐（堂食）由平台总后台按代理开通（qd_agent.dinein_on，platform/sql/batch4_agent_dinein.sql，2026-11-20）
+        return (int)($this->admin()->agent_dinein ?? 0) === 1;
+    }
+
     protected function agentId(): int
     {
         return (int)$this->admin()->agent_id;

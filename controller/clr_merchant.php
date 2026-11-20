@@ -24,6 +24,10 @@ class clr_merchant extends controller
     {
         parent::__construct();
         inClass('order'); //金额元/分换算用 cls_order::cents()
+        //平台没给本代理开通扫码点餐：不显示「堂食店」开关，保存和切换也不会改它（2026-11-20）
+        if(!$this->dineinOn()){
+            unset($this->extSwitches['is_dinein']);
+        }
         $this->data->switches = $this->shopSwitches + $this->extSwitches;
         $this->data->tags = $this->tags;
         $this->data->statusText = $this->statusText;
