@@ -139,4 +139,4 @@ find . -name '*.php' -not -path './.idea/*' -exec php -l {} \;
 - 商户「堂食店」开关（`qd_store.is_dinein`）只有平台总后台给本代理开通了扫码点餐（`qd_agent.dinein_on`，`controller::dineinOn()`）才显示和可改；没开通时 `clr_merchant` 构造函数把它从 `extSwitches` 去掉。
 - 堂食单结算不抽佣：`cls_account::splitDinein()`，实付减已退款全部归商户。
 - 平台直签商户（`qd_shop.direct=1`，2026-11-21，`../platform/sql/batch5_direct_shop.sql`）不属于任何代理：`shopIds()`、`ownShop()` 排除它们，`orderScope()` 排除它们的订单；控制器里筛商户一律用 `s.id in shopIds()`，不要再写 `s.school_id in schoolIds()`（那样会把直签商户带进来）。
-- 通用菜品库 `qd_dish_library`（`sql/batch43_dish_library.sql`，2026-11-21）：商户后台「从菜品库添加」用；参考价单位分、规格格式同 `qd_dish.options`，没有图片（`image` 留给以后放可商用的示意图）。
+- 通用菜品库（`sql/batch43_dish_library.sql` 建表，`sql/batch44_dish_library_tree.sql` 改成分类树 + 标签并换成 766 道菜，2026-11-21）：`qd_dish_lib_category`（parent_id=0 业态，否则品类）、`qd_dish_library`（`category_id` 品类、`price_min/price_max/price` 分、`tags`/`aliases` text[]、`options` 同 `qd_dish.options`、`image`）。旧的 `type`/`category` 文字列已不用。由平台总后台「菜品库」维护，商户后台选用。
