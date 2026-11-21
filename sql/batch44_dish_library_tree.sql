@@ -23,10 +23,11 @@ ALTER TABLE qd_dish_library ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT 
 ALTER TABLE qd_dish_library ALTER COLUMN type SET DEFAULT '';
 ALTER TABLE qd_dish_library ALTER COLUMN category SET DEFAULT '';
 DROP INDEX IF EXISTS qd_dish_library_uniq;
-CREATE UNIQUE INDEX IF NOT EXISTS qd_dish_library_cat_name ON qd_dish_library (category_id, name);
-CREATE INDEX IF NOT EXISTS qd_dish_library_tags ON qd_dish_library USING gin (tags);
+-- 先清掉 batch43 的旧数据（分类 id 都是 0，有重名），再建「同品类不重名」的唯一索引
 DELETE FROM qd_dish_library;
 DELETE FROM qd_dish_lib_category;
+CREATE UNIQUE INDEX IF NOT EXISTS qd_dish_library_cat_name ON qd_dish_library (category_id, name);
+CREATE INDEX IF NOT EXISTS qd_dish_library_tags ON qd_dish_library USING gin (tags);
 
 INSERT INTO qd_dish_lib_category (parent_id,name,sort) VALUES (0,'中式快餐简餐',10);
 INSERT INTO qd_dish_lib_category (parent_id,name,sort) VALUES (0,'中式炒菜正餐',20);
