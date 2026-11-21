@@ -105,3 +105,4 @@ php -l path/to/file.php
 - 两层开关：平台总后台按代理开通（`qd_agent.dinein_on`，`platform/sql/batch4_agent_dinein.sql`），没开通的代理下的商户首页没有入口、`/table` 直接 404（`controller::dineinAgent()`）；代理开通后再由代理后台给商户开「堂食店」（`qd_store.is_dinein`），没开时桌台页顶部提示。顾客端 api 做堂食下单时两个都要校验。
 - 堂食单 `qd_order.type='dinein'`、`table_no`=桌号（由 api 下单时写入）：订单列表/详情显示「堂食 桌号」，没有配送和已出餐；接单后「已上餐」（`clr_order::served()`）用 `cls_account::settleOrder()` 完成分账（堂食不抽佣：`splitDinein()` 把实付减已退款全部记为 `store_income`）。api 的 `cls_printer::ticket()` 堂食单印「堂食 桌号」、不印配送费和地址。
 - 平台直签商户（`qd_shop.direct=1`，2026-11-21）：不属于代理，`dineinAgent()` 直接放行「桌台与桌码」；退款、提现由平台总后台「直签商户」处理。
+- 通用菜品库（2026-11-21，`global_admin/sql/batch43_dish_library.sql` 的 `qd_dish_library`，231 道常见小店菜品，参考价单位分，不带图片）：「菜品 → 从菜品库添加」（`clr_dish::library()`，可搜索），点菜进添加菜品页带入（`edit?lib=`，分类按名字对上本店的）；「整类加入」（`library_import`）按名字找或新建分类，跳过本店已有的同名菜，加入的默认下架。数据库层会把 `[...]` 字段解码成对象数组，套餐内容写库前用 `cls_order::comboJson()`。数据是按常见价位整理的，不是抓取美团、饿了么、大众点评的（平台禁止抓取，图片有版权）。

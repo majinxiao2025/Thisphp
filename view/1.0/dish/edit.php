@@ -3,8 +3,10 @@
  * 添加/编辑菜品
  * 2026-10-25
  */
-$r = $this->data->row; $cat = $r ? (int)$r->category_id : $this->data->cat;
+$r = $this->data->row; $lib = $this->data->lib ?? null; $cat = $r && (int)$r->id ? (int)$r->category_id : $this->data->cat;
 ?>
+<?php if($lib): ?><div class="notice">已从菜品库带入「<?=h($lib->name)?>」，价格是参考价，请按本店定价改好；记得上传自己店里的菜品照片。</div>
+<?php elseif(!$r): ?><a class="notice" href="/dish/library" style="display:block">不想从头填？从菜品库选一道常见菜品，菜名、规格、参考价自动带入 ›</a><?php endif; ?>
 <form class="form" method="post" action="/dish/save" data-ajax>
     <input type="hidden" name="id" value="<?=h($r->id ?? 0)?>">
     <div class="card">
@@ -63,7 +65,7 @@ $r = $this->data->row; $cat = $r ? (int)$r->category_id : $this->data->cat;
     </div>
     <button class="btn primary block" type="submit">保存</button>
 </form>
-<?php if($r): ?>
+<?php if($r && (int)$r->id): ?>
     <div class="actions"><button class="btn danger" data-post="/dish/del" data-id="<?=h($r->id)?>" data-confirm="确定删除「<?=h($r->name)?>」？">删除菜品</button></div>
 <?php endif; ?>
 <script src="<?=h($this->asset('js/dish-options.js'))?>"></script>

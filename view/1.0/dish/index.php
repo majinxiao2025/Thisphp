@@ -41,4 +41,5 @@ $q = fn(array $p) => '/dish'.(($p = array_filter($p + $f, fn($v)=>$v!=='' && $v!
     <?php if(!$this->data->list): ?><div class="empty"><?=$this->data->categories ? '没有符合条件的菜品' : '还没有分类，请先到「分类管理」添加'?></div><?php endif; ?>
 </div>
 <p class="muted small" style="text-align:center"><a href="/dish/category">分类管理</a></p>
+<p class="muted small" style="text-align:center"><a href="/dish/library">从菜品库添加常见菜品 ›</a></p>
 <a class="fab" href="/dish/edit<?=$cat!==''?'?cat='.h($cat):''?>">＋ 添加菜品</a>

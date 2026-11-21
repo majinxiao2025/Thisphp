@@ -49,11 +49,87 @@ class clr_dish extends controller
         if($id && !$row){
             $this->not404();
         }
-        $this->data->row = $row;
         $this->data->categories = $this->categories();
         $this->data->cat = (int)get('cat');
-        $this->data->back = '/dish'.($row ? '?cat='.(int)$row->category_id : '');
-        $this->page_view($row ? '编辑菜品' : '添加菜品');
+        //从菜品库选（?lib=菜品库 id，2026-11-21）：带入菜名、参考价、单位、规格、套餐内容；分类按名字对上本店已有的
+        $this->data->lib = null;
+        if(!$row && ($lib = $this->libraryRow((int)get('lib')))){
+            $this->data->lib = $lib;
+            $row = (object)['id'=>0,'name'=>$lib->name,'price'=>(int)$lib->price,'unit'=>$lib->unit,'description'=>$lib->description,
+                'options'=>$lib->options,'combo'=>$lib->combo,'not_alone'=>(int)$lib->not_alone,'status'=>1];
+            if(!$this->data->cat){
+                foreach ($this->data->categories as $c){
+                    if($c->name === $lib->category){
+                        $this->data->cat = (int)$c->id;
+                    }
+                }
+            }
+        }
+        $this->data->row = $row;
+        $this->data->back = $this->data->lib ? '/dish/library' : '/dish'.($row ? '?cat='.(int)$row->category_id : '');
+        $this->page_view($row && (int)$row->id ? '编辑菜品' : ($this->data->lib ? '添加菜品（菜品库）' : '添加菜品'));
+    }
+
+    /**
+     * 通用菜品库（qd_dish_library，global_admin/sql/batch43_dish_library.sql，2026-11-21）：按店铺类型、分类列出常见菜品和参考价
+     * 点菜品进添加菜品页带入（edit?lib=），或整个分类加入本店（library_import）；本店已有同名菜品的标「已有」
+     */
+    public function library()
+    {
+        $rows = $this->db->select('dish_library','where status=1 order by sort,id','id,type,category,name,price,unit,description,options,combo');
+        $mine = array_flip(array_map(fn($d)=>$d->name,$this->db->select('dish',"where shop_id=$this->sid",'name')));
+        $types = [];
+        foreach ($rows as $r){
+            $r->has = isset($mine[$r->name]);
+            //数据库层把 [...] 解码成对象数组
+            $r->spec = implode('；',array_map(fn($g)=>is_object($g) ? (string)($g->name ?? '') : (string)($g['name'] ?? ''),is_array($r->options) ? $r->options : []));
+            $types[$r->type][$r->category][] = $r;
+        }
+        $this->data->types = $types;
+        $this->data->back = '/dish';
+        $this->page_view('菜品库');
+    }
+
+    /**
+     * 整个分类加入本店：分类按名字找本店已有的，没有就新建（排在最后）；本店这个分类里已有同名的菜跳过
+     * 加入的菜默认下架，商户改好价格、传好图片再上架
+     */
+    public function library_import()
+    {
+        $this->mustPost();
+        $type = $this->str('type',20);
+        $category = $this->str('category',20);
+        $dishes = $this->db->select('dish_library','where status=1 and type='.$this->db->quote($type).' and category='.$this->db->quote($category).' order by sort,id');
+        if(!$dishes){
+            $this->fail('菜品库里没有这个分类');
+        }
+        $catId = (int)$this->db->select_one('category',"where shop_id=$this->sid and name=".$this->db->quote($category),'id');
+        if(!$catId){
+            $sort = (int)($this->db->rows("select coalesce(max(sort),0) as m from qd_category where shop_id=$this->sid")[0]->m ?? 0);
+            $this->db->insert('category',['shop_id'=>$this->sid,'name'=>$category,'sort'=>$sort + 1,'status'=>1,'required'=>0]);
+            $catId = (int)$this->db->getInsertId;
+        }
+        $have = array_flip(array_map(fn($d)=>$d->name,$this->db->select('dish',"where shop_id=$this->sid and category_id=$catId",'name')));
+        $added = 0;
+        foreach ($dishes as $i=>$d){
+            if(isset($have[$d->name])){
+                continue;
+            }
+            $this->db->insert('dish',['shop_id'=>$this->sid,'category_id'=>$catId,'name'=>$d->name,'price'=>(int)$d->price,'unit'=>$d->unit,
+                'description'=>$d->description,'options'=>json_encode(is_array($d->options) ? $d->options : [],JSON_UNESCAPED_UNICODE),
+                'combo'=>cls_order::comboJson($d->combo ?? ''),'not_alone'=>(int)$d->not_alone,'sort'=>$i + 1,'status'=>0,'image'=>'','thumb'=>'']);
+            $added++;
+        }
+        $skipped = count($dishes) - $added;
+        $this->echo_json(['url'=>'/dish?cat='.$catId.'&status=0'],"已加入 $added 道菜（默认下架，改好价格、传好图片再上架）".($skipped ? "，$skipped 道本店已有，跳过" : ''));
+    }
+
+    /**
+     * 菜品库里的一道菜（启用的），没有返回 null
+     */
+    private function libraryRow(int $id): ?object
+    {
+        return $id > 0 ? $this->db->select_one('dish_library',"where id=$id and status=1") : null;
     }
 
     public function save()
