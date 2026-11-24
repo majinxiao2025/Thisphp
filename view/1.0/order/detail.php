@@ -9,7 +9,8 @@ $agentIncome = (int)$o->agent_fee + (int)$o->agent_delivery_income - (int)$o->ag
 ?>
 <div class="card">
     <h2>订单 <?=h($o->order_no)?> <span class="tag <?=$d->statusTag[$s] ?? ''?>"><?=h($d->statusText($o))?></span>
-        <?php if((int)$o->refund_status): ?><span class="tag danger"><?=h($d->refund[(int)$o->refund_status])?></span><?php endif; ?></h2>
+        <?php if((int)$o->refund_status): ?><span class="tag danger"><?=h($d->refund[(int)$o->refund_status])?></span><?php endif; ?>
+        <?php if((int)$o->is_remind): ?><span class="tag danger">催单 <?=h($o->remind_count)?> 次</span><?php if($this->can('order/remind')): ?> <button class="btn" data-post="/order/remind_reply" data-id="<?=h($o->id)?>" data-confirm="已处理这单的催单？标记会消除">已处理</button><?php endif; ?><?php endif; ?></h2>
     <div class="kv">
         <div><span>店铺</span><?=(int)$o->shop_id ? h(($this->data->shop->name ?? '已删除').' #'.$o->shop_id) : '-'?></div>
         <div><span>类型</span><?=$errand?'跑腿 / '.h($d->errandFrom[(int)$o->errand_from] ?? '').((int)$o->tip?' / 小费 ¥'.h($y($o->tip)):''):($takeout?'外卖':'店内 桌号 '.h($o->table_no))?></div>

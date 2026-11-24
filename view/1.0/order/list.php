@@ -100,7 +100,7 @@ $radio = function(string $name, array $opts) use ($f){
             <?php if(in_array($s,[0,1,2,3],true) && !(int)$o->is_settled): ?>
                 <button class="link danger" data-post="/order/cancel" data-id="<?=h($o->id)?>" data-prompt="取消原因(已支付订单记为全额退款)">取消</button>
             <?php endif; ?>
-            <?php if((int)$o->is_remind && $this->can('order/remind')): ?><button class="link" data-post="/order/remind_reply" data-id="<?=h($o->id)?>" data-prompt="回复顾客(可留空)">处理催单</button><?php endif; ?>
+            <?php if((int)$o->is_remind && $this->can('order/remind')): ?><button class="link" data-post="/order/remind_reply" data-id="<?=h($o->id)?>" data-confirm="已处理这单的催单？标记会消除">已处理</button><?php endif; ?>
             <?php if((int)$o->refund_status===1 && $this->can('order/refund')): ?>
                 <?php if((int)$o->is_settled): ?>
                     <a href="/order/detail?id=<?=h($o->id)?>#refund">处理退款</a>

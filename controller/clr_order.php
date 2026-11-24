@@ -197,7 +197,7 @@ class clr_order extends controller
     }
 
     /**
-     * 处理催单(标记已回复)
+     * 催单「已处理」：消除订单的催单标记（is_remind=0），写订单日志；remark 可选，只记日志，顾客看不到
      */
     public function remind_reply()
     {
@@ -210,7 +210,7 @@ class clr_order extends controller
         if(!$n){
             $this->fail('催单已处理');
         }
-        $this->log($id,'回复催单'.($reply!==''?'：'.$reply:''));
+        $this->log($id,'催单已处理'.($reply!==''?'：'.$reply:''));
         $this->echo_json([],'已处理');
     }
 
@@ -245,7 +245,7 @@ class clr_order extends controller
             $this->fail('微信退款没有受理，请稍后重试');
         }
         $n = $this->db->update('order',"where id=$id and refund_status=1 and is_settled=0",
-            'refund_status=2,status=case when refund_amount>=pay_total then 9 else status end,canceled_at=case when refund_amount>=pay_total then now() else canceled_at end');
+            'refund_status=2,status=case when refund_amount>=pay_total then 9 else status end,canceled_at=case when refund_amount>=pay_total then now() else canceled_at end,is_remind=case when refund_amount>=pay_total then 0 else is_remind end');
         if(!$n){
             $this->fail('订单状态已变化，请刷新');
         }

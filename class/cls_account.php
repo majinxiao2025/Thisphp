@@ -95,7 +95,7 @@ class cls_account
                 continue;
             }
             $ok = $db->query("update qd_order set refund_status=2,status=case when refund_amount>=pay_total then 9 else status end,
-                canceled_at=case when refund_amount>=pay_total then now() else canceled_at end where id=$id")
+                canceled_at=case when refund_amount>=pay_total then now() else canceled_at end,is_remind=case when refund_amount>=pay_total then 0 else is_remind end where id=$id")
                 && $db->query("insert into qd_order_log (order_id,content,operator) values ($id,"
                     .$db->quote("商家 {$minutes} 分钟内没有处理退款申请，系统自动同意，已原路退款 ¥".cls_order::yuan($o->refund_amount)).",'系统')");
             $db->query($ok ? 'COMMIT' : 'ROLLBACK');
