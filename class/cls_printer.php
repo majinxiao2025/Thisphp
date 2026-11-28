@@ -33,6 +33,8 @@ class cls_printer
     //付款后立即打印时，等打印机出单的最长秒数；没等到的由定时任务继续确认
     private const WAIT_SECONDS = 15;
     private const WIDTH = 32;
+    //商户补打的小票在芯烨云缓存多久（秒）：打印机缺纸、离线时，这段时间里装好纸、上线就会打出来
+    private const REPRINT_EXPIRES = 600;
 
     private cls_xpyun $xpyun;
 
@@ -130,6 +132,34 @@ class cls_printer
             }
         }
     }
+    /**
+     * 商户后台补打小票（打印机缺纸、小票弄丢时，shop_admin 的 clr_order::reprint()，2026-11-28）：
+     * 给指定的打印机按骑手联的版式打一张，标明「补打」；不记 print_job、不自动接单，失败直接把原因返回给商户
+     * 不检查打印机状态（mode=1），缺纸、离线时芯烨云缓存 REPRINT_EXPIRES 秒，装好纸、上线后马上打出来
+     * 打印机和订单是否属于本店由调用方校验
+     * @param cls_postgresql $db
+     * @param int $orderId
+     * @param string $sn 打印机编号
+     * @return array ['ok'=>是否已发给芯烨云, 'msg'=>失败原因, 'online'=>打印机状态：0 离线 1 正常 2 异常（缺纸等），查不到为 null]
+     */
+    public function reprint(cls_postgresql $db, int $orderId, string $sn): array
+    {
+        if(!$this->xpyun->enabled()){
+            return ['ok'=>false,'msg'=>'平台还没配置好云打印','online'=>null];
+        }
+        $o = $this->loadOrder($db,$orderId);
+        if(!$o){
+            return ['ok'=>false,'msg'=>'订单不存在','online'=>null];
+        }
+        //防重复标识精确到秒：连点两下只打一张，隔一会儿再点能再打
+        $res = $this->xpyun->print($sn,$this->ticket($o,self::ACCEPT_KIND,true),1,self::REPRINT_EXPIRES,'qd-reprint-'.$orderId.'-'.$sn.'-'.time());
+        if(!$res['ok']){
+            error_log("[printer] 订单 $orderId 补打小票发送失败: ".$res['msg']);
+            return ['ok'=>false,'msg'=>$res['msg'],'online'=>null];
+        }
+        return ['ok'=>true,'msg'=>'','online'=>$this->xpyun->status($sn)];
+    }
+
     /**
      * 顾客在付款后 1 分钟内取消了已接单的订单（见 clr_order::cancel()）：给已经打出这单小票的打印机再打一张「订单已取消」，免得商家照着出餐
      * 只打一次，失败只写日志，不重试
@@ -382,9 +412,10 @@ class cls_printer
      *   二维码用 <QRCODE l=center>，标签前不能有空格
      * @param object $o loadOrder() 的结果
      * @param string $kind KINDS 里的种类
+     * @param bool $reprint 商户后台补打的（reprint()），顶部印「补打」
      * @return string
      */
-    public function ticket(object $o, string $kind): string
+    public function ticket(object $o, string $kind, bool $reprint = false): string
     {
         $line = str_repeat('-',self::WIDTH).'<BR>';
         $serial = (int)$o->serial_no ? '#'.(int)$o->serial_no : '';
@@ -396,6 +427,9 @@ class cls_printer
         $remark = trim((string)$o->remark);
 
         $t = '<C><IMG></IMG><BR></C>';
+        if($reprint){
+            $t .= '<C><BOLD>** 补打 '.(new DateTimeImmutable('now',new DateTimeZone('Asia/Shanghai')))->format('m-d H:i').' **</BOLD><BR></C>';
+        }
         //放大后一行只有 16 个字符宽，流水号和送达方式分两行
         if($serial !== ''){
             $t .= '<C><B>'.$serial.'</B><BR></C>';
