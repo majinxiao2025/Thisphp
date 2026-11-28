@@ -427,6 +427,8 @@ class cls_printer
         $remark = trim((string)$o->remark);
 
         $t = '<C><IMG></IMG><BR></C>';
+        //口号放在 LOGO 下面、最上面（2026-11-28，原来在小票末尾印「亲点 · 校园外卖」）
+        $t .= '<C>外卖用亲点，幸福多一点<BR></C>';
         if($reprint){
             $t .= '<C><BOLD>** 补打 '.(new DateTimeImmutable('now',new DateTimeZone('Asia/Shanghai')))->format('m-d H:i').' **</BOLD><BR></C>';
         }
@@ -487,7 +489,6 @@ class cls_printer
         $t .= '<QRCODE s=10 e=L l=center>'.$o->order_no.'</QRCODE><BR>';
         $t .= '<C>订单号 '.$o->order_no.'<BR></C>';
         $t .= '<C><B>'.($serial !== '' ? $serial.' ' : '').'完</B><BR></C>';
-        $t .= '<C>亲点 · 校园外卖<BR></C>';
         return $t;
     }
 
