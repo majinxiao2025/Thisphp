@@ -30,23 +30,36 @@ $t = $this->data->t; $c = $this->data->counts; $dt = $this->data->dates; $dq = $
             <b class="price">¥<?=h($this->yuan($o->pay_total))?></b>
         </div>
     </a>
+    <?php
+    //打印小票（2026-11-28）：店里一台打印机直接补打，多台到详情页选；和状态按钮放在同一行最左边
+    $ps = $this->data->printers;
+    $print = !$ps ? '' : (count($ps) === 1
+        ? '<button class="btn sm print" type="button" data-post="/order/reprint" data-id="'.h($o->id).'" data-printer_id="'.h($ps[0]->id).'" data-stay>打印小票</button>'
+        : '<a class="btn sm print" href="/order/detail?id='.h($o->id).'">打印小票</a>');
+    ?>
     <?php if((int)$o->status===1): ?>
         <div class="order-actions">
+            <?=$print?>
             <button class="btn sm danger" type="button" data-post="/order/reject" data-id="<?=h($o->id)?>" data-prompt="拒单原因（会全额退款给顾客）：">拒单</button>
             <button class="btn sm primary" type="button" data-post="/order/accept" data-id="<?=h($o->id)?>">接单</button>
         </div>
     <?php elseif((int)$o->status===2 && $dine): ?>
         <div class="order-actions">
+            <?=$print?>
             <button class="btn sm primary" type="button" data-post="/order/served" data-id="<?=h($o->id)?>" data-confirm="确认桌号 <?=h($o->table_no)?> 的菜已经上齐？">已上餐</button>
         </div>
     <?php elseif((int)$o->status===2 && (int)($o->take_type ?? 1)===2): ?>
         <div class="order-actions">
+            <?=$print?>
             <button class="btn sm primary" type="button" data-post="/order/picked_up" data-id="<?=h($o->id)?>" data-confirm="确认取餐号 #<?=h($o->serial_no)?> 的顾客已取餐？">顾客已取餐</button>
         </div>
     <?php elseif((int)$o->status===2 && (int)($o->take_type ?? 1)!==2 && empty($o->meal_ready_at)): //已出餐（2026-11-18）：通知配送员来取 ?>
         <div class="order-actions">
+            <?=$print?>
             <button class="btn sm primary" type="button" data-post="/order/ready" data-id="<?=h($o->id)?>">已出餐</button>
         </div>
+    <?php elseif(in_array((int)$o->status,[2,3],true) && $print !== ''): //进行中的单（已出餐、配送中）也能补打；已完成、已取消的到详情页打 ?>
+        <div class="order-actions"><?=$print?></div>
     <?php endif; ?>
 <?php endforeach; ?>
 <?php if(!$this->data->list): ?><div class="cells"><div class="empty"><?=$t==='new'?'暂无待接单的订单，页面会自动刷新':'暂无订单'?></div></div><?php endif; ?>

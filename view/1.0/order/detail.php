@@ -114,3 +114,11 @@ $t = fn($v) => $v ? substr((string)$v,5,11) : '';
         <?php endif; ?>
     </div>
 <?php endif; ?>
+<?php $ps = $this->data->printers; //打印小票（2026-11-28）：缺纸、小票弄丢时补打一张，不改订单状态 ?>
+<div class="actions">
+    <?php if(!$ps): ?>
+        <a class="btn" href="/printer">打印小票（先添加打印机）</a>
+    <?php else: foreach ($ps as $p): ?>
+        <button class="btn" type="button" data-post="/order/reprint" data-id="<?=h($o->id)?>" data-printer_id="<?=h($p->id)?>" data-stay><?=count($ps) > 1 ? '打印到 '.h($p->name !== '' ? $p->name : $p->sn) : '打印小票'?></button>
+    <?php endforeach; endif; ?>
+</div>

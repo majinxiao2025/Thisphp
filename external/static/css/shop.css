@@ -109,6 +109,7 @@ a.card.order{display:block;color:var(--text);margin-bottom:0;border-radius:12px 
 a.card.order + .order-actions{margin-top:0}
 a.card.order:not(:has(+ .order-actions)){margin-bottom:12px;border-radius:12px}
 .order-actions{display:flex;justify-content:flex-end;gap:10px;padding:0 14px 12px;margin-bottom:12px;background:var(--card);border-radius:0 0 12px 12px}
+.order-actions .print{margin-right:auto} /* 打印小票放最左，和接单、拒单等状态按钮分开 */
 .order-head{display:flex;align-items:center;gap:8px}
 .order-head .serial{font-size:20px;color:var(--primary)}
 .order-head .status{margin-left:auto;font-size:13px;font-weight:600}

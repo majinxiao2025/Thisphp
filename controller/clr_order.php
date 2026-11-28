@@ -70,6 +70,7 @@ class clr_order extends controller
             $o->items = $items[(int)$o->id] ?? [];
             $o->auto_refund_left = $this->autoRefundLeft($o);
         }
+        $this->data->printers = $this->printers();
         $this->data->t = $t;
         $this->data->tabs = $this->tabs;
         $this->data->counts = $this->db->rows("select count(*) filter (where status=1) as new,count(*) filter (where status in (2,3)) as doing,
@@ -88,8 +89,54 @@ class clr_order extends controller
         $this->data->o = $o;
         $this->data->items = $this->items([(int)$o->id])[(int)$o->id] ?? [];
         $this->data->logs = $this->db->select('order_log','where order_id='.(int)$o->id.' order by id desc','content,operator,created_at');
+        $this->data->printers = $this->printers();
         $this->data->back = '/order?t='.((int)$o->refund_status === 1 ? 'refund' : match((int)$o->status){1=>'new',2,3=>'doing',4=>'done',default=>'cancel'});
         $this->page_view('订单 #'.($o->serial_no ?: $o->id));
+    }
+
+    /**
+     * 打印小票（2026-11-28，打印机缺纸、小票弄丢时补打）：按付款后自动打印的骑手联版式，顶部印「补打」，
+     * 用 api 的 cls_printer::reprint()；只打一张，不改订单状态（不会自动接单），记一条订单日志
+     * printer_id 为本店启用中的芯烨云打印机，不传时店里只有一台就打那一台；同一单 5 秒内只能点一次
+     */
+    public function reprint()
+    {
+        $this->mustPost();
+        $id = $this->int('id');
+        if(!$this->db->select_one('order',"where id=$id and shop_id=$this->sid and paid_at is not null",'id')){
+            $this->fail('订单不存在');
+        }
+        $printers = $this->printers();
+        $pid = $this->int('printer_id');
+        $printer = $pid > 0 ? (array_values(array_filter($printers,fn($p) => (int)$p->id === $pid))[0] ?? null) : (count($printers) === 1 ? $printers[0] : null);
+        if(!$printer){
+            $this->fail($printers ? '请选择打印机' : '本店没有启用中的芯烨云打印机，请先到「我的 → 打印机」添加');
+        }
+        $last = (int)($_SESSION['reprint'][$id] ?? 0);
+        if(time() - $last < 5){
+            $this->fail('刚发过，请稍等几秒');
+        }
+        $_SESSION['reprint'] = [$id=>time()];
+        require_once $this->config->api_dir.'/class/cls_printer.php';
+        $res = (new cls_printer())->reprint($this->db,$id,(string)$printer->sn);
+        if(!$res['ok']){
+            $this->fail('打印失败：'.$res['msg']);
+        }
+        $this->log($id,'商家补打小票（'.($printer->name !== '' ? $printer->name : $printer->sn).'）');
+        $this->echo_json([],match($res['online']){
+            0=>'打印机离线，10 分钟内上线会自动打出来',
+            2=>'打印机状态异常（可能缺纸），10 分钟内装好纸会自动打出来',
+            default=>'已发送到打印机',
+        });
+    }
+
+    /**
+     * 本店启用中的芯烨云打印机（能补打小票的）
+     * @return array
+     */
+    private function printers(): array
+    {
+        return $this->db->select('printer',"where store_id=$this->sid and status=1 and brand='xinye' and sn<>'' order by id",'id,sn,name');
     }
 
     /**

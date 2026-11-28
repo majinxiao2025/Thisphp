@@ -1,7 +1,7 @@
 /**
  * 商户后台通用交互(与代理后台 admin.js 相同) 2026-10-25
  * <form data-ajax [data-confirm="确定？"]>   表单 AJAX 提交，成功后跳 data.url 或刷新
- * <button data-post="/x/y" data-id="1" data-confirm="确定？">   POST 一个动作，附带 data-* 参数
+ * <button data-post="/x/y" data-id="1" data-confirm="确定？">   POST 一个动作，附带 data-* 参数（加 data-stay 成功后不刷新）
  * <input type="checkbox" data-toggle="/x/toggle" data-id="1" data-field="is_show">   开关即时保存
  * <b data-countdown="秒数" data-done="到时显示的文字">   倒计时「X分XX秒」（退款申请自动退款提醒，2026-11-16）
  */
@@ -15,7 +15,7 @@
         el.className = 'toast' + (err ? ' err' : '');
         el.hidden = false;
         clearTimeout(toast.t);
-        toast.t = setTimeout(function () { el.hidden = true; }, 2200);
+        toast.t = setTimeout(function () { el.hidden = true; }, Math.max(2200, String(msg).length * 150)); // 长提示多停一会儿
     }
 
     function post(url, body) {
@@ -63,13 +63,19 @@
         if (el.dataset.confirm && !confirm(el.dataset.confirm)) return;
         var body = new FormData();
         Object.keys(el.dataset).forEach(function (k) {
-            if (k !== 'post' && k !== 'confirm' && k !== 'prompt' && k !== 'promptValue') body.append(k, el.dataset[k]);
+            if (k !== 'post' && k !== 'confirm' && k !== 'prompt' && k !== 'promptValue' && k !== 'stay') body.append(k, el.dataset[k]);
         });
         if (el.dataset.prompt) {
             // data-prompt-value 是输入框里预先填好的内容
             var v = prompt(el.dataset.prompt, el.dataset.promptValue || '');
             if (v === null) return;
             body.append('remark', v);
+        }
+        // data-stay：成功后不刷新页面，只显示提示（如打印小票，提示里有缺纸、离线的说明）
+        if (el.hasAttribute('data-stay')) {
+            el.disabled = true;
+            post(el.dataset.post, body).catch(function () {}).then(function () { el.disabled = false; });
+            return;
         }
         post(el.dataset.post, body).then(done).catch(function () {});
     });
