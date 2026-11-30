@@ -4,7 +4,7 @@
  * update 2026-10-23
  */
 $r = $this->data->row;
-$extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=>1]);
+$extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=>1,'delivery_on'=>1]);
 ?>
 <form method="post" action="/merchant/save" data-ajax>
     <input type="hidden" name="id" value="<?=h($r->id ?? 0)?>">
@@ -51,6 +51,7 @@ $extSwitches = array_diff_key($this->data->switches,['is_open'=>1,'shop_status'=
         <div class="row"><span>状态</span><div class="checks">
             <label><input type="checkbox" name="is_open" value="1" <?=(int)($r->is_open ?? 1)===1?'checked':''?>> 营业中</label>
             <label><input type="checkbox" name="shop_status" value="1" <?=(int)($r->shop_status ?? 1)===1?'checked':''?>> 上架(顾客端可见)</label>
+            <label title="关了顾客端照常显示这家店、能看菜单，不能下外卖单；到店自取、扫桌码堂食照常"><input type="checkbox" name="delivery_on" value="1" <?=(int)($r->delivery_on ?? 1)===1?'checked':''?>> 外卖配送(关了显示「外卖停止配送」)</label>
         </div></div>
     </div>
     <div class="card form" style="max-width:none">

@@ -12,7 +12,8 @@ class clr_merchant extends controller
     //所有商户查询共用的 FROM
     private const FROM = 'qd_shop s left join qd_store x on x.id=s.id left join qd_circle c on c.id=x.circle_id left join qd_school sc on sc.id=s.school_id';
     //列表上可以直接开关的字段：写 qd_shop 的(顾客端看得到)
-    private array $shopSwitches = ['is_open'=>'营业','shop_status'=>'上架'];
+    //外卖配送（delivery_on，2026-11-30，sql/batch47）：关了顾客端照常显示，不能下外卖单（自取、堂食照常）
+    private array $shopSwitches = ['is_open'=>'营业','shop_status'=>'上架','delivery_on'=>'外卖配送'];
     //写 qd_store 的(后台展示用)
     //推荐商家（is_recommend）已不用：小程序首页改为推荐菜品，在菜品管理里设置 2026-10-30
     private array $extSwitches = ['is_show'=>'显示','show_sales'=>'销量显示','is_top'=>'置顶','is_brand'=>'品牌商户','is_dinein'=>'堂食店'];
@@ -44,7 +45,7 @@ class clr_merchant extends controller
         $f = $this->filters(['tag','is_open','circle_id','school_id','kw']);
         $where = 'where x.status=1 and x.deleted_at is null'.$this->storeWhere($f);
         $this->data->list = $this->db->select_page(self::FROM,$where,
-            's.id,s.name,s.logo,s.canteen,s.floor,s.monthly_sales,s.sort,s.status as shop_status,s.is_open::int as is_open,s.delivery_fee,s.min_order,
+            's.id,s.name,s.logo,s.canteen,s.floor,s.monthly_sales,s.sort,s.status as shop_status,s.is_open::int as is_open,s.delivery_on,s.delivery_fee,s.min_order,
              x.salesman,x.cate_main,x.cate_sub,x.tag,x.is_show,x.show_sales,x.is_recommend,x.is_top,x.is_brand,x.is_dinein,x.hot,
              c.name as circle_name,sc.name as school_name','order by s.sort,s.id');
         $this->data->f = $f;
@@ -100,6 +101,7 @@ class clr_merchant extends controller
             'sort'=>$this->int('sort'),
             'is_open'=>$this->int('is_open') ? 'true' : 'false',
             'status'=>$this->int('shop_status') ? 1 : 0,
+            'delivery_on'=>$this->int('delivery_on') ? 1 : 0,
             'description'=>$this->str('description',200),
             'notice'=>$this->str('notice',500),
             'notice_on'=>$this->int('notice_on') ? 1 : 0,
@@ -203,6 +205,8 @@ class clr_merchant extends controller
             $n = $this->db->update('shop',['id'=>$id],['is_open'=>$on ? 'true' : 'false']);
         }elseif($field === 'shop_status'){
             $n = $this->db->update('shop',['id'=>$id],['status'=>$on]);
+        }elseif($field === 'delivery_on'){
+            $n = $this->db->update('shop',['id'=>$id],['delivery_on'=>$on]);
         }elseif(isset($this->extSwitches[$field])){
             $n = $this->saveExt($id,[$field=>$on]);
         }else{
@@ -223,6 +227,20 @@ class clr_merchant extends controller
         $on = $this->int('on') ? 1 : 0;
         $n = $this->db->update('shop',"where status<>$on and id in ".$this->shopIds()." and id in (select x.id from qd_store x where x.status=1 and x.deleted_at is null)",['status'=>$on]);
         $this->echo_json([],($on ? '已上架 ' : '已下架 ').(int)$n.' 个商户');
+    }
+
+    /**
+     * 一键恢复 / 停止所有商户的外卖配送（POST on=1 恢复、0 停止；2026-11-30，sql/batch47）
+     * 范围同一键上架：本代理审核通过、不在回收站的商户；只改 qd_shop.delivery_on，不动上架、营业开关
+     * 停止配送的店顾客端照常显示、能看菜单，不能下外卖单；到店自取、扫桌码堂食照常
+     */
+    public function delivery_all()
+    {
+        $this->need('merchant/list');
+        $this->mustPost();
+        $on = $this->int('on') ? 1 : 0;
+        $n = $this->db->update('shop',"where delivery_on<>$on and id in ".$this->shopIds()." and id in (select x.id from qd_store x where x.status=1 and x.deleted_at is null)",['delivery_on'=>$on]);
+        $this->echo_json([],($on ? '已恢复 ' : '已停止 ').(int)$n.' 个商户的外卖配送');
     }
 
     /**
@@ -707,7 +725,7 @@ class clr_merchant extends controller
         return $this->db->rows('select s.id,s.school_id,s.name,s.logo,s.monthly_sales,s.canteen,s.floor,s.tags,
                 to_char(s.open_time,\'HH24:MI\') as open_time,to_char(s.close_time,\'HH24:MI\') as close_time,to_char(s.close_limit,\'HH24:MI\') as close_limit,
                 round(s.delivery_fee/100.0,2) as delivery_fee,round(s.min_order/100.0,2) as min_order,round(s.avg_price/100.0,2) as avg_price,
-                round(s.box_fee/100.0,2) as box_fee,s.box_free_count,s.is_open::int as is_open,s.sort,s.status as shop_status,s.description,s.notice,s.notice_on,s.delivery_minutes,
+                round(s.box_fee/100.0,2) as box_fee,s.box_free_count,s.is_open::int as is_open,s.sort,s.status as shop_status,s.delivery_on,s.description,s.notice,s.notice_on,s.delivery_minutes,
                 s.full_reduce,s.pickup_allowed,s.pickup_on,s.pickup_periods,s.pickup_period_on,s.book_tomorrow,
                 x.address,x.phone,x.circle_id,x.salesman,x.cate_main,x.cate_sub,x.tag,x.is_show,x.show_sales,x.is_recommend,x.is_top,x.is_brand,x.is_dinein,x.hot,
                 x.business_name,x.license_img,x.food_license_img,x.food_license_end,x.health_cert_img,x.health_cert_end

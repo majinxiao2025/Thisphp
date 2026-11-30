@@ -36,6 +36,9 @@
         <!-- 一键上架/下架：所有审核通过、不在回收站的商户，不受上面筛选条件影响 -->
         <button class="btn" type="button" data-post="/merchant/status_all" data-on="1" data-confirm="确定把所有商户都上架？上架后顾客端都能看到、能下单">一键上架所有商户</button>
         <button class="btn danger" type="button" data-post="/merchant/status_all" data-on="0" data-confirm="确定把所有商户都下架？下架后顾客端看不到任何店铺、不能下单">一键下架所有商户</button>
+        <!-- 外卖配送（2026-11-30）：停止后顾客端照常显示这些店、能看菜单，不能下外卖单；不动上架、营业开关 -->
+        <button class="btn" type="button" data-post="/merchant/delivery_all" data-on="1" data-confirm="确定恢复所有商户的外卖配送？恢复后顾客可以下外卖单（没有接单中的配送员时仍显示「外卖临时停止配送」）">一键恢复外卖配送</button>
+        <button class="btn danger" type="button" data-post="/merchant/delivery_all" data-on="0" data-confirm="确定停止所有商户的外卖配送？顾客端照常显示这些店，显示「外卖停止配送」、不能下外卖单，到店自取和堂食不受影响">一键停止外卖配送</button>
         <!-- 自取功能（2026-11-19）：只改平台允许，允许了商户才能在商户后台自己打开到店自取和自取时段，不动商户自己的开关 -->
         <button class="btn" type="button" data-post="/merchant/pickup_all" data-on="1" data-confirm="确定允许所有商户使用自取功能？商户要在商户后台自己打开「到店自取」或「自取开关」后顾客才能自取">一键开启到店自取</button>
         <button class="btn" type="button" data-post="/merchant/pickup_all" data-on="0" data-confirm="确定关闭所有商户的自取功能？关闭后商户的到店自取和自取时段都不生效，已经下了的自取单不受影响">一键关闭到店自取</button>
