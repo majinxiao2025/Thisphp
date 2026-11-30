@@ -113,6 +113,10 @@ class clr_order extends controller
         if(!$dine && $shop['direct']){
             $this->echo_error('这家店只支持到店扫桌码点餐');
         }
+        //外卖停止配送（2026-11-30，代理后台关了或配送员都休息了）：不能下外卖单，自取、堂食照常
+        if(!$dine && !$pickup && $shop['deliveryStopped']){
+            $this->echo_error($shop['deliveryStoppedText'].'，'.($shop['pickup'] ? '可以选择到店自取' : '暂时不能下单'));
+        }
         //不用配送的单：到店自取、堂食
         $noDelivery = $pickup || $dine;
 

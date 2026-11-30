@@ -12,7 +12,7 @@ class cls_qindian
     public const SHOP_FIELDS = "s.id,s.school_id,s.direct,s.name,coalesce(nullif(s.logo_thumb,''),s.logo) as logo,s.rating,s.monthly_sales,s.avg_price,s.canteen,s.floor,to_json(s.tags) as tags,"
         ."to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,s.delivery_fee,s.min_order,s.is_open,"
         ."s.description,s.notice,s.notice_on,s.delivery_minutes,coalesce(x.show_sales,1) as show_sales,"
-        ."s.full_reduce,s.pickup_allowed,s.pickup_on,s.pickup_periods,s.pickup_period_on,s.box_fee,s.box_free_count,s.book_tomorrow,"
+        ."s.full_reduce,s.pickup_allowed,s.pickup_on,s.pickup_periods,s.pickup_period_on,s.box_fee,s.box_free_count,s.book_tomorrow,s.delivery_on,"
         //一单多餐费（代理后台营销插件，表别名 m=qd_multi_fee，只连启用的）：基础配送费、叠加费、起始叠加费，单位元
         ."m.base_fee as multi_base,m.extra_fee as multi_extra,m.start_price as multi_start";
 
@@ -62,8 +62,9 @@ class cls_qindian
         $periods = $this->periodsByShop($db,$ids);
         $offline = $this->printerOfflineShops($db,$ids);
         $comments = $this->commentStats($db,$ids);
+        $noRider = $this->noRiderShops($db,$ids);
         $list = array_map(fn($row)=>$this->formatShop($row,$periods[(int)$row->id] ?? null,in_array((int)$row->id,$offline,true),
-            $comments[(int)$row->id] ?? null),$rows);
+            $comments[(int)$row->id] ?? null,in_array((int)$row->id,$noRider,true)),$rows);
         //今天已打烊（不能下单）的排到最后，其余保持原来的顺序（usort 是稳定排序）
         usort($list,fn($a,$b)=>$a['closedToday'] <=> $b['closedToday']);
         return $list;
@@ -529,6 +530,29 @@ class cls_qindian
     }
 
     /**
+     * 没有配送员能送的商家（2026-11-30）：配送范围内没有接单中的配送员（配送员都在配送端「我的」里关了「接单中」，即休息）
+     * 配送范围和配送端一致（delivery 的 clr_order::scope()、cls_autograb）：代理的配送员管本代理学校的店，平台骑手（agent_id=0）管离住址 range_km 公里内的店
+     * 能送 = 接单中、审核通过、有外卖权限、开通了登录（有密码）、没删除；不要求抢单权限（代理后台可以直接指派）
+     * 平台直签商户不送外卖，不用算
+     * @param cls_postgresql $db
+     * @param int[] $shopIds
+     * @return int[] 商家 id
+     */
+    private function noRiderShops(cls_postgresql $db, array $shopIds): array
+    {
+        if(!$shopIds){
+            return [];
+        }
+        $pre = $db->tablePre;
+        $ids = implode(',',$shopIds); //都是整数
+        $res = $db->query("select s.id from {$pre}shop s left join {$pre}store x on x.id=s.id left join {$pre}school sc on sc.id=s.school_id "
+            ."where s.id in ($ids) and s.direct=0 and not exists (select 1 from {$pre}deliveryer d where d.work_status=1 and d.is_audit=1 "
+            ."and d.perm_takeout=1 and d.deleted_at is null and d.password<>'' and ((d.agent_id>0 and d.agent_id=sc.agent_id) "
+            ."or (d.agent_id=0 and qd_distance_km(d.home_lng,d.home_lat,x.lng,x.lat) <= d.range_km)))");
+        return $res ? array_map(fn($row)=>(int)$row->id,$db->fetch_object($res)) : [];
+    }
+
+    /**
      * 把 9:00、09:00:00 等写法规范成 HH:MM，不合法返回 null
      * @param mixed $val
      * @return string|null
@@ -705,9 +729,10 @@ class cls_qindian
      * @param array|null $periods 总后台配置的营业时段，没有配置时传 null
      * @param bool $printerOffline 打印机是否都不在线（printerOfflineShops()）
      * @param array|null $comments commentStats() 里这家店的统计，没有评价时为 null
+     * @param bool $noRider 配送范围内没有接单中的配送员（noRiderShops()）
      * @return array
      */
-    private function formatShop(object $shop, ?array $periods, bool $printerOffline, ?array $comments): array
+    private function formatShop(object $shop, ?array $periods, bool $printerOffline, ?array $comments, bool $noRider = false): array
     {
         $periods ??= [['start'=>$shop->open_time,'end'=>$shop->close_time]];
         $isOpen = $shop->is_open === 't' && $this->inPeriods($periods) && !$printerOffline;
@@ -736,6 +761,12 @@ class cls_qindian
         $direct = (int)($shop->direct ?? 0) === 1;
         $pickupOnly = $current !== null && $shop->is_open === 't' && !$printerOffline && !($isOpen && !$deliveryLater);
         $accepting = $isOpen || $pickupOnly;
+        //外卖停止配送（2026-11-30）：代理后台关了这家店的外卖配送（delivery_on=0），或者配送员都休息了；
+        //店照常显示、能看菜单，不能下外卖单（立即送、预约都不行）；到店自取看商户的自取开关（$pickup：代理后台允许 + 商户后台打开，或者正在商户设的自取时段里），开着的照常自取；扫桌码堂食不受影响
+        $stopped = !$direct && ((int)($shop->delivery_on ?? 1) !== 1 || $noRider);
+        $stoppedText = (int)($shop->delivery_on ?? 1) !== 1 ? '外卖停止配送' : '外卖临时停止配送';
+        //不能自取的店外卖停了就下不了单：和「今日已打烊」一样灰显、不能加购结算（老版本小程序也能正确显示），文字换成停止配送
+        $stopClosed = $stopped && !($pickup || $pickupOnly) && ($accepting || $bookable);
         return [
             'id'=>(int)$shop->id,
             'schoolId'=>(int)$shop->school_id,
@@ -756,11 +787,14 @@ class cls_qindian
             'businessPeriods'=>$bookable,
             'bookTomorrow'=>(int)($shop->book_tomorrow ?? 0) === 1,
             //今天已打烊、不能下单（休息中，今天后面也没有能预约的时段）：小程序显示灰色「今日已打烊」，不能加购结算（2026-11-15）
-            'closedToday'=>!$accepting && !$bookable,
-            //不能下单时给顾客看的话：6 点前「早上 6:00 开始预约」，其他「商家今日已打烊，明天再来吧」（2026-11-19）
-            'closedText'=>!$accepting && !$bookable ? ($early ? '早上 '.self::BOOK_FROM.' 开始预约' : '商家今日已打烊，明天再来吧') : '',
+            'closedToday'=>(!$accepting && !$bookable) || $stopClosed,
+            //不能下单时给顾客看的话：6 点前「早上 6:00 开始预约」，其他「商家今日已打烊，明天再来吧」（2026-11-19）；外卖停止配送的「外卖临时停止配送，暂时不能下单」
+            'closedText'=>$stopClosed ? $stoppedText.'，暂时不能下单' : (!$accepting && !$bookable ? ($early ? '早上 '.self::BOOK_FROM.' 开始预约' : '商家今日已打烊，明天再来吧') : ''),
             //短的，商家卡片标签和结算按钮用
-            'closedLabel'=>!$accepting && !$bookable ? ($early ? self::BOOK_FROM.' 开始预约' : '今日已打烊') : '',
+            'closedLabel'=>$stopClosed ? $stoppedText : (!$accepting && !$bookable ? ($early ? self::BOOK_FROM.' 开始预约' : '今日已打烊') : ''),
+            //外卖停止配送（2026-11-30）：不能下外卖单；deliveryStoppedText 为「外卖停止配送」（代理后台关了）或「外卖临时停止配送」（配送员都休息了）
+            'deliveryStopped'=>$stopped,
+            'deliveryStoppedText'=>$stopped ? $stoppedText : '',
             //外卖每天开始配送的时间 HH:MM（空为不限制），送达时间不能早于它
             'deliveryFrom'=>$this->deliveryFrom,
             //营业中但还没到 deliveryFrom：外卖不能「立即送出」
