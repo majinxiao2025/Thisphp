@@ -22,6 +22,12 @@ $expired = array_keys(array_filter(['餐饮许可证'=>$s->food_license_end,'健
         <input class="switch" type="checkbox" data-toggle="/shop/toggle" data-id="0" data-field="is_open" <?=$u->shop->is_open===1?'checked':''?> aria-label="营业中">
     </label>
 </div>
+<?php
+//外卖停止配送（2026-11-30）：代理后台关了本店外卖配送，或者配送员都休息了；能不能自取看本店「到店自取」开关（代理后台允许 + 店铺资料里打开）
+$pickupTip = (int)$s->pickup_allowed === 1 && (int)$s->pickup_on === 1 ? '顾客可以到店自取' : ((int)$s->pickup_allowed === 1 ? '打开<a href="/shop">店铺资料</a>里的「到店自取」后顾客可以到店自取' : '');
+?>
+<?php if((int)$s->direct !== 1 && (int)$s->delivery_on !== 1): ?><div class="notice">平台已暂停本店外卖配送：顾客能看到本店，不能下外卖单<?=$pickupTip !== '' ? '，'.$pickupTip : ''?></div>
+<?php elseif((int)$s->direct !== 1 && $s->has_rider !== 't'): ?><div class="notice">外卖临时停止配送：现在没有接单中的配送员，顾客暂时不能下外卖单<?=$pickupTip !== '' ? '，'.$pickupTip : ''?>；配送员开始接单后自动恢复</div><?php endif; ?>
 <?php if($missing): ?><div class="notice">资质还没上传：<?=h(implode('、',$missing))?>，<a href="/shop#quals">去上传</a></div><?php endif; ?>
 <?php if($expired): ?><div class="notice"><?=h(implode('、',$expired))?> 已过期或 30 天内到期，请及时更新，<a href="/shop#quals">去更新</a></div><?php endif; ?>
 <?php $od = $this->data->orders; ?>

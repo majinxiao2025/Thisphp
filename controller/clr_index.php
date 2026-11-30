@@ -28,9 +28,13 @@ class clr_index extends controller
                 count(*) filter (where paid_at >= current_date and status<>9) as today,
                 coalesce(sum(greatest(0,pay_total - delivery_fee - case when refund_status=2 then coalesce(refund_amount,0) else 0 end)) filter (where paid_at >= current_date and status<>9),0) as turnover
             from qd_order where shop_id=$sid and paid_at is not null")[0];
+        //外卖配送开关和配送范围内有没有接单中的配送员（has_rider，规则同 api 的 cls_qindian::noRiderShops()，2026-11-30）
         $this->data->shop = $this->db->rows("select to_char(s.open_time,'HH24:MI') as open_time,to_char(s.close_time,'HH24:MI') as close_time,
                 coalesce(x.license_img,'') as license_img,coalesce(x.food_license_img,'') as food_license_img,coalesce(x.health_cert_img,'') as health_cert_img,
-                x.food_license_end,x.health_cert_end
+                x.food_license_end,x.health_cert_end,s.delivery_on,s.direct,s.pickup_allowed,s.pickup_on,
+                exists (select 1 from qd_deliveryer d left join qd_school sc on sc.id=s.school_id where d.work_status=1 and d.is_audit=1
+                    and d.perm_takeout=1 and d.deleted_at is null and d.password<>'' and ((d.agent_id>0 and d.agent_id=sc.agent_id)
+                    or (d.agent_id=0 and qd_distance_km(d.home_lng,d.home_lat,x.lng,x.lat) <= d.range_km))) as has_rider
             from qd_shop s left join qd_store x on x.id=s.id where s.id=$sid")[0];
         $this->data->refundMinutes = $this->autoRefundMinutes();
         $this->page_view($this->data->user->shop->name);
